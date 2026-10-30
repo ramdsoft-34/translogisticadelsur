@@ -23,6 +23,8 @@ export const P = {
   SST_VER: 'sst.ver',
   SST_GESTIONAR: 'sst.gestionar',
   NOTIFICACIONES_GESTIONAR: 'notificaciones.gestionar',
+  CONTABILIDAD_VER: 'contabilidad.ver',
+  CONTABILIDAD_GESTIONAR: 'contabilidad.gestionar',
 } as const;
 
 export interface DocRndc { numero: string; radicado: string; qr?: string; fecha: string | null; estado: '' | 'aceptado' | 'rechazado' | 'anulado'; mensaje: string }
