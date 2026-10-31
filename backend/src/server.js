@@ -7,6 +7,7 @@ import { iniciarCarnets } from './services/carnets/carnets.js';
 import { retirarIndicesViejos } from './services/indices.js';
 import { sincronizarNombresGuardados } from './services/sincronizarMaestros.js';
 import { Empresa } from './models/index.js';
+import { iniciarEnvioAutomatico } from './services/gestion/rndcFactura.js';
 
 validarEnv();
 await conectar();
@@ -22,6 +23,7 @@ retirarIndicesViejos().catch(() => {});   // en segundo plano: no retrasa el arr
     if (n) console.log(`Nombres de conductor actualizados (${e._id}): ${n}`);
   }
 })().catch((e) => console.warn('[nombres]', e.message));
+iniciarEnvioAutomatico();   // registra en el RNDC las facturas electrónicas pendientes (empresas que lo activaron)
 app.listen(env.port, env.host, () => {
   console.log(`API Translogística del Sur en http://${env.host}:${env.port}/api`);
   console.log(`RNDC: producción ${env.rndc.permitirProduccion ? 'HABILITADA' : 'deshabilitada'}, pruebas ${env.rndc.permitirPruebas ? 'habilitadas' : 'deshabilitadas'}`);
