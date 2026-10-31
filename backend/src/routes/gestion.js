@@ -34,6 +34,7 @@ import { programarEnvios as programarEnviosCorreo } from '../services/correo.js'
 import * as compras from '../services/gestion/compras.js';
 import rutasCompras from './contabilidadCompras.js';
 import rutasTributario from './tributario.js';
+import rutasNomina from './nominaActivos.js';
 
 const r = Router();
 r.use(autenticar, soloEmpresa);
@@ -41,6 +42,8 @@ r.use(rutasRelacionesCobro);   // relaciones de cobro (Generar relación y Relac
 r.use(rutasRemesas);           // fase 12: remesas de los clientes con el formato de la cooperativa
 r.use(rutasCompras);           // contabilidad: proveedores, compras, egresos y conciliación bancaria
 r.use(rutasTributario);
+// Contabilidad fase 4: nómina, activos fijos, cierre anual y notas crédito/débito
+r.use(rutasNomina);
 
 const id = z.string().refine(v => mongoose.isValidObjectId(v), 'identificador inválido');
 const fechaQ = (v, def) => parseFecha(v) || def;
