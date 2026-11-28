@@ -816,8 +816,19 @@ export async function traerTercero(empresaId, clave, usuarioId, { tipoId, numId,
       licencia: { categoria: txt(d.codcategorialicenciaconduccion), numero: txt(d.numlicenciaconduccion), vence: fechaRndc(d.fechavencimientolicencia) },
     };
     if (!datos.nombres) continue;
-    // Las personas son únicas por documento (la sede solo distingue a las empresas con NIT)
-    const existente = await Tercero.findOne(tipoId === 'N' ? { empresa: empresaId, tipoId, numId, 'sede.codigo': datos.sede.codigo } : { empresa: empresaId, tipoId: { $ne: 'N' }, numId });
+    // Las personas son únicas por documento (la sede solo distingue a las empresas con NIT).
+    // El RNDC puede devolver para una cédula varios registros históricos (otro nombre, sede «» o «0») y la
+    // plataforma puede tener ya más de uno: se actualiza el del mismo nombre y nunca se le pone una sede que
+    // ya tiene otro registro con ese documento (chocaba con el índice único: error E11000 al verificar).
+    let existente;
+    if (tipoId === 'N') existente = await Tercero.findOne({ empresa: empresaId, tipoId, numId, 'sede.codigo': datos.sede.codigo });
+    else {
+      const candidatos = await Tercero.find({ empresa: empresaId, tipoId: { $ne: 'N' }, numId });
+      const mismoNombre = (c) => normalizar(nombreCompleto(c)) === normalizar(nombreCompleto(datos));
+      existente = candidatos.find(mismoNombre) || candidatos.find(c => txt(c.sede?.codigo) === datos.sede.codigo) || candidatos[0];
+      const ocupada = (codigo) => candidatos.some(c => String(c._id) !== String(existente?._id) && c.tipoId === tipoId && txt(c.sede?.codigo) === codigo);
+      if (ocupada(datos.sede.codigo)) datos.sede.codigo = existente ? txt(existente.sede?.codigo) : datos.sede.codigo;
+    }
     const doc = existente || new Tercero({ empresa: empresaId, tipoId, numId, roles: [] });
     const previo = existente ? existente.toObject() : null;
     conservarContacto(datos, previo || {});

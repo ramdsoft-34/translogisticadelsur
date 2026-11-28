@@ -724,6 +724,18 @@ test('Actualizar terceros desde el RNDC: confirma los importados del Excel', asy
   assert.equal(conCel.celular, '3009990011', 'el celular sigue igual después de traerlo del RNDC');
   assert.equal(conCel.telefono, '7234567', 'el teléfono no se borra con un vacío del RNDC');
   await M.Tercero.updateOne({ empresa: s.empresaA, _id: s.conductor }, { $set: { celular: celAntes || '' } });
+  // Otro registro con la misma cédula (histórico del RNDC con otro nombre) en la sede que trae el RNDC:
+  // traer al conductor no choca con el índice único (antes: E11000 al verificar) ni le cambia el nombre al otro
+  await M.Tercero.updateOne({ empresa: s.empresaA, _id: s.conductor }, { $set: { 'sede.codigo': 'Z9' } });
+  // Directo en la base: hoy la plataforma no deja crear dos personas con un documento, pero hay datos de antes
+  const { insertedId: otro } = await M.Tercero.collection.insertOne({ empresa: c.empresa, tipoId: c.tipoId, numId: c.numId, nombres: 'OTRO', apellido1: 'NOMBRE', sede: { codigo: c.sede?.codigo ?? '', nombre: '' }, roles: ['titular'] });
+  try {
+    const conOtro = await s.manif.post('/api/rndc/terceros/actualizar', { clave: CLAVE_RNDC, tipoId: c.tipoId, numId: c.numId });
+    assert.equal(conOtro.status, 200, JSON.stringify(conOtro.body));
+    assert.equal((await M.Tercero.findOne({ empresa: s.empresaA, _id: otro }).lean()).nombres, 'OTRO');
+    assert.notEqual((await M.Tercero.findOne({ empresa: s.empresaA, _id: s.conductor }).lean()).nombres, 'OTRO');
+  } finally { await M.Tercero.collection.deleteOne({ _id: otro }); }
+  await M.Tercero.updateOne({ empresa: s.empresaA, _id: s.conductor }, { $set: { 'sede.codigo': c.sede?.codigo ?? '' } });
 
   // Masivo solo de los sin confirmar
   await M.Tercero.updateOne({ empresa: s.empresaA, _id: s.conductor }, { $set: { 'rndc.mensaje': 'Importado de la plantilla' } });
