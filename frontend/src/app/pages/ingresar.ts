@@ -9,7 +9,7 @@ import { Icono } from '../shared/icono';
 type Paso = 'correo' | 'clave' | 'codigo';
 const DOMINIO = '@translogisticadelsur.com';
 
-// Inicio de sesión paso a paso: una pregunta por pantalla (correo → contraseña → código si la cuenta lo pide).
+// Inicio de sesión paso a paso: una pregunta por pantalla (correo → contraseña → código solo si la cuenta lo pide).
 // El avance se muestra como la carretera del logo: un mojón por paso y el punto ámbar avanza hasta el Tablero.
 // El paso del correo no consulta al servidor, así la pantalla no revela qué correos existen.
 // Sigue la apariencia del sistema (claro/oscuro) y, al salir, devuelve el tema que el usuario eligió en la plataforma.
@@ -26,8 +26,8 @@ const DOMINIO = '@translogisticadelsur.com';
         <!-- Celular: la carretera en horizontal -->
         <div class="via-h" aria-hidden="true" [style.--avance]="avanceH() + '%'">
           <div class="calzada-h"><div class="rec"></div><div class="veh"></div></div>
-          <ol>
-            @for (m of mojones; track m.k; let i = $index) {
+          <ol [style.grid-template-columns]="'repeat(' + mojones().length + ', 1fr)'">
+            @for (m of mojones(); track m.k; let i = $index) {
               <li [class.hecho]="i + 1 < numero()" [class.ahora]="i + 1 === numero()">{{ m.corto }}</li>
             }
           </ol>
@@ -37,7 +37,7 @@ const DOMINIO = '@translogisticadelsur.com';
           @switch (paso()) {
             @case ('correo') {
               <div class="paso">
-                <p class="km">K1 <span>· de 3</span></p>
+                <p class="km">K1 <span>· de {{ total() }}</span></p>
                 <h1>¿Con qué correo ingresa?</h1>
                 <p class="sub">El que le asignó su empresa.</p>
                 <label class="linea" for="email" [class.mal]="!!error()">
@@ -62,7 +62,7 @@ const DOMINIO = '@translogisticadelsur.com';
             }
             @case ('clave') {
               <div class="paso">
-                <p class="km">K2 <span>· de 3</span></p>
+                <p class="km">K2 <span>· de {{ total() }}</span></p>
                 <h1>Escriba su contraseña</h1>
                 <div class="chip-correo">
                   <i aria-hidden="true">{{ inicial() }}</i><span>{{ email }}</span>
@@ -88,7 +88,7 @@ const DOMINIO = '@translogisticadelsur.com';
             }
             @case ('codigo') {
               <div class="paso">
-                <p class="km">K3 <span>· de 3</span></p>
+                <p class="km">K3 <span>· de {{ total() }}</span></p>
                 <h1>Código de su app autenticadora</h1>
                 <p class="sub">Abra la app en su celular y escriba los 6 números de Translogística del Sur. Cambian cada 30 segundos.</p>
                 <div class="codigo" [class.mal]="!!error()">
@@ -110,8 +110,6 @@ const DOMINIO = '@translogisticadelsur.com';
             }
           }
         </form>
-
-        <footer class="pie"><span>Acceso solo para personal autorizado</span><span>© {{ anio }} · Pasto, Nariño</span></footer>
       </section>
 
       <!-- Escritorio: la carretera vertical con un mojón por paso -->
@@ -122,11 +120,11 @@ const DOMINIO = '@translogisticadelsur.com';
           <div class="recorrido"></div>
           <div class="vehiculo" aria-hidden="true"></div>
           <ol class="mojones">
-            @for (m of mojones; track m.k; let i = $index) {
+            @for (m of mojones(); track m.k; let i = $index) {
               <li class="mojon" [style.top]="m.pos + '%'" [class.hecho]="i + 1 < numero()" [class.ahora]="i + 1 === numero()"
                 [attr.aria-current]="i + 1 === numero() ? 'step' : null">
                 <span class="k">{{ m.k }}</span>
-                <b>{{ m.nombre }}@if (i === 2) {<em> · si aplica</em>}</b>
+                <b>{{ m.nombre }}</b>
                 <small>{{ m.desc }}</small>
               </li>
             }
@@ -134,15 +132,17 @@ const DOMINIO = '@translogisticadelsur.com';
         </div>
         <p class="lugar">Transporte de carga · Sur de Colombia</p>
       </aside>
+
+      <footer class="pie"><span>Acceso solo para personal autorizado</span><span>© {{ anio }} · Pasto, Nariño</span></footer>
     </main>`,
   styles: [`
     /* Asfalto: oscuro en ambos temas, como el logo. El lado del formulario sigue el tema. */
     :host { display: block; --asfalto: #16181c; --calzada: #24272d; --as-texto: #ece8df; --as-tenue: #8f8a80; --as-borde: rgba(236, 232, 223, .55);
       --amarillo-via: #f7bd24; --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace; }
-    .pantalla { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); background: var(--gris-0); color: var(--gris-8); }
+    .pantalla { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); grid-template-rows: 1fr auto; background: var(--gris-0); color: var(--gris-8); }
 
     /* ── Lado del formulario ── */
-    .lado { display: grid; grid-template-rows: auto auto 1fr auto; min-width: 0; }
+    .lado { display: grid; grid-template-rows: auto auto 1fr; min-width: 0; }
     .arriba { display: flex; align-items: center; justify-content: space-between; padding: 26px clamp(20px, 4.5vw, 56px); }
     .marca { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
     .marca img { width: 54px; height: auto; display: block; }
@@ -207,10 +207,12 @@ const DOMINIO = '@translogisticadelsur.com';
     .giro { width: 17px; height: 17px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: girar .7s linear infinite; }
     @keyframes girar { to { transform: rotate(360deg); } }
 
-    .pie { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding: 20px clamp(20px, 4.5vw, 56px); font-size: 12.5px; color: var(--gris-4); }
+    /* Pie: barra de ancho completo al fondo de la pantalla, debajo del formulario y de la ruta */
+    .pie { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 6px 16px; flex-wrap: wrap;
+      padding: 14px clamp(20px, 4.5vw, 56px); border-top: 1px solid var(--gris-2); background: var(--gris-0); font-size: 12.5px; color: var(--gris-5); }
 
     /* ── Ruta (escritorio): carretera vertical, bermas blancas, línea central y un mojón por paso ── */
-    .ruta { background: var(--asfalto); color: var(--as-texto); padding: 40px 40px 34px; display: grid; grid-template-rows: auto 1fr auto; position: sticky; top: 0; height: 100dvh; }
+    .ruta { background: var(--asfalto); color: var(--as-texto); padding: 40px 40px 34px; display: grid; grid-template-rows: auto 1fr auto; min-height: 520px; }
     .tit, .lugar { margin: 0; font: 600 11.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--as-tenue); }
     .lugar { letter-spacing: .03em; text-transform: none; font-weight: 500; font-size: 12px; }
     .via { position: relative; margin: 28px 0; }
@@ -223,10 +225,11 @@ const DOMINIO = '@translogisticadelsur.com';
     .vehiculo { position: absolute; left: 50px; top: var(--pos, 8%); width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; z-index: 2;
       background: var(--amarillo-via); box-shadow: 0 0 0 5px var(--calzada), 0 0 0 7px rgba(247, 189, 36, .35); transition: top .7s cubic-bezier(.3, .7, .2, 1); }
     .mojones { list-style: none; margin: 0; padding: 0; position: absolute; inset: 0; }
-    .mojon { position: absolute; left: 100px; right: 0; transform: translateY(-50%); display: grid; gap: 2px; color: var(--as-tenue); }
+    .mojon { position: absolute; left: 100px; right: 0; transform: translateY(-50%); display: grid; gap: 2px; color: var(--as-tenue);
+      transition: top .5s cubic-bezier(.3, .7, .2, 1); animation: aparecer .45s ease both; }
+    @keyframes aparecer { from { opacity: 0; } to { opacity: 1; } }
     .mojon .k { font: 600 11.5px var(--mono); letter-spacing: .05em; }
     .mojon b { font-size: 16px; font-weight: 600; transition: color .3s; }
-    .mojon b em { font-style: normal; font-weight: 500; font-size: 12.5px; color: var(--as-tenue); }
     .mojon small { font-size: 12.5px; line-height: 1.4; }
     .mojon.ahora b, .mojon.hecho b { color: var(--as-texto); }
     .mojon.ahora .k { color: var(--amarillo-via); }
@@ -247,8 +250,9 @@ const DOMINIO = '@translogisticadelsur.com';
         background: repeating-linear-gradient(to right, var(--amarillo-via) 0 14px, transparent 14px 26px); transition: width .7s cubic-bezier(.3, .7, .2, 1); }
       .veh { position: absolute; top: 50%; left: var(--avance, 6%); width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%;
         background: var(--amarillo-via); box-shadow: 0 0 0 4px var(--calzada); transition: left .7s cubic-bezier(.3, .7, .2, 1); }
-      .via-h ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); font: 600 10.5px var(--mono); color: var(--as-tenue); letter-spacing: .03em; }
+      .via-h ol { list-style: none; margin: 0; padding: 0; display: grid; font: 600 10.5px var(--mono); color: var(--as-tenue); letter-spacing: .03em; }
       .via-h li:last-child { text-align: right; }
+      .via-h li:not(:first-child):not(:last-child) { text-align: center; }
       .via-h li.ahora { color: var(--amarillo-via); }
       .via-h li.hecho { color: var(--as-texto); }
       .contenido { align-self: stretch; display: flex; padding: 26px 18px 20px; }
@@ -256,7 +260,7 @@ const DOMINIO = '@translogisticadelsur.com';
       .acciones { margin-top: auto; flex-direction: column; align-items: stretch; text-align: center; padding-top: 8px; }
       .entrar { justify-content: center; }
       .solo-escritorio { display: none; }
-      .pie { justify-content: center; text-align: center; padding: 14px 18px 20px; }
+      .pie { justify-content: center; text-align: center; padding: 12px 18px 16px; }
       .casilla { width: 44px; height: 56px; font-size: 22px; }
       .codigo { gap: 6px; }
       .codigo b { width: 6px; }
@@ -264,7 +268,7 @@ const DOMINIO = '@translogisticadelsur.com';
     @media (max-width: 360px) { .casilla { width: 38px; height: 50px; font-size: 20px; } }
     @media (prefers-reduced-motion: reduce) {
       .paso { animation: none; }
-      .recorrido, .vehiculo, .rec, .veh { transition: none; }
+      .recorrido, .vehiculo, .rec, .veh, .mojon { transition: none; animation: none; }
     }
   `],
 })
@@ -277,12 +281,20 @@ export class Ingresar {
   codigo = '';
   readonly dominio = DOMINIO;
   readonly casillas = [0, 1, 2, 3, 4, 5];
-  readonly mojones = [
+  // El código solo entra en la ruta cuando el servidor confirma que esa cuenta tiene doble factor
+  // (preguntarlo antes, solo con el correo, dejaría saber desde afuera qué correos existen y cuáles son de administradores).
+  readonly pideCodigo = signal(false);
+  readonly mojones = computed(() => this.pideCodigo() ? [
     { k: 'K1', corto: 'K1 Correo', nombre: 'Correo', desc: 'El que le asignó su empresa', pos: 8 },
     { k: 'K2', corto: 'K2 Clave', nombre: 'Contraseña', desc: 'Puede verla antes de enviar', pos: 34 },
     { k: 'K3', corto: 'K3 Código', nombre: 'Código', desc: 'App autenticadora', pos: 60 },
     { k: 'FIN', corto: 'Tablero', nombre: 'Tablero', desc: 'Su operación del día', pos: 92 },
-  ];
+  ] : [
+    { k: 'K1', corto: 'K1 Correo', nombre: 'Correo', desc: 'El que le asignó su empresa', pos: 8 },
+    { k: 'K2', corto: 'K2 Clave', nombre: 'Contraseña', desc: 'Puede verla antes de enviar', pos: 50 },
+    { k: 'FIN', corto: 'Tablero', nombre: 'Tablero', desc: 'Su operación del día', pos: 92 },
+  ]);
+  readonly total = computed(() => this.mojones().length - 1);
   readonly paso = signal<Paso>('correo');
   readonly anio = new Date().getFullYear();
   readonly cargando = signal(false);
@@ -292,8 +304,8 @@ export class Ingresar {
   private readonly correoEscrito = signal('');
   readonly sinDominio = computed(() => { const v = this.correoEscrito().trim(); return v.length > 0 && !v.includes('@'); });
   readonly numero = computed(() => ({ correo: 1, clave: 2, codigo: 3 })[this.paso()]);
-  readonly posicion = computed(() => this.mojones[this.numero() - 1].pos);
-  readonly avanceH = computed(() => [6, 37, 68, 97][this.numero() - 1]);
+  readonly posicion = computed(() => this.mojones()[this.numero() - 1].pos);
+  readonly avanceH = computed(() => (this.pideCodigo() ? [6, 37, 68, 97] : [6, 50, 97])[this.numero() - 1]);
   readonly inicial = computed(() => (this.correoEscrito().trim()[0] || '·').toUpperCase());
 
   constructor() {
@@ -336,6 +348,7 @@ export class Ingresar {
 
   cambiarCorreo() {
     this.clave = ''; this.codigo = ''; this.error.set(''); this.mayus.set(false); this.verClave.set(false);
+    this.pideCodigo.set(false);
     this.paso.set('correo');
     this.enfocar('email');
   }
@@ -362,7 +375,8 @@ export class Ingresar {
     try {
       const u = await this.auth.ingresar(this.email.trim(), this.clave, conCodigo ? this.codigo.trim() : undefined);
       if (!u) {
-        // Doble factor: falta el código de la app
+        // Doble factor: falta el código de la app; recién ahora aparece el paso en la ruta
+        this.pideCodigo.set(true);
         this.paso.set('codigo');
         this.enfocar('codigo');
         return;
