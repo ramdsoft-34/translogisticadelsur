@@ -1163,10 +1163,19 @@ export class Manifiestos {
     const ids = [...this.seleccion()];
     const r = await this.conClave(c => this.api.post<any[]>('/rndc/despachar-lote', { clave: c, viajes: ids }));
     if (!r) return;
-    const ok = r.filter(x => x.manifiesto?.estado === 'aceptado').length;
     this.revisarClave(r.map(x => x.error || x.remesa?.mensaje || x.manifiesto?.mensaje));
-    this.avisos.mostrar(`${ok} de ${ids.length} viaje(s) manifestados. Los rechazados muestran el motivo en la lista.`, ok === ids.length ? 'ok' : 'error');
-    this.seleccion.set(new Set());
+    // El motivo de cada viaje no enviado se muestra aquí: si el envío se frenó antes de llegar
+    // al RNDC (verificación, datos que faltan) no queda guardado en el viaje y la lista no lo tendría.
+    const numeros = new Map(this.viajes().map(v => [v._id, v.numero]));
+    const detalle = (x: any) => Array.isArray(x.detalles) && x.detalles.length
+      ? ': ' + x.detalles.map((d: any) => typeof d === 'string' ? d : d?.mensaje || d?.detalle || JSON.stringify(d)).join('; ') : '';
+    this.mostrarResultadoLote('Envío al RNDC', r.map(x => {
+      const ok = x.manifiesto?.estado === 'aceptado';
+      const mensaje = ok ? '' : x.error ? x.error + detalle(x)
+        : x.remesa?.estado === 'rechazado' ? `Remesa rechazada: ${x.remesa.mensaje || 'sin motivo'}`
+        : x.manifiesto?.mensaje ? `Manifiesto rechazado: ${x.manifiesto.mensaje}` : 'No se envió';
+      return { viaje: x.viaje, numero: numeros.get(x.viaje) ?? '', ok, mensaje };
+    }));
     this.actualizar();
   }
 

@@ -300,6 +300,7 @@ details > summary { cursor: pointer; color: var(--gris-7); font-weight: 600; }
 /* Campo que falta para registrar en el RNDC */
 .campo.falta input, .campo.falta select, app-municipio.falta input { border-color: var(--ambar); box-shadow: 0 0 0 1px var(--ambar); }
 .campo.falta > label::after { content: " · falta"; color: var(--ambar-texto); font-weight: 700; }
+.campo.falta.mal > label::after { content: " · mal escrito"; }
 
 /* Buscador rápido sobre una tabla */
 .filtro-rapido { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }

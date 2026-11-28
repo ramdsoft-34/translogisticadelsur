@@ -226,10 +226,17 @@ export function faltantesMaestro(empresa, tipo, doc) {
   const esTercero = tipo === 'tercero';
   const vars = esTercero ? variablesTercero(empresa, doc) : variablesVehiculo(empresa, doc);
   const mapa = esTercero ? CAMPOS_TERCERO : CAMPOS_VEHICULO;
+  const valores = new Map(vars.map(([n, v]) => [n, txt(v)]));
   return problemasMaestro(esTercero ? 11 : 12, vars, doc).map(p => {
     const variable = p.split(':')[0];
-    const [campo, etiqueta] = mapa[variable] || ['', variable];
-    return { variable, campo, etiqueta, problema: p.slice(variable.length + 1).trim() };
+    const [campo, nombre] = mapa[variable] || ['', variable];
+    const problema = p.slice(variable.length + 1).trim();
+    // Si el dato está pero mal escrito, se dice qué tiene de malo (no «falta»)
+    const largo = /^máximo (\d+) caracteres$/.exec(problema);
+    const detalle = problema === 'es obligatorio' ? ''
+      : largo ? `tiene ${valores.get(variable)?.length} caracteres y el RNDC admite máximo ${largo[1]}`
+      : problema === 'debe ser numérico' ? 'debe llevar solo números' : problema;
+    return { variable, campo, etiqueta: detalle ? `${nombre} (${detalle})` : nombre, problema, mal: !!detalle };
   });
 }
 

@@ -148,7 +148,7 @@ const vacio = () => ({
           }
         </div>
         <fieldset style="margin-top:14px" [hidden]="!verAlguno(['soat.numero', 'soat.vence', 'soat.aseguradoraNit'])"><legend>Documentos</legend><div class="formulario">
-          <div class="campo" [hidden]="!ver('soat.numero')" [class.falta]="falta('soat.numero')"><label for="sn">N° póliza SOAT</label><input id="sn" name="soatN" [(ngModel)]="f.soat.numero" /></div>
+          <div class="campo" [hidden]="!ver('soat.numero')" [class.falta]="falta('soat.numero')" [class.mal]="mal('soat.numero')"><label for="sn">N° póliza SOAT</label><input id="sn" name="soatN" [(ngModel)]="f.soat.numero" /></div>
           <div class="campo" [hidden]="!ver('soat.vence')" [class.falta]="falta('soat.vence')"><label for="sv">SOAT vence</label><input id="sv" type="date" name="soatV" [(ngModel)]="f.soat.vence" /></div>
           <div class="campo" [hidden]="!ver('soat.aseguradoraNit')" [class.falta]="falta('soat.aseguradoraNit')"><label for="sa">NIT aseguradora SOAT</label><input id="sa" name="soatA" [(ngModel)]="f.soat.aseguradoraNit" /></div>
           <div class="campo" [hidden]="soloFaltantes()"><label for="san">Aseguradora (nombre)</label><input id="san" name="soatAN" [(ngModel)]="f.aseguradoraSoat" /></div>
@@ -261,6 +261,7 @@ export class Vehiculos {
   estadoRndc(e: string) { return ({ enviado: 'Sincronizado', error: 'Con error' } as Record<string, string>)[e] || 'Pendiente'; }
 
   falta(campo: string) { return this.faltantes().some(f => f.campo === campo); }
+  mal(campo: string) { return this.faltantes().some((f: any) => f.campo === campo && f.mal); }
   ver(campo: string) { return !this.soloFaltantes() || this.falta(campo); }
   verAlguno(campos: string[]) { return campos.some(c => this.ver(c)); }
 
