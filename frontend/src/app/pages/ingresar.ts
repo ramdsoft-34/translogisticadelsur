@@ -139,7 +139,7 @@ const DOMINIO = '@translogisticadelsur.com';
     /* Asfalto: oscuro en ambos temas, como el logo. El lado del formulario sigue el tema. */
     :host { display: block; --asfalto: #16181c; --calzada: #24272d; --as-texto: #ece8df; --as-tenue: #8f8a80; --as-borde: rgba(236, 232, 223, .55);
       --amarillo-via: #f7bd24; --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace; }
-    .pantalla { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); grid-template-rows: 1fr auto; background: var(--gris-0); color: var(--gris-8); }
+    .pantalla { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 500px); grid-template-rows: 1fr auto; background: var(--gris-0); color: var(--gris-8); }
 
     /* ── Lado del formulario ── */
     .lado { display: grid; grid-template-rows: auto auto 1fr; min-width: 0; }
@@ -147,8 +147,8 @@ const DOMINIO = '@translogisticadelsur.com';
     .marca { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
     .marca img { width: 54px; height: auto; display: block; }
 
-    .contenido { align-self: center; width: 100%; max-width: 780px; padding: 32px clamp(20px, 5vw, 96px) 40px clamp(20px, 9vw, 120px); }
-    .paso { display: flex; flex-direction: column; gap: 22px; animation: entrar .35s cubic-bezier(.2, .7, .2, 1) both; }
+    .contenido { align-self: center; width: 100%; max-width: 880px; padding: 32px clamp(20px, 5vw, 96px) 40px clamp(20px, 9vw, 120px); }
+    .paso { display: flex; flex-direction: column; gap: 22px; min-width: 0; animation: entrar .35s cubic-bezier(.2, .7, .2, 1) both; }
     @keyframes entrar { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
     .km { margin: 0; font: 600 12.5px/1 var(--mono); letter-spacing: .04em; color: var(--primario-texto); }
     .km span { color: var(--gris-5); font-weight: 500; }
@@ -156,7 +156,7 @@ const DOMINIO = '@translogisticadelsur.com';
     .sub { margin: -10px 0 4px; color: var(--gris-5); font-size: 15.5px; line-height: 1.5; max-width: 46ch; text-wrap: pretty; }
 
     /* Campo de una sola línea, grande: el subrayado se vuelve ámbar con el foco */
-    .linea { display: flex; align-items: baseline; gap: 2px; border-bottom: 2px solid var(--gris-8); padding: 6px 0 10px; cursor: text;
+    .linea { display: flex; align-items: baseline; gap: 2px; min-width: 0; border-bottom: 2px solid var(--gris-8); padding: 6px 0 10px; cursor: text;
       transition: border-color var(--transicion), box-shadow var(--transicion); }
     .linea:focus-within { border-bottom-color: var(--primario); box-shadow: 0 2px 0 0 var(--primario); }
     .linea.mal { border-bottom-color: var(--rojo); box-shadow: 0 2px 0 0 var(--rojo); }
@@ -255,17 +255,58 @@ const DOMINIO = '@translogisticadelsur.com';
       .via-h li:not(:first-child):not(:last-child) { text-align: center; }
       .via-h li.ahora { color: var(--amarillo-via); }
       .via-h li.hecho { color: var(--as-texto); }
-      .contenido { align-self: stretch; display: flex; padding: 26px 18px 20px; }
+      /* Tablet: el formulario centrado con un ancho cómodo, el botón justo debajo del campo */
+      .contenido { align-self: center; max-width: 600px; margin-inline: auto; padding: 32px 24px 12vh; }
+      .solo-escritorio { display: none; }
+      .pie { justify-content: center; text-align: center; padding: 12px 18px calc(14px + env(safe-area-inset-bottom)); }
+    }
+
+    /* Celular vertical: el botón baja a la zona del pulgar */
+    @media (max-width: 600px) {
+      .arriba, .via-h { padding-inline: 18px; }
+      .contenido { align-self: stretch; display: flex; max-width: none; padding: 24px 18px 18px; }
       .paso { flex: 1; gap: 18px; }
+      h1 { font-size: clamp(28px, 8.4vw, 38px); }
+      .sub { font-size: 15px; }
       .acciones { margin-top: auto; flex-direction: column; align-items: stretch; text-align: center; padding-top: 8px; }
       .entrar { justify-content: center; }
-      .solo-escritorio { display: none; }
-      .pie { justify-content: center; text-align: center; padding: 12px 18px 16px; }
       .casilla { width: 44px; height: 56px; font-size: 22px; }
-      .codigo { gap: 6px; }
+      .codigo { gap: 6px; align-self: stretch; justify-content: space-between; }
       .codigo b { width: 6px; }
     }
-    @media (max-width: 360px) { .casilla { width: 38px; height: 50px; font-size: 20px; } }
+    @media (max-width: 360px) {
+      .casilla { width: 38px; height: 50px; font-size: 20px; }
+      .via-h ol { font-size: 9.5px; }
+      .marca span { font-size: 14px; }
+    }
+
+    /* Celular acostado o pantallas muy bajas: todo más compacto y el botón a la vista sin bajar */
+    @media (max-width: 900px) and (max-height: 520px) {
+      .arriba { padding-block: 10px; }
+      .marca img { width: 38px; }
+      .via-h { gap: 4px; padding-block: 8px 9px; }
+      .calzada-h { height: 20px; }
+      .contenido { align-self: start; display: block; max-width: 640px; padding: 16px 24px 20px; }
+      .paso { gap: 12px; }
+      h1 { font-size: 26px; }
+      .sub { margin: -6px 0 0; }
+      .acciones { margin-top: 0; flex-direction: row; align-items: center; text-align: left; padding-top: 0; }
+      .entrar { min-height: 48px; }
+      .pie { padding-block: 8px; }
+    }
+
+    /* Escritorio con poca altura (portátiles pequeños, ventana reducida) */
+    @media (min-width: 901px) and (max-height: 640px) {
+      .arriba { padding-block: 16px; }
+      .contenido { padding-block: 12px 20px; }
+      .paso { gap: 16px; }
+      h1 { font-size: clamp(30px, 3.6vw, 42px); }
+      .entrar { min-height: 50px; }
+      .ruta { padding-block: 24px 20px; min-height: 0; }
+      .via { margin: 20px 0; }
+      .mojon small { display: none; }
+      .pie { padding-block: 10px; }
+    }
     @media (prefers-reduced-motion: reduce) {
       .paso { animation: none; }
       .recorrido, .vehiculo, .rec, .veh, .mojon { transition: none; animation: none; }
