@@ -45,7 +45,8 @@ test('al traer un tercero del RNDC no se pierden el celular ni los datos de cont
   assert.equal(conservarContacto({ celular: '0', telefono: '0' }, { celular: '3182512147', telefono: '7234567' }).celular, '3182512147');
   assert.equal(conservarContacto({ celular: '0', telefono: '0' }, { celular: '3182512147', telefono: '7234567' }).telefono, '7234567');
   assert.equal(conservarContacto({ celular: '0' }, {}).celular, '', 'un tercero nuevo queda sin celular, no con «0»');
-  assert.equal(conservarContacto({ celular: '0' }, { celular: '0' }).celular, '0', 'lo que ya había no se toca');
+  // Un «0» que quedó guardado de antes tampoco es un número: se quita (salía «0» como celular en la lista de terceros)
+  assert.equal(conservarContacto({ celular: '0' }, { celular: '0' }).celular, '', 'el «0» guardado se quita');
 });
 
 test('errores de correo: temporales se reintentan y se explican en español', async () => {

@@ -724,6 +724,35 @@ test('Actualizar terceros desde el RNDC: confirma los importados del Excel', asy
   assert.equal(conCel.celular, '3009990011', 'el celular sigue igual después de traerlo del RNDC');
   assert.equal(conCel.telefono, '7234567', 'el teléfono no se borra con un vacío del RNDC');
   await M.Tercero.updateOne({ empresa: s.empresaA, _id: s.conductor }, { $set: { celular: celAntes || '' } });
+  // El RNDC devuelve, junto al registro actual, uno antiguo de la misma cédula sin licencia ni celular («0»):
+  // la licencia del conductor llega, no se borra y el «0» no queda como celular (caso ABELARDO ROSERO, ACEGRALES PARRA)
+  {
+    const [llave, actual] = [...sim.estado.maestros.entries()].find(([k]) => k.startsWith('T|') && k.includes(`|${c.tipoId}|${c.numId}|`));
+    assert.ok(/[1-9]/.test(actual.NUMLICENCIACONDUCCION || ''), 'el conductor del simulador tiene licencia');
+    const viejo = { ...actual, NUMCELULARPERSONA: '0', NUMTELEFONOCONTACTO: '0', CODCATEGORIALICENCIACONDUCCION: '0', NUMLICENCIACONDUCCION: '0', FECHAVENCIMIENTOLICENCIA: '' };
+    const llaveVieja = `${llave}-viejo`;
+    sim.estado.maestros.set(llaveVieja, viejo);
+    try {
+      await M.Tercero.updateOne({ empresa: s.empresaA, _id: s.conductor }, { $set: { celular: '0', telefono: '0', 'licencia.numero': '', 'licencia.categoria': '', 'licencia.vence': null } });
+      const r0 = await s.manif.post('/api/rndc/terceros/actualizar', { clave: CLAVE_RNDC, tipoId: c.tipoId, numId: c.numId });
+      assert.equal(r0.status, 200, JSON.stringify(r0.body));
+      const t0 = await M.Tercero.findOne({ empresa: s.empresaA, _id: s.conductor }).lean();
+      assert.equal(t0.licencia.numero, actual.NUMLICENCIACONDUCCION, 'la licencia del registro actual llega aunque el antiguo venga después');
+      assert.equal(t0.licencia.categoria, actual.CODCATEGORIALICENCIACONDUCCION);
+      assert.ok(t0.licencia.vence, 'con su vencimiento');
+      assert.notEqual(t0.celular, '0', 'el «0» no es un celular');
+      assert.notEqual(t0.telefono, '0', 'ni un teléfono');
+      // Si el RNDC solo tiene el registro sin licencia, la que ya estaba en la plataforma se conserva
+      sim.estado.maestros.delete(llave);
+      assert.equal((await s.manif.post('/api/rndc/terceros/actualizar', { clave: CLAVE_RNDC, tipoId: c.tipoId, numId: c.numId })).status, 200);
+      const t1 = await M.Tercero.findOne({ empresa: s.empresaA, _id: s.conductor }).lean();
+      assert.equal(t1.licencia.numero, actual.NUMLICENCIACONDUCCION, 'un registro sin licencia no borra la guardada');
+      assert.ok(t1.licencia.vence);
+    } finally {
+      sim.estado.maestros.delete(llaveVieja); sim.estado.maestros.set(llave, actual);
+      await M.Tercero.updateOne({ empresa: s.empresaA, _id: s.conductor }, { $set: { celular: celAntes || '', telefono: c.telefono || '' } });
+    }
+  }
   // Otro registro con la misma cédula (histórico del RNDC con otro nombre) en la sede que trae el RNDC:
   // traer al conductor no choca con el índice único (antes: E11000 al verificar) ni le cambia el nombre al otro
   await M.Tercero.updateOne({ empresa: s.empresaA, _id: s.conductor }, { $set: { 'sede.codigo': 'Z9' } });

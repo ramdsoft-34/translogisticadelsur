@@ -770,7 +770,14 @@ export const TIPOS_CONSULTA = Object.keys(CONSULTAS);
 // ── Traer maestros desde el RNDC ────────────────────────────────────────────
 // Consulta el RNDC y crea o actualiza el tercero/vehículo de la empresa con esos
 // datos. Queda marcado como sincronizado (no se reenvía lo que ya está en el RNDC).
-const fechaRndc = (v) => { const m = txt(v).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])) : null; };
+// El RNDC responde las fechas como dd/mm/aaaa (a veces con la hora); también se acepta aaaa/mm/dd o aaaa-mm-dd.
+export const fechaRndc = (v) => {
+  const t = txt(v);
+  let m = t.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+  if (m) return new Date(Date.UTC(+m[3], +m[2] - 1, +m[1]));
+  m = t.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
+  return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+};
 
 // El RNDC devuelve todo el historial de registros de una placa y sin orden: el vigente es el de
 // SOAT con vencimiento más lejano (ante empate, el que aparece después).
@@ -796,8 +803,35 @@ export function conservarContacto(datos, previo) {
   for (const k of ['telefono', 'celular']) if (/^0*$/.test(String(datos[k] ?? '').replace(/\D/g, '')) && !/[1-9]/.test(String(datos[k] ?? ''))) datos[k] = '';
   for (const k of ['telefono', 'direccion', 'codMunicipio']) if (!txt(datos[k]) && txt(previo[k])) datos[k] = previo[k];
   if (datos.sede && !txt(datos.sede.nombre) && txt(previo.sede?.nombre)) datos.sede.nombre = previo.sede.nombre;
-  if (celularValido(previo.celular) || (!txt(datos.celular) && txt(previo.celular))) datos.celular = previo.celular;
+  // Un «0» guardado por versiones anteriores tampoco es un número: no se conserva (salía «0» en la lista)
+  const previoCelular = /[1-9]/.test(String(previo.celular ?? '')) ? previo.celular : '';
+  if (celularValido(previoCelular) || (!txt(datos.celular) && previoCelular)) datos.celular = previoCelular;
+  if (!/[1-9]/.test(String(datos.telefono ?? ''))) datos.telefono = '';
   return datos;
+}
+
+// Licencia de un registro del RNDC. Sin número (vacío o «0») no hay licencia en ese registro.
+export function licenciaRndc(d) {
+  const numero = txt(d?.numlicenciaconduccion);
+  if (!/[1-9A-Za-z]/.test(numero)) return null;
+  const categoria = txt(d.codcategorialicenciaconduccion);
+  return { categoria: /^0*$/.test(categoria) ? '' : categoria, numero, vence: fechaRndc(d.fechavencimientolicencia) };
+}
+
+// La licencia que debe quedar: la del RNDC, salvo que no traiga ninguna o venza antes que la guardada.
+// Antes, un registro del RNDC sin licencia (o un registro antiguo de la misma cédula, que el RNDC devuelve
+// junto con el actual) dejaba al conductor sin número, sin categoría y sin vencimiento.
+export function licenciaQueQueda(previa, nueva) {
+  const tienePrevia = !!txt(previa?.numero);
+  if (!nueva) return tienePrevia ? null : undefined;           // null/undefined: no se toca la guardada
+  const vPrev = previa?.vence ? new Date(previa.vence).getTime() : null;
+  const vNueva = nueva.vence ? nueva.vence.getTime() : null;
+  if (tienePrevia && vPrev && (!vNueva || vNueva < vPrev)) return null;
+  return {
+    categoria: nueva.categoria || (tienePrevia ? txt(previa.categoria) : ''),
+    numero: nueva.numero,
+    vence: nueva.vence || (tienePrevia && previa.vence ? new Date(previa.vence) : null),
+  };
 }
 
 export async function traerTercero(empresaId, clave, usuarioId, { tipoId, numId, roles = [] }) {
@@ -813,8 +847,8 @@ export async function traerTercero(empresaId, clave, usuarioId, { tipoId, numId,
       sede: { codigo: txt(d.codsedetercero), nombre: txt(d.nomsedetercero) },
       telefono: txt(d.numtelefonocontacto), celular: txt(d.numcelularpersona), direccion: txt(d.nomenclaturadireccion),
       codMunicipio: municipioDe(txt(d.municipiorndc || d.codmunicipiorndc)),
-      licencia: { categoria: txt(d.codcategorialicenciaconduccion), numero: txt(d.numlicenciaconduccion), vence: fechaRndc(d.fechavencimientolicencia) },
     };
+    const licencia = tipoId === 'N' ? undefined : licenciaRndc(d);
     if (!datos.nombres) continue;
     // Las personas son únicas por documento (la sede solo distingue a las empresas con NIT).
     // El RNDC puede devolver para una cédula varios registros históricos (otro nombre, sede «» o «0») y la
@@ -832,10 +866,12 @@ export async function traerTercero(empresaId, clave, usuarioId, { tipoId, numId,
     const doc = existente || new Tercero({ empresa: empresaId, tipoId, numId, roles: [] });
     const previo = existente ? existente.toObject() : null;
     conservarContacto(datos, previo || {});
-    // El RNDC devuelve «0» cuando no hay licencia; una empresa (NIT) nunca es conductor
-    if (/^0*$/.test(datos.licencia.numero)) datos.licencia.numero = '';
+    // Licencia: el RNDC responde «0» o vacío cuando el registro no la tiene; eso nunca borra la guardada.
+    // Una empresa (NIT) nunca es conductor.
+    const queda = licencia === undefined ? undefined : licenciaQueQueda(previo?.licencia, licencia);
+    if (queda) datos.licencia = queda;
     doc.set(datos);
-    const conLicencia = !!datos.licencia.numero && tipoId !== 'N';
+    const conLicencia = !!txt(doc.licencia?.numero) && tipoId !== 'N';
     doc.roles = [...new Set([...(doc.roles || []), ...roles, ...(conLicencia ? ['conductor'] : [])])].filter(r => tipoId !== 'N' || r !== 'conductor');
     doc.rndc = { estado: 'enviado', fecha: new Date(), verificadoEn: new Date(), hash: huella(variablesTercero(empresa, doc.toObject())), radicado: '', mensaje: 'Datos traídos del RNDC' };
     await doc.save({ validateBeforeSave: true });
