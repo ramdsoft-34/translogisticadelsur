@@ -148,13 +148,6 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
       }
     </section>
 
-    @if (resultadoLote(); as rl) {
-      <div class="mensaje resultado-lote" [class.ok]="!rl.fallos.length" [class.error]="rl.fallos.length">
-        <div><strong>{{ rl.titulo }}: {{ rl.aceptados }} de {{ rl.total }} aceptados por el RNDC.</strong>
-          @if (rl.fallos.length) { <ul>@for (f of rl.fallos; track f.viaje) { <li>Viaje N° {{ f.numero }}: {{ f.mensaje }}</li> }</ul> }</div>
-        <button type="button" class="pequeno texto" (click)="resultadoLote.set(null)" aria-label="Cerrar resultado">Cerrar</button>
-      </div>
-    }
     @if ((pestana() === 'manifestados' || pestana() === 'soporte') && porAprobar().length) {
       <div class="mensaje alerta pendientes-correo">
         <span><strong>{{ porAprobar().length }} viaje(s) con correos por aprobar.</strong>
@@ -627,8 +620,6 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
     label.sub { margin-top: 10px; }
     .visor-cargando { display: grid; place-items: center; color: var(--gris-5); }
     .visor-pdf { width: 100%; height: 70vh; border: 1px solid var(--gris-2); border-radius: var(--radio); background: var(--gris-1); }
-    .resultado-lote { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
-    .resultado-lote ul { margin: 4px 0 0; padding-left: 18px; }
     .secciones { display: flex; flex-direction: column; gap: 14px; }
     .resumen-revision { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; min-height: 24px; }
     .fila-revision td { border-top: 0; }
@@ -1297,7 +1288,6 @@ export class Manifiestos {
   // ── Cumplido y anulación de varios viajes a la vez ──
   readonly cumplirLote = signal<Viaje[]>([]);
   readonly anularLote = signal<Viaje[]>([]);
-  readonly resultadoLote = signal<{ titulo: string; total: number; aceptados: number; fallos: any[] } | null>(null);
   numerosLote(l: Viaje[]) { return l.map(v => v.numero).join(', '); }
   private seleccionados() { return this.viajes().filter(v => this.seleccion().has(v._id)); }
   abrirCumplidoLote() {
@@ -1315,11 +1305,10 @@ export class Manifiestos {
   }
   cerrarCumplido() { this.cumplirViaje.set(null); this.cumplirLote.set([]); }
   cerrarAnular() { this.anularViaje.set(null); this.anularLote.set([]); }
-  private mostrarResultadoLote(titulo: string, r: any[]) {
+  // Sin aviso de «X de Y aceptados»: el resultado de cada viaje se ve en su fila (y el motivo si el RNDC lo rechazó)
+  private mostrarResultadoLote(_titulo: string, r: any[]) {
     const fallos = r.filter(x => !x.ok);
-    this.resultadoLote.set({ titulo, total: r.length, aceptados: r.length - fallos.length, fallos });
     if (fallos.some(x => /contrase|clave|password|autentic|usuario (no |inv|o |y )/i.test(x.mensaje || ''))) this.clave.olvidar();
-    if (!fallos.length) this.avisos.ok(`${titulo}: ${r.length} aceptados`);
     this.seleccion.set(new Set());
   }
 
