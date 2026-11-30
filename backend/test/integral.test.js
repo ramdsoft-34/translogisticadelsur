@@ -2250,6 +2250,47 @@ test('Logo de la empresa: solo el administrador lo cambia, la vista previa no gu
   assert.equal((await s.adminA.get('/api/gestion/empresa/logo')).body.logo, '');
 });
 
+test('Seguros: el encabezado del soporte de los viajes con seguro se configura y cada soporte con seguro sale con él', async () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const { soporteInterno } = await import('../src/services/gestion/soporteInterno.js');
+  const empresa = await M.Empresa.findById(s.empresaA).lean();
+  // Sin configurar: valores por defecto
+  const ini = (await s.adminA.get('/api/gestion/empresa/pdf-seguro')).body;
+  assert.equal(ini.config.configurado, false);
+  assert.equal(ini.config.titulo, 'SOPORTE INTERNO DE CARGA');
+  assert.equal((await s.manif.put('/api/gestion/empresa/pdf-seguro', { titulo: 'X' })).status, 403, 'solo quien gestiona la configuración');
+  assert.equal((await s.adminA.put('/api/gestion/empresa/pdf-seguro', { avisoSuperior: '1\n2\n3\n4\n5\n6\n7\n8' })).status, 400, 'el aviso cabe en 7 líneas');
+  const cfg = { logos: 'ministerio', titulo: 'SEGURO DE CARGA', empresa: 'EMPRESA DEL SEGURO', nit: '123', direccion: '', telefono: '', ciudad: 'IPIALES',
+    etiquetaFecha: 'FECHA', etiquetaNumero: 'Seguro', etiquetaCodigo: 'Clave', avisoSuperior: 'Línea uno\nLínea dos', notaInferior: 'Nota al pie' };
+  // La vista previa no guarda
+  const previa = await s.adminA.post('/api/gestion/seguros/vista-previa', { ...cfg, logos: 'propio', logo: png });
+  assert.equal(previa.status, 200); assert.match(previa.headers['content-type'], /pdf/);
+  assert.equal((await s.adminA.get('/api/gestion/empresa/pdf-seguro')).body.config.configurado, false);
+  assert.equal((await s.adminA.put('/api/gestion/empresa/pdf-seguro', cfg)).status, 200);
+  const g = (await s.adminA.get('/api/gestion/empresa/pdf-seguro')).body;
+  assert.equal(g.config.configurado, true); assert.equal(g.config.titulo, 'SEGURO DE CARGA'); assert.equal(g.config.avisoSuperior, 'Línea uno\nLínea dos');
+  // Viaje con seguro: el soporte sale con el encabezado configurado; sin seguro, igual que siempre
+  const nuevo = async () => (await s.manif.post('/api/viajes', { fecha: '2026-11-20', cliente: s.cliente, tarifaRef: s.tarifa, destino: 'Pasto urbano', placa: 'ABC123', conductor: s.conductor, requiereManifiesto: false })).body._id;
+  const conSeguro = await nuevo(); const sinSeguro = await nuevo();
+  await M.Viaje.updateOne({ empresa: s.empresaA, _id: conSeguro }, { $set: { 'seguro.marcado': true, 'seguro.fecha': new Date() } });
+  const d = await soporteInterno(empresa, conSeguro);
+  assert.equal(d.encabezado.titulo, 'SEGURO DE CARGA');
+  assert.equal(d.encabezado.logosMinisterio, true);
+  assert.equal(d.empresa, 'EMPRESA DEL SEGURO'); assert.equal(d.empNit, '123'); assert.equal(d.empCiudad, 'IPIALES');
+  assert.equal(d.empDir, empresa.direccion || '', 'vacío = el dato de la empresa');
+  assert.equal((await soporteInterno(empresa, sinSeguro)).encabezado, undefined);
+  const pdf = await s.manif.get(`/api/gestion/soportes/viajes/${conSeguro}/pdf`);
+  assert.equal(pdf.status, 200); assert.match(pdf.headers['content-type'], /pdf/);
+  // Logo propio: se guarda aparte del logo del soporte interno y se puede quitar
+  assert.equal((await s.adminA.put('/api/gestion/empresa/pdf-seguro', { ...cfg, logos: 'propio', logo: png })).status, 200);
+  assert.equal((await s.adminA.get('/api/gestion/empresa/pdf-seguro')).body.logoPropio, png);
+  assert.equal((await soporteInterno(empresa, conSeguro)).logoEmpresa, png);
+  assert.equal((await s.adminA.put('/api/gestion/empresa/pdf-seguro', { ...cfg, logos: 'propio', logo: '' })).status, 200);
+  assert.equal((await s.adminA.get('/api/gestion/empresa/pdf-seguro')).body.logoPropio, '');
+  await M.Empresa.updateOne({ _id: s.empresaA }, { $unset: { pdfSeguro: 1 } });
+  await M.Viaje.deleteMany({ empresa: s.empresaA, _id: { $in: [conSeguro, sinSeguro] } });
+});
+
 
 test('RNDC: contraseña guardada cifrada (solo el administrador, comprobada en el RNDC, nunca se devuelve)', async () => {
   const G = '__clave_rndc_guardada__';

@@ -9,7 +9,7 @@ const MAX_LADO = 700;          // el logo se reduce a este tamaño para que el P
 const MAX_CARACTERES = 380_000; // límite seguro para guardarlo (data URL)
 
 // Reduce la imagen hasta que quepa: primero PNG (conserva transparencia); si pesa mucho, JPG sobre fondo blanco
-function comprimir(img: HTMLImageElement, esPng: boolean): string {
+export function comprimir(img: HTMLImageElement, esPng: boolean): string {
   let lado = MAX_LADO; let datos = '';
   for (let intento = 0; intento < 8; intento += 1) {
     const f = Math.min(1, lado / Math.max(img.width, img.height));

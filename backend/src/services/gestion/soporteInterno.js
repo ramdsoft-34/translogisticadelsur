@@ -11,6 +11,7 @@ import { idCliente } from '../rndc/documentos.js';
 import { fopat, retefuente } from './liquidacionConductor.js';
 import { reglasDe } from './reglas.js';
 import { nombreCompleto } from '../../utils/nombres.js';
+import { aplicarEncabezadoSeguro } from './pdfSeguro.js';
 
 const NUMERO_INICIAL = 100000;          // la plantilla empezó en MC100000
 const nombre = (t) => (t ? nombreCompleto(t) : '');
@@ -56,8 +57,8 @@ export async function soporteInterno(empresa, viajeId, { asignar = true, reempla
     : s.estado === 'cumplido' ? `CUMPLIDO el ${aaaa(s.cumplido?.llegada || s.cumplido?.fecha || new Date())}` : '';
   const nota = [estadoTxt, `Soporte interno - Viaje N ${v.numero}`, v.conAuxiliar ? 'Con auxiliar' : '', txt(v.observaciones)].filter(Boolean).join(' · ');
   const lic = cond?.licencia || {};
-  const conLogo = await Empresa.findById(empresa._id).select('+logo').lean();
-  return {
+  const conLogo = await Empresa.findById(empresa._id).select('+logo +pdfSeguro.logo').lean();
+  const d = {
     interno: true, logoEmpresa: conLogo?.logo || '', logoAjuste: conLogo?.logoAjuste,
     soporte: s,
     empresa: txt(empresa.rndc?.razonSocial) || empresa.nombre.toUpperCase(), empNit: `${empresa.nit}${empresa.dv || ''}`,
@@ -82,6 +83,12 @@ export async function soporteInterno(empresa, viajeId, { asignar = true, reempla
     lugarPago: 'PASTO NARINO', fechaPago: aaaa(fin), carguePor: 'REMITENTE', descarguePor: 'DESTINATARIO', observaciones: nota,
     fechaTexto: fmtFecha(v.fecha),
   };
+  // Viaje con seguro: el encabezado que configuró la empresa (Configuración → Seguros)
+  if (v.seguro?.marcado) {
+    aplicarEncabezadoSeguro(d, conLogo?.pdfSeguro, conLogo || empresa,
+      { propio: conLogo?.pdfSeguro?.logo, soporte: conLogo?.logo, ajusteSoporte: conLogo?.logoAjuste });
+  }
+  return d;
 }
 
 // Todo viaje sin manifiesto del RNDC lleva soporte interno: se numera al guardarlo

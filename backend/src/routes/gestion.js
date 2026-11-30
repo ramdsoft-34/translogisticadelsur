@@ -19,6 +19,7 @@ import * as cont from '../services/gestion/contabilidad.js';
 import * as cierre from '../services/gestion/cierre.js';
 import { soporteInterno, asegurarSoporte, soporteDeEjemplo, cumplirSoporte as soporteCumplir, anularSoporte as soporteAnular } from '../services/gestion/soporteInterno.js';
 import { manifiestoPdf, ajusteLogo } from '../services/reportes/manifiesto.js';
+import { configSeguro, datosEmpresa, aplicarEncabezadoSeguro, SEGURO_POR_DEFECTO, LOGOS_SEGURO, MAX_LINEAS_AVISO, MAX_LINEAS_NOTA } from '../services/gestion/pdfSeguro.js';
 import { soporteExpedido, liquidacionConductorExpedida, liquidacionesConductorLote } from '../services/documentos/expedidos.js';
 import { cabecerasDocumento } from '../services/documentos/guardados.js';
 import rutasRemesas from './remesas.js';
@@ -662,6 +663,45 @@ r.post('/soportes/vista-previa', permitir(P.CONFIG_GESTIONAR), express.json({ li
   const e = await Empresa.findById(req.empresaId).select('+logo').lean();
   const d = logoSchema.parse(req.body || {});
   archivo(res, await manifiestoPdf(soporteDeEjemplo(e, d.imagen || e?.logo, d.ajuste ? ajusteLogo(d.ajuste) : e?.logoAjuste)), 'vista-previa-soporte.pdf', 'application/pdf', true);
+});
+
+// ═════════════ Encabezado del soporte interno de los viajes con seguro (Configuración → Seguros) ═════════════
+const textoSeguro = (max) => z.string().max(max).optional().default('');
+const lineasSeguro = (max) => z.string().max(800).optional().default('')
+  .refine((s) => s.replace(/\r/g, '').split('\n').filter((l) => l.trim()).length <= max, `Máximo ${max} líneas`);
+const pdfSeguroSchema = z.object({
+  logos: z.enum(LOGOS_SEGURO).default('soporte'),
+  titulo: textoSeguro(60), empresa: textoSeguro(90), nit: textoSeguro(30), direccion: textoSeguro(90), telefono: textoSeguro(60), ciudad: textoSeguro(40),
+  etiquetaFecha: textoSeguro(30), etiquetaNumero: textoSeguro(14), etiquetaCodigo: textoSeguro(14),
+  avisoSuperior: lineasSeguro(MAX_LINEAS_AVISO), notaInferior: lineasSeguro(MAX_LINEAS_NOTA),
+  logoAjuste: ajusteSchema.optional(),
+  // Logo propio: imagen nueva, '' para quitarlo, o sin enviar para dejar el guardado
+  logo: z.union([imagenLogo, z.literal('')]).optional(),
+});
+const empresaSeguro = (id) => Empresa.findById(id).select('+logo +pdfSeguro.logo').lean();
+r.get('/empresa/pdf-seguro', permitir(P.CONFIG_GESTIONAR), async (req, res) => {
+  const e = await empresaSeguro(req.empresaId);
+  res.json({ config: configSeguro(e?.pdfSeguro), porDefecto: SEGURO_POR_DEFECTO, empresa: datosEmpresa(e),
+    logoPropio: e?.pdfSeguro?.logo || '', logoSoporte: e?.logo || '' });
+});
+r.put('/empresa/pdf-seguro', permitir(P.CONFIG_GESTIONAR), express.json({ limit: '1mb' }), async (req, res) => {
+  const { logo, logoAjuste, ...c } = pdfSeguroSchema.parse(req.body || {});
+  const set = { 'pdfSeguro.configurado': true };
+  for (const [k, val] of Object.entries(c)) set[`pdfSeguro.${k}`] = val;
+  if (logoAjuste) set['pdfSeguro.logoAjuste'] = ajusteLogo(logoAjuste);
+  if (logo !== undefined) set['pdfSeguro.logo'] = logo;
+  await Empresa.updateOne({ _id: req.empresaId }, { $set: set });
+  await auditar(req, 'pdf_seguro', { detalle: { logos: c.logos, titulo: c.titulo, logo: logo === undefined ? 'sin cambio' : logo ? 'cambiar' : 'quitar' } });
+  res.json({ ok: true });
+});
+// Vista previa con la configuración que está en pantalla (sin guardar nada)
+r.post('/seguros/vista-previa', permitir(P.CONFIG_GESTIONAR), express.json({ limit: '1mb' }), async (req, res) => {
+  const e = await empresaSeguro(req.empresaId);
+  const { logo, ...c } = pdfSeguroSchema.parse(req.body || {});
+  const d = soporteDeEjemplo(e, e?.logo, e?.logoAjuste);
+  d.observaciones = 'Vista previa: así se verá el soporte interno de cada viaje con seguro';
+  aplicarEncabezadoSeguro(d, { ...c, configurado: true }, e, { propio: logo === undefined ? e?.pdfSeguro?.logo : logo, soporte: e?.logo, ajusteSoporte: e?.logoAjuste });
+  archivo(res, await manifiestoPdf(d), 'vista-previa-seguro.pdf', 'application/pdf', true);
 });
 
 // ═════════════ Soporte interno MC / RC ═════════════

@@ -43,6 +43,15 @@ const empresaSchema = new Schema({
   logoEmpresa: { type: String, default: '', select: false },
   // Posición y tamaño del logo en el soporte interno (desplazamiento en puntos y escala), con límites
   logoAjuste: { dx: { type: Number, default: 0 }, dy: { type: Number, default: 0 }, escala: { type: Number, default: 1 } },
+  // Encabezado del soporte interno de los viajes con seguro (Configuración → Seguros); vacío = valores por defecto
+  pdfSeguro: {
+    configurado: { type: Boolean, default: false },
+    logos: { type: String, enum: ['ministerio', 'soporte', 'propio', 'nombre'], default: 'soporte' },
+    logo: { type: String, default: '', select: false },     // logo propio para seguros (data URL)
+    logoAjuste: { dx: { type: Number, default: 0 }, dy: { type: Number, default: 0 }, escala: { type: Number, default: 1 } },
+    titulo: str(), empresa: str(), nit: str(), direccion: str(), telefono: str(), ciudad: str(),
+    etiquetaFecha: str(), etiquetaNumero: str(), etiquetaCodigo: str(), avisoSuperior: str(), notaInferior: str(),
+  },
   activa: { type: Boolean, default: true },
   rndc: {
     ambiente: { type: String, enum: ['SIMULADO', 'PRUEBAS', 'PRODUCCION'], default: 'SIMULADO' },

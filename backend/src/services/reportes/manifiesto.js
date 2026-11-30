@@ -330,10 +330,13 @@ export async function manifiestoPdf(d) {
   }
   // Soporte interno: sin logos ni leyendas del Ministerio; lleva el logo y el nombre de la empresa que lo expide
   const interno = !!d.interno;
+  // Viaje con seguro: encabezado configurado por la empresa (Configuración → Seguros)
+  const enc = interno ? d.encabezado : null;
   const leyendaRndc = (t) => (t.x > 480 && t.y < 90) || (t.x < 40 && t.y > 510);
   for (const t of PLANTILLA.textos) {
     if (interno && leyendaRndc(t)) continue;
-    const texto = interno && t.texto === 'MANIFIESTO ELECTRONICO DE CARGA' ? 'SOPORTE INTERNO DE CARGA' : t.texto;
+    const texto = interno && t.texto === 'MANIFIESTO ELECTRONICO DE CARGA' ? (enc ? enc.titulo : 'SOPORTE INTERNO DE CARGA')
+      : enc && t.texto === 'FECHA HORA RADICACION' ? enc.etiquetaFecha : t.texto;
     doc.font(t.negrita ? 'Helvetica-Bold' : 'Helvetica').fontSize(t.tam).fillColor(t.color || 'black')
       .text(texto, t.x, t.y, { lineBreak: false, baseline: 'alphabetic' });
   }
@@ -343,12 +346,22 @@ export async function manifiestoPdf(d) {
     const [x, y] = [im.transporte[0], im.transporte[1]];
     // Sin tocar el recuadro «Fecha hora radicación» (empieza en x≈128, y≈118)
     const w = Math.min(Math.max(im.transporte[2], im.supertransporte[2]), 94); const h = 84;
-    if (!logoDibujado) campo(doc, { x: x + w / 2, y: y + h / 2, tam: 9, alin: 'centro', ancho: w, lineas: 3, paso: 11 }, d.empresa);
+    if (enc?.logosMinisterio) {
+      doc.image(LOGO_TRANSPORTE, im.transporte[0], im.transporte[1], { width: im.transporte[2], height: im.transporte[3] });
+      doc.image(LOGO_SUPERTRANSPORTE, im.supertransporte[0], im.supertransporte[1], { width: im.supertransporte[2], height: im.supertransporte[3] });
+    } else if (!logoDibujado) campo(doc, { x: x + w / 2, y: y + h / 2, tam: 9, alin: 'centro', ancho: w, lineas: 3, paso: 11 }, d.empresa);
     doc.font('Helvetica').fontSize(6).fillColor('black');
-    ['Soporte interno de la empresa transportadora para viajes', 'que no se expiden en el RNDC. No es un documento del', 'Ministerio de Transporte.',
-      'Compruebe que existe y es válido escaneando el código QR.'].forEach((l, i) => doc.text(l, 490.96, 36.65 + i * 7.5, { lineBreak: false, baseline: 'alphabetic' }));
-    doc.text('Documento interno de la empresa transportadora.', 31.14, 519.4, { lineBreak: false, baseline: 'alphabetic' });
-    doc.text('Verifique su validez escaneando el código QR del encabezado.', 31.14, 527.4, { lineBreak: false, baseline: 'alphabetic' });
+    if (enc) {
+      // Avisos configurados por la empresa: arriba a la derecha (hasta 7 líneas) y al pie (hasta 3)
+      const linea = (l, x0, y0, ancho) => doc.text(l, x0, y0, { lineBreak: false, baseline: 'alphabetic', width: ancho, ellipsis: true });
+      enc.avisoSuperior.split('\n').filter(Boolean).slice(0, 7).forEach((l, i) => linea(l, 490.96, 36.65 + i * 7.5, 188));
+      enc.notaInferior.split('\n').filter(Boolean).slice(0, 3).forEach((l, i) => linea(l, 31.14, 515.9 + i * 7.5, 275));
+    } else {
+      ['Soporte interno de la empresa transportadora para viajes', 'que no se expiden en el RNDC. No es un documento del', 'Ministerio de Transporte.',
+        'Compruebe que existe y es válido escaneando el código QR.'].forEach((l, i) => doc.text(l, 490.96, 36.65 + i * 7.5, { lineBreak: false, baseline: 'alphabetic' }));
+      doc.text('Documento interno de la empresa transportadora.', 31.14, 519.4, { lineBreak: false, baseline: 'alphabetic' });
+      doc.text('Verifique su validez escaneando el código QR del encabezado.', 31.14, 527.4, { lineBreak: false, baseline: 'alphabetic' });
+    }
   } else {
     doc.image(LOGO_TRANSPORTE, im.transporte[0], im.transporte[1], { width: im.transporte[2], height: im.transporte[3] });
     doc.image(LOGO_SUPERTRANSPORTE, im.supertransporte[0], im.supertransporte[1], { width: im.supertransporte[2], height: im.supertransporte[3] });
@@ -363,7 +376,8 @@ export async function manifiestoPdf(d) {
   }
 
   const v = { ...d, nit: `Nit: ${d.empNit}`, dir: d.empDir ? `   ${d.empDir}` : '',
-    tel: `Tel:  ${d.empTel}  ${d.empCiudad}`, manifiesto: `${interno ? 'Soporte     ' : 'Manifiesto  '}: ${d.numero}`, autorizacion: `${interno ? 'Código' : 'Autorización'}:  ${d.radicado}`,
+    tel: `Tel:  ${d.empTel}  ${d.empCiudad}`, manifiesto: `${interno ? (enc ? enc.etiquetaNumero.padEnd(12) : 'Soporte     ') : 'Manifiesto  '}: ${d.numero}`,
+    autorizacion: `${interno ? (enc ? enc.etiquetaCodigo : 'Código') : 'Autorización'}:  ${d.radicado}`,
     radicacion: d.fechaRad, expedicion: d.fechaExp, cantidad: fmtMilManifiesto(d.cantidad), letras: numeroALetras(d.flete) };
   for (const k of ['flete', 'rete', 'ica', 'fopat', 'neto', 'anticipo', 'saldo']) v[k] = fmtMilManifiesto(d[k]);
   for (const [k, def] of Object.entries(C)) campo(doc, def, v[k]);
