@@ -2291,6 +2291,59 @@ test('Seguros: el encabezado del soporte de los viajes con seguro se configura y
   await M.Viaje.deleteMany({ empresa: s.empresaA, _id: { $in: [conSeguro, sinSeguro] } });
 });
 
+test('Remesas desde una relación: sin Excel, VPL a mano (o después), sin duplicar y con el consecutivo', async () => {
+  const nuevo = async (fecha) => (await s.manif.post('/api/viajes', { fecha, cliente: s.cliente, tarifaRef: s.tarifa, destino: 'Pasto urbano', placa: 'ABC123', conductor: s.conductor, requiereManifiesto: false })).body._id;
+  const ids = [await nuevo('2027-03-02'), await nuevo('2027-03-03'), await nuevo('2027-03-04')];
+  await M.Viaje.updateOne({ empresa: s.empresaA, _id: ids[0] }, { $set: { pesoKg: 1500 } });
+  await M.Viaje.updateOne({ empresa: s.empresaA, _id: ids[1] }, { $set: { pesoKg: 100000 } });
+  const rel = await s.adminA.post('/api/gestion/relaciones-cobro', { cliente: s.cliente, desde: '2027-03-01', hasta: '2027-03-15' });
+  assert.equal(rel.status, 201, JSON.stringify(rel.body));
+  try {
+    // Relaciones del cliente
+    const rels = (await s.manif.get(`/api/gestion/remesas/relaciones?cliente=${s.cliente}`)).body;
+    const r0 = rels.find(x => x.numero === rel.body.numero);
+    assert.equal(r0.viajes, 3); assert.equal(r0.conRemesa, 0);
+    // Vista previa: datos del viaje, cédula del registro, peso raro avisado
+    const pv = (await s.manif.get(`/api/gestion/remesas/relaciones/${rel.body._id}`)).body;
+    assert.equal(pv.filas.length, 3); assert.equal(pv.resumen.nuevos, 3);
+    const f0 = pv.filas.find(x => x.viaje === ids[0]);
+    assert.equal(f0.peso, 1500); assert.ok(f0.cedula, 'la cédula sale del registro del conductor'); assert.equal(f0.zona, 'PASTO URBANO');
+    assert.ok(pv.filas.find(x => x.viaje === ids[1]).pesoRaro);
+    assert.ok(pv.avisos.some(a => /100\.000 kg/.test(a.texto)), JSON.stringify(pv.avisos));
+    // VPL inválido o repetido: no genera nada
+    assert.equal((await s.manif.post(`/api/gestion/remesas/relaciones/${rel.body._id}/generar`, { filas: [{ viaje: ids[0], vpl: 'ABC' }] })).status, 400);
+    assert.equal((await s.manif.post(`/api/gestion/remesas/relaciones/${rel.body._id}/generar`, { filas: [{ viaje: ids[0], vpl: '777001' }, { viaje: ids[1], vpl: '777001' }] })).status, 400);
+    assert.equal(await M.RemesaDulces.countDocuments({ empresa: s.empresaA, viaje: { $in: ids } }), 0);
+    // Genera: uno con VPL, otro sin VPL y con el peso corregido; el tercero no se elige
+    const g = await s.manif.post(`/api/gestion/remesas/relaciones/${rel.body._id}/generar`, { filas: [{ viaje: ids[0], vpl: '777001' }, { viaje: ids[1], vpl: '', peso: 1000 }] });
+    assert.equal(g.status, 200, JSON.stringify(g.body));
+    assert.equal(g.body.nuevos, 2); assert.equal(g.body.sinVpl, 1);
+    const [a, b] = await Promise.all(ids.slice(0, 2).map(v => M.RemesaDulces.findOne({ empresa: s.empresaA, viaje: v }).lean()));
+    assert.equal(a.vpl, '777001'); assert.equal(a.sinVpl, false); assert.equal(a.relacion, rel.body.numero); assert.equal(String(a.cliente), String(s.cliente));
+    assert.equal(b.sinVpl, true); assert.equal(b.peso, 1000);
+    assert.equal(Number(b.remesa), Number(a.remesa) + 1, 'consecutivo seguido');
+    // No se duplican: la segunda vez esos viajes salen «existe» y no se generan
+    const pv2 = (await s.manif.get(`/api/gestion/remesas/relaciones/${rel.body._id}`)).body;
+    assert.equal(pv2.resumen.existen, 2);
+    assert.equal((await s.manif.post(`/api/gestion/remesas/relaciones/${rel.body._id}/generar`, { filas: [{ viaje: ids[0] }, { viaje: ids[2], vpl: '777001' }] })).status, 400, 'el VPL ya está en la base');
+    const g2 = await s.manif.post(`/api/gestion/remesas/relaciones/${rel.body._id}/generar`, { filas: [{ viaje: ids[0] }, { viaje: ids[2] }] });
+    assert.equal(g2.body.nuevos, 1);
+    assert.equal(await M.RemesaDulces.countDocuments({ empresa: s.empresaA, viaje: { $in: ids } }), 3);
+    // El VPL se escribe después en «Editar», sin repetir uno que ya existe
+    assert.equal((await s.manif.put(`/api/gestion/remesas/${b._id}`, { vpl: '777001' })).status, 409);
+    assert.equal((await s.manif.put(`/api/gestion/remesas/${b._id}`, { vpl: '777002' })).status, 200);
+    const b2 = await M.RemesaDulces.findOne({ empresa: s.empresaA, _id: b._id }).lean();
+    assert.equal(b2.vpl, '777002'); assert.equal(b2.sinVpl, false);
+    // El PDF sale
+    const pdf = await s.manif.post('/api/gestion/remesas/pdf', { ids: [String(a._id), String(b._id)], porHoja: 2, linea: true, marcar: false });
+    assert.equal(pdf.status, 200); assert.match(pdf.headers['content-type'], /pdf/);
+  } finally {
+    await M.RemesaDulces.deleteMany({ empresa: s.empresaA, viaje: { $in: ids } });
+    await M.RelacionCliente.deleteOne({ empresa: s.empresaA, _id: rel.body._id });
+    await M.Viaje.deleteMany({ empresa: s.empresaA, _id: { $in: ids } });
+  }
+});
+
 
 test('RNDC: contraseña guardada cifrada (solo el administrador, comprobada en el RNDC, nunca se devuelve)', async () => {
   const G = '__clave_rndc_guardada__';

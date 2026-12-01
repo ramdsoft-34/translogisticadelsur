@@ -713,6 +713,8 @@ const remesaDulcesSchema = new Schema({
   vpl: str({ required: true }), fecha, zona: str(), peso: Number, manifiesto: str(),
   conductor: str(), cedula: str(), direccion: str(), placa: str({ uppercase: true }), remesa: str(), remesaNum: { type: Number, default: null }, costo: Number,
   grupo: str(),                          // tabla del Excel de donde salió (p. ej. ECOM)
+  relacion: str(),                       // relación de cobro de donde se generó (p. ej. DD-2026-003), sin Excel
+  sinVpl: { type: Boolean, default: false },   // generada sin VPL: «vpl» guarda una clave interna (V + N° del viaje) que no se imprime
   archivo: str(),                        // nombre del Excel con el que se cargó
   viaje: { type: Schema.Types.ObjectId, ref: 'Viaje', default: null },   // viaje de la bitácora que coincide (misma placa y día)
   impreso: fecha, impresoPor: str(), impresiones: { type: Number, default: 0 },

@@ -130,7 +130,7 @@ export function buscarPorNombre(nombre, terceros) {
   return parecidos.length === 1 ? parecidos[0] : null;
 }
 
-async function directorioConductores(empresaId, lista) {
+export async function directorioConductores(empresaId, lista) {
   const terceros = await Tercero.find({ empresa: empresaId, roles: 'conductor' }).select('numId nombres apellido1 apellido2 direccion codMunicipio').lean();
   const placas = [...new Set(lista.map(x => x.placa).filter(Boolean))];
   const vehiculos = placas.length ? await Vehiculo.find({ empresa: empresaId, placa: { $in: placas } }).select('placa conductorHabitual').lean() : [];
@@ -252,7 +252,7 @@ export async function previa(empresaId, clienteId, buffer) {
 }
 
 // Toma el siguiente número libre del consecutivo (atómico): salta los que ya están en la base o en el archivo
-async function reservar(empresaId, ocupados) {
+export async function reservar(empresaId, ocupados) {
   const max = await maxUsado(empresaId);
   // El consecutivo nunca queda por debajo de una remesa ya usada (por ejemplo, las cargadas antes de la fase 12)
   await Empresa.updateOne({ _id: empresaId, $or: [{ 'remesaFormato.siguiente': { $lte: max } }, { 'remesaFormato.siguiente': null }] }, { $set: { 'remesaFormato.siguiente': max + 1 } });
@@ -410,7 +410,7 @@ export function dibujarRemesa(doc, x, f, ox, oy, W = 556) {
   doc.fillColor('#000000').font('Helvetica-BoldOblique').fontSize(8 * s); txtEn('REMESA', 446, 41, { width: 110, align: 'center' });
   doc.rect(X(446), Y(50), 110 * s, 14 * s).stroke();
   doc.fillColor(ROJO).font('Helvetica-BoldOblique').fontSize(8 * s); txtEn('VPL No:', 450, 54);
-  doc.fillColor('#000000').fontSize(9.5 * s); txtEn(x.vpl, 486, 53);
+  doc.fillColor('#000000').fontSize(9.5 * s); txtEn(x.sinVpl ? '' : x.vpl, 486, 53);
   doc.rect(X(446), Y(64), 110 * s, 22 * s).stroke();
   doc.fillColor(ROJO).font('Helvetica-BoldOblique').fontSize(11 * s); txtEn('No:', 452, 70);
   doc.fontSize(14 * s); txtEn(x.remesa, 478, 68);

@@ -19,6 +19,8 @@ import { filtrar } from '../shared/filtro';
 type Pestana = 'cargar' | 'base' | 'imprimir' | 'formato';
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const mesActual = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date()).slice(0, 7);
+// De dónde salen los viajes al generar remesas (se recuerda por navegador): por defecto, de una relación ya generada
+const leerFuente = (): 'relacion' | 'excel' => { try { return localStorage.getItem('remesas.fuente') === 'excel' ? 'excel' : 'relacion'; } catch { return 'relacion'; } };
 const leerImagen = (archivo: File) => new Promise<string>((ok, mal) => {
   if (!/^image\/(png|jpe?g)$/.test(archivo.type)) { mal(new Error('El logo debe ser PNG o JPG')); return; }
   if (archivo.size > 650_000) { mal(new Error('El logo es muy pesado (máximo 650 KB)')); return; }
@@ -110,18 +112,103 @@ export class AjusteLogoRemesa {
     <app-visor-pdf />
 
     <nav class="pestanas" role="tablist" aria-label="Remesas">
-      @if (puedeGestionar) { <button type="button" role="tab" [class.activa]="pestana() === 'cargar'" [attr.aria-selected]="pestana() === 'cargar'" (click)="pestana.set('cargar')">1. Cargar base</button> }
+      @if (puedeGestionar) { <button type="button" role="tab" [class.activa]="pestana() === 'cargar'" [attr.aria-selected]="pestana() === 'cargar'" (click)="pestana.set('cargar')">1. Generar remesas</button> }
       <button type="button" role="tab" [class.activa]="pestana() === 'base'" [attr.aria-selected]="pestana() === 'base'" (click)="pestana.set('base')">2. Base de remesas</button>
       @if (puedeGestionar) { <button type="button" role="tab" [class.activa]="pestana() === 'imprimir'" [attr.aria-selected]="pestana() === 'imprimir'" (click)="pestana.set('imprimir')">3. Imprimir</button>
         <button type="button" role="tab" [class.activa]="pestana() === 'formato'" [attr.aria-selected]="pestana() === 'formato'" (click)="abrirFormato()"><app-icono nombre="ajustes" [tam]="15" />Configuración de la remesa</button> }
     </nav>
 
-    <!-- ═════ 1. Cargar base ═════ -->
+    <!-- ═════ 1. Generar remesas: desde una relación ya creada (sin Excel) o cargando el Excel del cliente ═════ -->
     @if (pestana() === 'cargar') {
+      <div class="fuente" role="radiogroup" aria-label="De dónde salen los viajes">
+        <button type="button" role="radio" [attr.aria-checked]="fuente() === 'relacion'" [class.activa]="fuente() === 'relacion'" (click)="usarFuente('relacion')">
+          <strong>Desde una relación</strong><small>Los viajes de una relación ya generada, sin Excel</small></button>
+        <button type="button" role="radio" [attr.aria-checked]="fuente() === 'excel'" [class.activa]="fuente() === 'excel'" (click)="usarFuente('excel')">
+          <strong>Desde el Excel del cliente</strong><small>Cargar la relación de planillas que manda el cliente</small></button>
+      </div>
+    }
+    @if (pestana() === 'cargar' && fuente() === 'relacion') {
+      <section class="tarjeta">
+        <div class="fila">
+          <div class="campo"><label for="rr-cli">Empresa (cliente)</label>
+            <select id="rr-cli" [(ngModel)]="cargaCliente" (change)="recordarCliente(); cargarRelaciones()"><option value="">Seleccione…</option>
+              @for (c of clientes(); track c._id) { <option [value]="c._id">{{ c.nombre }}</option> }</select></div>
+          <span class="crece"></span>
+          <a class="boton" routerLink="/relaciones">Generar una relación nueva</a>
+        </div>
+        @if (cargaCliente) {
+          @if (relaciones(); as rels) {
+            @if (rels.length) {
+              <div class="tabla-caja" style="margin-top:12px"><table class="tabla-movil">
+                <thead><tr><th>Relación</th><th>Periodo</th><th class="num">Viajes</th><th>Remesas</th><th class="celda-acciones"><span class="visualmente-oculto">Acciones</span></th></tr></thead>
+                <tbody>
+                  @for (r of rels; track r._id) {
+                    <tr [class.marcada]="relPrevia()?.relacion._id === r._id">
+                      <td data-etiqueta="Relación"><div class="celda-doble"><strong>{{ r.numero }}</strong><small>{{ r.grupo || 'Todos los destinos' }} · {{ r.estado }}</small></div></td>
+                      <td data-etiqueta="Periodo">{{ r.desde | dia }} – {{ r.hasta | dia }}</td>
+                      <td data-etiqueta="Viajes" class="num">{{ r.viajes }}</td>
+                      <td data-etiqueta="Remesas">@if (r.conRemesa === r.viajes) { <span class="chip ok sin-punto">Todas generadas</span> }
+                        @else if (r.conRemesa) { <span class="chip alerta sin-punto">{{ r.conRemesa }} de {{ r.viajes }}</span> }
+                        @else { <span class="chip sin-punto">Sin generar</span> }</td>
+                      <td class="celda-acciones"><button type="button" class="pequeno" [class.primario]="r.conRemesa < r.viajes" (click)="abrirRelacion(r._id)" [disabled]="ocupado()">
+                        {{ r.conRemesa < r.viajes ? 'Generar remesas' : 'Ver' }}</button></td>
+                    </tr>
+                  }
+                </tbody></table></div>
+            } @else { <p class="sutil nota">Esta empresa no tiene relaciones. Genérela en <a routerLink="/relaciones">Programación por placa → Generar relación</a>.</p> }
+          } @else { <p class="sutil nota">Cargando relaciones…</p> }
+        }
+        <p class="sutil nota">Las remesas salen de los viajes de la relación: fecha, placa, conductor (con su <b>cédula y dirección</b> del registro), destino, manifiesto, peso y valor.
+          Escriba el <b>VPL</b> de cada viaje; si lo deja vacío, la remesa sale sin VPL y se puede escribir después en «Editar».</p>
+      </section>
+      @if (relPrevia(); as p) {
+        <section class="tarjeta">
+          <div class="fila centro">
+            <strong>Relación {{ p.relacion.numero }} · {{ p.resumen.viajes }} viajes</strong>
+            <span class="chip ok sin-punto">{{ p.resumen.nuevos }} sin remesa</span>
+            @if (p.resumen.existen) { <span class="chip sin-punto">{{ p.resumen.existen }} ya tienen remesa</span> }
+            <span class="crece"></span><span class="sutil">Total sin remesa: <b>{{ p.resumen.total | pesos }}</b></span>
+          </div>
+          @for (a of p.avisos; track $index) {
+            <div class="aviso-rm" [class.ok]="a.nivel === 'ok'" [class.info]="a.nivel === 'info'"><span class="ic">{{ a.nivel === 'aviso' ? '!' : a.nivel === 'ok' ? '✓' : 'i' }}</span><span>{{ a.texto }}</span></div>
+          }
+          <div class="tabla-caja" style="margin-top:10px"><table class="tabla-movil">
+            <thead><tr><th><input type="checkbox" aria-label="Marcar todos" [checked]="todosRel()" (change)="marcarRel(!todosRel())" /></th>
+              <th>VPL</th><th>Viaje</th><th>Conductor</th><th>Ruta / manifiesto</th><th>Peso (kg)</th><th class="num">Flete</th><th>Estado</th></tr></thead>
+            <tbody>
+              @for (x of p.filas; track x.viaje) {
+                <tr [class.apagada]="x.estado !== 'nuevo'">
+                  <td data-etiqueta="Generar"><input type="checkbox" [checked]="selRel().has(x.viaje)" [disabled]="x.estado !== 'nuevo'" (change)="alternarRel(x.viaje)" [attr.aria-label]="'Generar la remesa del viaje ' + x.numero" /></td>
+                  <td data-etiqueta="VPL">@if (x.estado === 'nuevo') { <input class="vpl" inputmode="numeric" maxlength="12" [(ngModel)]="x.vpl" (ngModelChange)="x.vpl = soloNumeros($event)" placeholder="VPL" [attr.aria-label]="'VPL del viaje ' + x.numero" [class.invalido]="vplRepetido(x)" /> }
+                    @else { {{ x.vpl || 'sin VPL' }} }</td>
+                  <td data-etiqueta="Viaje"><div class="celda-doble"><strong>N° {{ x.numero }}</strong><small>{{ x.fecha | dia }} · <span class="placa">{{ x.placa }}</span></small></div></td>
+                  <td data-etiqueta="Conductor"><div class="celda-doble"><span>{{ x.conductor }}</span>
+                    <small>@if (x.cedula) { C.C. {{ x.cedula }} } @else { <span class="falta">sin cédula</span> }</small></div></td>
+                  <td data-etiqueta="Ruta / manifiesto"><div class="celda-doble"><span>{{ x.zona }}</span><small>{{ x.manifiesto }}</small></div></td>
+                  <td data-etiqueta="Peso (kg)">@if (x.estado === 'nuevo') { <input class="peso" type="number" min="0" [(ngModel)]="x.peso" [class.raro]="x.peso > PESO_RARO" [attr.aria-label]="'Peso del viaje ' + x.numero" /> }
+                    @else { {{ x.peso | number: '1.0-1' : 'es-CO' }} }</td>
+                  <td data-etiqueta="Flete" class="num">{{ x.costo | pesos }}</td>
+                  <td data-etiqueta="Estado">@if (x.estado === 'nuevo') { <span class="chip ok sin-punto">Sin remesa</span> }
+                    @else { <div class="celda-doble"><span><span class="chip sin-punto">Ya tiene remesa</span></span><small>N° {{ x.remesa }}</small></div> }</td>
+                </tr>
+              }
+            </tbody></table></div>
+          <div class="fila centro" style="margin-top:12px">
+            <span class="sutil">{{ sinVplElegidos() }} de {{ selRel().size }} elegidas sin VPL</span>
+            <span class="crece"></span>
+            <button type="button" (click)="marcarRel(true)">Marcar todos</button>
+            <button type="button" (click)="marcarRel(false)">Quitar todos</button>
+            <button type="button" class="primario" (click)="generarRel()" [disabled]="!selRel().size || ocupado() || hayVplRepetido()">Generar {{ selRel().size }} remesa(s)</button>
+          </div>
+          <p class="sutil nota">Cada remesa toma el siguiente número del consecutivo de la empresa. Quedan en «Base de remesas» como pendientes, listas para imprimir.</p>
+        </section>
+      }
+    }
+    @if (pestana() === 'cargar' && fuente() === 'excel') {
       <section class="tarjeta">
         <div class="fila">
           <div class="campo"><label for="rm-cli">Empresa (cliente)</label>
-            <select id="rm-cli" [(ngModel)]="cargaCliente" (change)="previa.set(null); recordarCliente()"><option value="">Seleccione…</option>
+            <select id="rm-cli" [(ngModel)]="cargaCliente" (change)="previa.set(null); relaciones.set(null); recordarCliente()"><option value="">Seleccione…</option>
               @for (c of clientes(); track c._id) { <option [value]="c._id">{{ c.nombre }}</option> }</select></div>
           <div class="campo crece"><span class="etiqueta">Archivo Excel con los viajes</span>
             <label class="boton" [class.deshabilitado]="!cargaCliente"><app-icono nombre="subir" />{{ archivo()?.name || 'Elegir Excel…' }}
@@ -216,9 +303,9 @@ export class AjusteLogoRemesa {
             @for (x of pagRemesas.items(); track x._id) {
               <tr [class.marcada]="sel().has(x._id)">
                 <td data-etiqueta="Elegir"><input type="checkbox" [checked]="sel().has(x._id)" (change)="alternar(x._id)" [attr.aria-label]="'Remesa ' + x.remesa" /></td>
-                <td data-etiqueta="Remesa N°"><div class="celda-doble"><strong class="rem">{{ x.remesa || '—' }}</strong><small>VPL {{ x.vpl }} · {{ x.fecha | dia }}</small></div></td>
+                <td data-etiqueta="Remesa N°"><div class="celda-doble"><strong class="rem">{{ x.remesa || '—' }}</strong><small>{{ x.sinVpl ? (x.relacion ? x.relacion + " · sin VPL" : "sin VPL") : "VPL " + x.vpl }} · {{ x.fecha | dia }}</small></div></td>
                 <td data-etiqueta="Ruta / zona"><div class="celda-doble"><span>{{ x.zona }}</span>
-                  <small>{{ x.peso | number: '1.0-1' : 'es-CO' }} kg@if (x.viaje) { · <span class="aviso-texto">en la bitácora N° {{ x.viaje.numero }}</span> }</small></div></td>
+                  <small>{{ x.peso | number: '1.0-1' : 'es-CO' }} kg@if (x.viaje && x.relacion) { · viaje N° {{ x.viaje.numero }} } @else if (x.viaje) { · <span class="aviso-texto">en la bitácora N° {{ x.viaje.numero }}</span> }</small></div></td>
                 <td data-etiqueta="Conductor"><div class="celda-doble"><span>{{ x.conductor }}</span>
                   <small>@if (x.cedula) { C.C. {{ x.cedula }} } @else { <span class="chip alerta sin-punto">falta C.C.</span> } · <span class="placa">{{ x.placa }}</span></small></div></td>
                 <td data-etiqueta="Flete" class="num">{{ x.costo | pesos }}</td>
@@ -234,7 +321,7 @@ export class AjusteLogoRemesa {
                   </div> }
                 </td>
               </tr>
-            } @empty { <tr><td colspan="7" class="vacio">No hay remesas con estos filtros. Cárguelas en «Cargar base».</td></tr> }
+            } @empty { <tr><td colspan="7" class="vacio">No hay remesas con estos filtros. Genérelas en «Generar remesas».</td></tr> }
           </tbody></table>
           <app-paginador [total]="pagRemesas.total()" [pagina]="pagRemesas.pagina()" [porPagina]="pagRemesas.porPagina()" unidad="remesas" (cambio)="pagRemesas.ir($event)" /></div>
         <p class="sutil nota">Hoja: <b>{{ hojaTexto() }}</b> (se cambia en «Imprimir»). Con 2 por hoja, el botón de imprimir de una fila imprime esa remesa arriba y la siguiente pendiente abajo.</p>
@@ -268,7 +355,7 @@ export class AjusteLogoRemesa {
         <section class="tarjeta">
           <h3 class="sub">Remesas que se van a imprimir</h3>
           @if (aImprimir().length) {
-            <ol class="lista-imp">@for (x of aImprimir().slice(0, 40); track x._id) { <li><b>{{ x.remesa }}</b> · VPL {{ x.vpl }} · {{ x.conductor }} · {{ x.placa }} @if (x.impreso) { <span class="chip ok sin-punto">ya impresa</span> }</li> }</ol>
+            <ol class="lista-imp">@for (x of aImprimir().slice(0, 40); track x._id) { <li><b>{{ x.remesa }}</b> · {{ x.sinVpl ? "sin VPL" : "VPL " + x.vpl }} · {{ x.conductor }} · {{ x.placa }} @if (x.impreso) { <span class="chip ok sin-punto">ya impresa</span> }</li> }</ol>
             @if (aImprimir().length > 40) { <p class="sutil">… y {{ aImprimir().length - 40 }} más</p> }
           } @else { <p class="sutil">Elija qué imprimir. Las remesas salen de la lista de «Base de remesas» (con sus filtros).</p> }
         </section>
@@ -342,10 +429,11 @@ export class AjusteLogoRemesa {
     }
 
     <!-- Corregir una remesa -->
-    <app-modal [titulo]="'Remesa ' + (ed()?.remesa || '') + ' · VPL ' + (ed()?.vpl || '')" [abierto]="!!ed()" (cerrar)="ed.set(null)" [ancho]="true">
+    <app-modal [titulo]="'Remesa ' + (ed()?.remesa || '') + (ed()?.sinVpl ? ' · sin VPL' : ' · VPL ' + (ed()?.vpl || ''))" [abierto]="!!ed()" (cerrar)="ed.set(null)" [ancho]="true">
       @if (ed(); as e) {
         <div class="formulario tres">
           <div class="campo"><label for="re-rem">Remesa N°</label><input id="re-rem" inputmode="numeric" [(ngModel)]="e.remesa" maxlength="12" /></div>
+          <div class="campo"><label for="re-vpl">VPL</label><input id="re-vpl" inputmode="numeric" [(ngModel)]="e.vplEdit" maxlength="12" [placeholder]="e.sinVpl ? 'sin VPL: escríbalo aquí' : ''" /></div>
           <div class="campo"><label for="re-fe">Fecha despacho</label><input id="re-fe" type="date" [(ngModel)]="e.fecha" /></div>
           <div class="campo"><label for="re-zo">Ruta / zona</label><input id="re-zo" [(ngModel)]="e.zona" maxlength="120" /></div>
           <div class="campo"><label for="re-pe">Peso (kg)</label><input id="re-pe" type="number" min="0" [(ngModel)]="e.peso" /></div>
@@ -367,6 +455,14 @@ export class AjusteLogoRemesa {
     </app-modal>`,
   styles: [`
     .tarjeta { background: var(--gris-0, #fff); border: 1px solid var(--gris-2); border-radius: var(--radio-l, 14px); padding: 14px 16px; margin-bottom: 14px; }
+    .fuente { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .fuente button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 12px 14px; text-align: left; border: 1.5px solid var(--gris-2); border-radius: 12px; background: var(--gris-0, #fff); }
+    .fuente button.activa { border-color: var(--primario-borde, #0d1117); box-shadow: 0 0 0 1px var(--primario-borde, #0d1117); }
+    .fuente small { font-weight: 400; color: var(--gris-5); font-size: 12.5px; }
+    input.vpl { width: 96px; min-height: 32px; padding: 4px 8px; font-variant-numeric: tabular-nums; }
+    input.peso { width: 96px; min-height: 32px; padding: 4px 8px; text-align: right; }
+    input.raro, input.invalido { border-color: var(--ambar); box-shadow: 0 0 0 1px var(--ambar); }
+    @media (max-width: 640px) { .fuente { grid-template-columns: 1fr; } }
     .fila { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; } .fila.centro { align-items: center; } .crece { flex: 1; }
     .campo { display: flex; flex-direction: column; gap: 5px; } .nota { margin: 10px 0 0; font-size: 12.5px; }
     .deshabilitado { opacity: .5; pointer-events: none; }
@@ -434,6 +530,13 @@ export class Remesas {
   readonly previa = signal<any>(null);
   readonly selCarga = signal(new Set<string>());
   readonly todosCarga = computed(() => !!this.previa()?.filas.length && this.previa().filas.every((x: any) => this.selCarga().has(x.vpl)));
+  // Desde una relación (sin Excel)
+  readonly PESO_RARO = 50000;
+  readonly fuente = signal<'relacion' | 'excel'>(leerFuente());
+  readonly relaciones = signal<any[] | null>(null);
+  readonly relPrevia = signal<any>(null);
+  readonly selRel = signal(new Set<string>());
+  readonly todosRel = computed(() => { const fs = (this.relPrevia()?.filas || []).filter((x: any) => x.estado === 'nuevo'); return fs.length > 0 && fs.every((x: any) => this.selRel().has(x.viaje)); });
   // Base
   f = { cliente: '', mes: mesActual(), estado: '' };
   readonly lista = signal<any[]>([]);
@@ -464,6 +567,7 @@ export class Remesas {
       let ultimo = ''; try { ultimo = localStorage.getItem('remesas.cliente') || ''; } catch { /* sin almacenamiento */ }
       this.cargaCliente = activos.some(x => x._id === ultimo) ? ultimo : (activos.length === 1 ? activos[0]._id : '');
       this.fmtCliente = this.cargaCliente || activos[0]?._id || '';
+      if (this.cargaCliente && this.fuente() === 'relacion') this.cargarRelaciones();
     }).catch(e => this.avisos.error(e));
     this.api.get<any>('/gestion/remesas/formato').then(k => { this.porHoja.set(k.porHoja === 1 ? 1 : 2); this.linea.set(k.linea !== false); }).catch(() => {});
     this.cargar();
@@ -486,6 +590,48 @@ export class Remesas {
     } catch (e) { this.avisos.error(e); } finally { this.ocupado.set(false); }
   }
   recordarCliente() { try { localStorage.setItem('remesas.cliente', this.cargaCliente); } catch { /* sin almacenamiento */ } }
+
+  // ── Desde una relación ──
+  usarFuente(f: 'relacion' | 'excel') {
+    this.fuente.set(f);
+    try { localStorage.setItem('remesas.fuente', f); } catch { /* sin almacenamiento */ }
+    if (f === 'relacion' && this.cargaCliente && !this.relaciones()) this.cargarRelaciones();
+  }
+  async cargarRelaciones() {
+    this.relaciones.set(null); this.relPrevia.set(null);
+    if (!this.cargaCliente) return;
+    try { this.relaciones.set(await this.api.get<any[]>('/gestion/remesas/relaciones', { cliente: this.cargaCliente })); }
+    catch (e) { this.relaciones.set([]); this.avisos.error(e); }
+  }
+  async abrirRelacion(id: string) {
+    this.ocupado.set(true);
+    try {
+      const p = await this.api.get<any>(`/gestion/remesas/relaciones/${id}`);
+      this.relPrevia.set(p);
+      this.selRel.set(new Set(p.filas.filter((x: any) => x.estado === 'nuevo').map((x: any) => x.viaje)));
+    } catch (e) { this.avisos.error(e); } finally { this.ocupado.set(false); }
+  }
+  alternarRel(v: string) { const s = new Set(this.selRel()); if (s.has(v)) s.delete(v); else s.add(v); this.selRel.set(s); }
+  marcarRel(todos: boolean) { this.selRel.set(new Set(todos ? (this.relPrevia()?.filas || []).filter((x: any) => x.estado === 'nuevo').map((x: any) => x.viaje) : [])); }
+  soloNumeros = (v: string) => String(v || '').replace(/\D/g, '').slice(0, 12);
+  private elegidasRel() { return (this.relPrevia()?.filas || []).filter((x: any) => x.estado === 'nuevo' && this.selRel().has(x.viaje)); }
+  sinVplElegidos() { return this.elegidasRel().filter((x: any) => !x.vpl).length; }
+  vplRepetido(x: any) { return !!x.vpl && this.elegidasRel().filter((y: any) => y.vpl === x.vpl).length > 1; }
+  hayVplRepetido() { return this.elegidasRel().some((x: any) => this.vplRepetido(x)); }
+  async generarRel() {
+    const p = this.relPrevia(); const l = this.elegidasRel();
+    if (!p || !l.length) return;
+    this.ocupado.set(true);
+    try {
+      const r = await this.api.post<any>(`/gestion/remesas/relaciones/${p.relacion._id}/generar`,
+        { filas: l.map((x: any) => ({ viaje: x.viaje, vpl: x.vpl || '', peso: x.peso === null || x.peso === undefined ? '' : x.peso })) });
+      this.avisos.ok(`${r.nuevos} remesa(s) generadas de la relación ${p.relacion.numero}${r.desde ? ` (N° ${r.desde}${r.hasta !== r.desde ? ` a ${r.hasta}` : ''})` : ''}`
+        + (r.sinVpl ? ` · ${r.sinVpl} sin VPL: escríbalo en «Editar»` : '') + (r.sinCedula?.length ? ` · sin cédula: ${r.sinCedula.join(', ')}` : ''));
+      this.relPrevia.set(null); this.cargarRelaciones();
+      this.f.cliente = this.cargaCliente; this.f.estado = 'pendientes'; this.f.mes = '';
+      await this.cargar(); this.pestana.set('base');
+    } catch (e) { this.avisos.error(e); } finally { this.ocupado.set(false); }
+  }
   alternarCarga(v: string) { const s = new Set(this.selCarga()); if (s.has(v)) s.delete(v); else s.add(v); this.selCarga.set(s); }
   marcarCarga(que: 'todos' | 'nuevos' | 'ninguno') {
     const fs = this.previa()?.filas || [];
@@ -518,11 +664,11 @@ export class Remesas {
   seleccionar(que: 'todas' | 'pendientes' | 'ninguna') {
     this.sel.set(new Set(que === 'ninguna' ? [] : this.visibles().filter(x => que === 'todas' || !x.impreso).map(x => x._id)));
   }
-  editar(x: any) { this.ed.set({ ...x, fecha: x.fecha ? String(x.fecha).slice(0, 10) : '' }); }
+  editar(x: any) { this.ed.set({ ...x, vplEdit: x.sinVpl ? '' : x.vpl, fecha: x.fecha ? String(x.fecha).slice(0, 10) : '' }); }
   async guardarEdicion() {
     const e = this.ed(); this.ocupado.set(true);
     try {
-      await this.api.put(`/gestion/remesas/${e._id}`, { remesa: String(e.remesa || ''), fecha: e.fecha, zona: e.zona, peso: e.peso, manifiesto: e.manifiesto, costo: e.costo,
+      await this.api.put(`/gestion/remesas/${e._id}`, { vpl: String(e.vplEdit || '').trim(), remesa: String(e.remesa || ''), fecha: e.fecha, zona: e.zona, peso: e.peso, manifiesto: e.manifiesto, costo: e.costo,
         conductor: e.conductor, cedula: String(e.cedula || ''), direccion: e.direccion, placa: e.placa });
       this.avisos.ok(`Remesa ${e.remesa} guardada`); this.ed.set(null); this.cargar();
     } catch (er) { this.avisos.error(er); } finally { this.ocupado.set(false); }

@@ -8,6 +8,7 @@ import { P } from '../config/permisos.js';
 import { auditar } from '../services/auditoria.js';
 import { RemesaDulces, Empresa, Cliente } from '../models/index.js';
 import * as R from '../services/gestion/remesasDulces.js';
+import * as RR from '../services/gestion/remesasRelacion.js';
 import crypto from 'node:crypto';
 import JSZip from 'jszip';
 import { pdfGuardado } from '../services/documentos/guardados.js';
@@ -113,16 +114,37 @@ r.post('/remesas/importar', gestionar, crudo, async (req, res) => {
   res.json(x);
 });
 
+// Generar desde una relación de cobro ya creada (sin Excel): relaciones del cliente, vista previa y generar
+r.get('/remesas/relaciones', gestionar, async (req, res) => {
+  const cliente = await clienteValido(req, clienteDe(req.query.cliente));
+  if (!cliente) throw new ErrorHttp(400, 'Elija la empresa (cliente)');
+  res.json(await RR.relacionesDe(req.empresaId, cliente));
+});
+r.get('/remesas/relaciones/:id', gestionar, async (req, res) => {
+  res.json(await RR.previaRelacion(req.empresaId, id.parse(req.params.id)));
+});
+r.post('/remesas/relaciones/:id/generar', gestionar, async (req, res) => {
+  const relId = id.parse(req.params.id);
+  const { filas } = z.object({ filas: z.array(z.object({ viaje: id, vpl: z.string().trim().max(12).optional().default(''),
+    peso: z.union([z.coerce.number().min(0).max(1e7), z.literal('')]).optional() })).min(1, 'Elija al menos un viaje').max(500) }).parse(req.body || {});
+  const x = await RR.generarDesdeRelacion(req.empresaId, relId, filas);
+  await auditar(req, 'remesas_desde_relacion', { detalle: { relacion: relId, nuevos: x.nuevos, sinVpl: x.sinVpl, desde: x.desde, hasta: x.hasta } });
+  res.json(x);
+});
+
 // Corregir una remesa (la cédula escrita aquí sirve para las próximas del mismo conductor)
 r.put('/remesas/:id', gestionar, async (req, res) => {
-  const d = z.object({ fecha: z.string().optional(), zona: texto(120), peso: z.coerce.number().min(0).max(1e7).optional(), manifiesto: texto(40),
+  const d = z.object({ vpl: z.string().trim().max(12).optional(), fecha: z.string().optional(), zona: texto(120), peso: z.coerce.number().min(0).max(1e7).optional(), manifiesto: texto(40),
     conductor: texto(80), cedula: z.string().trim().max(15).regex(/^[0-9.\s]*$/, 'La cédula solo lleva números').optional(), direccion: texto(80),
     placa: texto(8), remesa: z.string().trim().max(12).regex(/^\d*$/, 'El número de remesa solo lleva números').optional(), costo: z.coerce.number().min(0).max(1e10).optional() }).parse(req.body || {});
   const x = await RemesaDulces.findOne({ _id: id.parse(req.params.id), empresa: req.empresaId });
   if (!x) throw new ErrorHttp(404, 'Remesa no encontrada');
   if (d.remesa !== undefined && d.remesa !== (x.remesa || '') && x.impreso) throw new ErrorHttp(409, `La remesa ${x.remesa} ya se imprimió: su número no se cambia`);
   if (d.remesa && d.remesa !== x.remesa && await RemesaDulces.exists({ empresa: req.empresaId, _id: { $ne: x._id }, $or: [{ remesa: d.remesa }, { remesaNum: Number(d.remesa) }] })) throw new ErrorHttp(409, `La remesa ${d.remesa} ya la tiene otro viaje`);
-  for (const [k, v] of Object.entries(d)) if (v !== undefined) x[k] = k === 'fecha' ? (R.fechaValida(v) || x.fecha) : k === 'cedula' ? v.replace(/\D/g, '') : k === 'placa' ? v.replace(/[\s-]/g, '').toUpperCase() : v;
+  // VPL: se escribe (p. ej. en una remesa generada desde una relación sin VPL) o se corrige; vacío = se deja como está
+  const { vpl, ...resto } = d;
+  if (vpl && vpl !== (x.sinVpl ? '' : x.vpl)) { await RR.vplLibre(req.empresaId, x, vpl); x.vpl = vpl; x.sinVpl = false; }
+  for (const [k, v] of Object.entries(resto)) if (v !== undefined) x[k] = k === 'fecha' ? (R.fechaValida(v) || x.fecha) : k === 'cedula' ? v.replace(/\D/g, '') : k === 'placa' ? v.replace(/[\s-]/g, '').toUpperCase() : v;
   if (d.remesa !== undefined) x.remesaNum = d.remesa ? Number(d.remesa) : null;
   await x.save();
   if (d.remesa) await Empresa.updateOne({ _id: req.empresaId, 'remesaFormato.siguiente': { $lte: Number(d.remesa) } }, { $set: { 'remesaFormato.siguiente': Number(d.remesa) + 1 } });
