@@ -19,3 +19,11 @@ test('Vehículo RNDC: con un solo registro o sin fechas se usa el último', () =
   assert.equal(registroVigente([{ a: 1, fechavencimientosoat: '' }, { a: 2, fechavencimientosoat: '' }]).a, 2);
   assert.equal(registroVigente([]), null);
 });
+
+test('SOAT de 16 dígitos (como los guarda el RNDC) no se toma como mal escrito', async () => {
+  const { faltantesMaestro } = await import('../src/services/rndc/operaciones.js');
+  const f = faltantesMaestro({ nit: '900123456' }, 'vehiculo', { placa: 'SBN204', pesoVacio: 2500, soat: { numero: '1408004234231000' } });
+  assert.equal(f.filter(x => x.variable === 'NUMSEGUROSOAT').length, 0, JSON.stringify(f));
+  const largo = faltantesMaestro({ nit: '900123456' }, 'vehiculo', { placa: 'SBN204', pesoVacio: 2500, soat: { numero: '1'.repeat(21) } });
+  assert.ok(largo.some(x => x.variable === 'NUMSEGUROSOAT' && x.mal), 'más de 20 sí es un error');
+});

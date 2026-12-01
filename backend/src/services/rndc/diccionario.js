@@ -208,7 +208,7 @@ export const DICCIONARIO = {
     UNIDADMEDIDACAPACIDAD: [1, 'numero', 'S'],
     CODTIPOCARROCERIA: [3, 'numero', 'C'],
     CODTIPOCOMBUSTIBLE: [2, 'texto', 'C'],
-    NUMSEGUROSOAT: [15, 'texto', 'C'],
+    NUMSEGUROSOAT: [20, 'texto', 'C'],   // el manual dice 15, pero el RNDC guarda pólizas de 16 dígitos (p. ej. La Previsora 1408004228776000)
     FECHAVENCIMIENTOSOAT: [10, 'texto', 'C'],
     NUMNITASEGURADORASOAT: [11, 'numero', 'C'],
     CODTIPOIDPROPIETARIO: [1, 'texto', 'S'],
