@@ -57,6 +57,15 @@ r.get('/relaciones-cobro/:id/archivo', ver, async (req, res) => {
   res.send(pdf ? a.pdf : a.xlsx);
 });
 
+// Excel con el N° de remesa y el VPL de cada viaje (para facturar); el Excel enviado al cliente no cambia
+r.get('/relaciones-cobro/:id/archivo-remesas', ver, async (req, res) => {
+  const a = await R.archivoConRemesas(req.empresaId, id.parse(req.params.id));
+  res.setHeader('Content-Type', XLSX);
+  res.setHeader('X-Viajes-Con-Remesa', String(a.conRemesa));
+  res.setHeader('Content-Disposition', `attachment; filename="${nombreSeguro(a.nombre)}.xlsx"`);
+  res.send(a.xlsx);
+});
+
 // Correo: vista previa con la plantilla de la empresa y envío
 r.get('/relaciones-cobro/:id/correo', ver, async (req, res) => res.json(await R.previaCorreo(req.empresaId, id.parse(req.params.id), req.usuario._id)));
 r.post('/relaciones-cobro/:id/correo', gestionar, express.json({ limit: '12mb' }), async (req, res) => {

@@ -6,7 +6,7 @@
 // Lo enviado no se reemplaza: el PDF y el Excel se guardan al enviarse o facturarse (versión de la relación) y desde ahí se
 // sirven. Si una relación enviada se vuelve a guardar con cambios, sube de versión y vuelve a borrador (hay que reenviarla).
 import crypto from 'node:crypto';
-import { Empresa, Cliente, Viaje, Vehiculo, Tercero, Tarifa, RelacionCliente, Usuario, siguiente, pob } from '../../models/index.js';
+import { Empresa, Cliente, Viaje, Vehiculo, Tercero, Tarifa, RelacionCliente, Usuario, RemesaDulces, siguiente, pob } from '../../models/index.js';
 import { ErrorHttp } from '../../middleware/auth.js';
 import { env } from '../../config/env.js';
 import { txt, soloDigitos, quitarTildes, fmtFecha } from '../../utils/texto.js';
@@ -347,6 +347,23 @@ export async function archivos(empresaId, relId, { congelar = false, usuario = n
   const pdf = await pdfGuardado(empresaId, { tipo: 'relacion-cobro', ref: rel._id, clave, nombre: `${nombre}.pdf`, usuario, generar: () => generar('pdf') });
   const xlsx = await pdfGuardado(empresaId, { tipo: 'relacion-cobro-excel', ref: rel._id, clave, nombre: `${nombre}.xlsx`, usuario, formato: 'xlsx', generar: () => generar('xlsx') });
   return { rel, cliente, empresa, nombre, guardado: pdf, xlsx: xlsx.buffer, pdf: pdf.buffer };
+}
+
+// «Excel con remesas»: la relación con el N° de remesa y el VPL de la base de remesas de cada viaje.
+// Se genera cada vez con los datos de hoy y no reemplaza el Excel guardado que se envió al cliente.
+export async function archivoConRemesas(empresaId, relId) {
+  const rel = (await cargar(empresaId, relId)).toObject();
+  const empresa = await Empresa.findById(empresaId).select('+logo +membrete.encabezado').lean();
+  const c = await contenido(empresaId, rel);
+  const remesas = await RemesaDulces.find({ empresa: empresaId, viaje: { $in: rel.viajes } }).select('viaje vpl sinVpl remesa remesaNum').sort({ remesaNum: 1 }).lean();
+  const porViaje = new Map();
+  for (const x of remesas) if (!porViaje.has(String(x.viaje))) porViaje.set(String(x.viaje), x);
+  const grupos = c.grupos.map(g => ({ ...g, filas: g.filas.map(f => { const x = porViaje.get(f._id);
+    return { ...f, remesa: txt(x?.remesa), vpl: x && !x.sinVpl ? txt(x.vpl) : '' }; }) }));
+  const { relacionExcel } = await import('../reportes/relacionCobro.js');
+  const xlsx = await relacionExcel({ empresa, cliente: c.cliente, rel, grupos, totales: c.totales, conRemesas: true });
+  const conRemesa = grupos.reduce((n, g) => n + g.filas.filter(f => f.remesa).length, 0);
+  return { xlsx, nombre: `Relacion_${rel.numero}_con_remesas`, conRemesa };
 }
 
 const nombreUsuario = async (usuarioId) => txt((await Usuario.findById(usuarioId).select('nombre').lean())?.nombre);

@@ -20,11 +20,17 @@ export function subtituloRel({ cliente, rel, totales }) {
     + ` · Generada el ${fmtFecha(new Date())} · Relación N° ${rel.numero}`;
 }
 
-export async function relacionExcel({ empresa, cliente, rel, grupos, totales }) {
+// conRemesas: «Excel con remesas» (para la contadora): agrega la columna Remesa y llena Planilla con el VPL de la base
+// de remesas cuando el viaje no tiene planilla. No reemplaza el Excel enviado al cliente.
+export async function relacionExcel({ empresa, cliente, rel, grupos, totales, conRemesas = false }) {
+  const k = conRemesas ? 1 : 0;                                   // columnas que se corren a la derecha desde Manifiesto
+  const COLS = conRemesas ? [...COLUMNAS.slice(0, 4), 'Planilla / VPL', 'Remesa', ...COLUMNAS.slice(5)] : COLUMNAS;
+  const N = COLS.length;
+  const L = (i) => String.fromCharCode(65 + i);                   // índice 0 → A
   const prim = color(empresa?.membrete?.colorPrimario, '0D1117'); const sec = color(empresa?.membrete?.colorSecundario, 'F6B80F');
   const wb = new ExcelJS.Workbook(); wb.creator = razon(empresa);
   const ws = wb.addWorksheet('RELACION', { pageSetup: { paperSize: 1, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:6' } });
-  ANCHOS.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  (conRemesas ? [...ANCHOS.slice(0, 5), 11, ...ANCHOS.slice(5)] : ANCHOS).forEach((w, i) => { ws.getColumn(i + 1).width = w; });
   const borde = { style: 'thin', color: { argb: 'FFC9CED6' } }; const bordes = { top: borde, left: borde, bottom: borde, right: borde };
   const relleno = (argb) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: `FF${argb}` } });
   // Encabezado: la franja del membrete si la subieron; si no, logo + razón social + NIT
@@ -32,47 +38,50 @@ export async function relacionExcel({ empresa, cliente, rel, grupos, totales }) 
   const logo = imagenDeDataUrl(empresa?.logo);
   for (let r = 1; r <= 3; r++) ws.getRow(r).height = 20;
   if (franja) {
-    ws.addImage(wb.addImage({ buffer: franja, extension: extension(franja) }), { tl: { col: 0, row: 0 }, br: { col: 11, row: 3 }, editAs: 'oneCell' });
+    ws.addImage(wb.addImage({ buffer: franja, extension: extension(franja) }), { tl: { col: 0, row: 0 }, br: { col: N, row: 3 }, editAs: 'oneCell' });
   } else {
     if (logo) ws.addImage(wb.addImage({ buffer: logo, extension: extension(logo) }), { tl: { col: 0, row: 0 }, br: { col: 2, row: 3 }, editAs: 'oneCell' });
     const lineas = [[razon(empresa), { bold: true, size: 14 }], [`NIT ${nitDe(empresa)}`, { size: 10 }], [txt(empresa?.membrete?.textoPie), { italic: true, size: 9, color: { argb: 'FF555555' } }]];
-    lineas.forEach(([t, font], i) => { ws.mergeCells(i + 1, 3, i + 1, 11); const c = ws.getCell(i + 1, 3); c.value = t; c.font = font; c.alignment = { horizontal: 'center', vertical: 'middle' }; });
+    lineas.forEach(([t, font], i) => { ws.mergeCells(i + 1, 3, i + 1, N); const c = ws.getCell(i + 1, 3); c.value = t; c.font = font; c.alignment = { horizontal: 'center', vertical: 'middle' }; });
   }
   ws.getRow(4).height = 4;
-  for (let c = 1; c <= 11; c++) ws.getCell(4, c).fill = relleno(c <= 9 ? prim : sec);
-  ws.mergeCells(5, 1, 5, 11);
+  for (let c = 1; c <= N; c++) ws.getCell(4, c).fill = relleno(c <= 9 + k ? prim : sec);
+  ws.mergeCells(5, 1, 5, N);
   Object.assign(ws.getCell(5, 1), { value: rel.titulo, font: { bold: true, size: 12 }, alignment: { horizontal: 'center', vertical: 'middle', wrapText: true } });
   ws.getRow(5).height = 30;
-  ws.mergeCells(6, 1, 6, 11);
+  ws.mergeCells(6, 1, 6, N);
   Object.assign(ws.getCell(6, 1), { value: subtituloRel({ cliente, rel, totales }), font: { size: 9, color: { argb: 'FF555555' } }, alignment: { horizontal: 'center' } });
   let r = 8; const primera = r;
   for (const g of grupos) {
     const h = ws.getRow(r);
-    COLUMNAS.forEach((t, i) => { const c = h.getCell(i + 1); c.value = t; c.font = { bold: true, size: 9 }; c.fill = relleno('F1F3F6'); c.border = bordes; c.alignment = { horizontal: 'center' }; });
+    COLS.forEach((t, i) => { const c = h.getCell(i + 1); c.value = t; c.font = { bold: true, size: 9 }; c.fill = relleno('F1F3F6'); c.border = bordes; c.alignment = { horizontal: 'center' }; });
     r++;
     for (const f of g.filas) {
       const fila = ws.getRow(r);
-      const vals = [f.n, f.conductor, f.placa, new Date(f.fecha), f.planilla || '', f.manifiesto, f.destino, diasAux(f), f.tarifa, f.auxiliar, { formula: `I${r}+J${r}`, result: f.tarifa + f.auxiliar }];
+      const total = { formula: `${L(8 + k)}${r}+${L(9 + k)}${r}`, result: f.tarifa + f.auxiliar };
+      const vals = conRemesas
+        ? [f.n, f.conductor, f.placa, new Date(f.fecha), f.planilla || f.vpl || '', f.remesa || '', f.manifiesto, f.destino, diasAux(f), f.tarifa, f.auxiliar, total]
+        : [f.n, f.conductor, f.placa, new Date(f.fecha), f.planilla || '', f.manifiesto, f.destino, diasAux(f), f.tarifa, f.auxiliar, total];
       vals.forEach((v, i) => { const c = fila.getCell(i + 1); c.value = v; c.border = bordes;
         if (i === 3) c.numFmt = 'dd/mm/yyyy';
-        if (i >= 8) c.numFmt = '"$" #,##0';
-        if ([0, 2, 7].includes(i)) c.alignment = { horizontal: 'center' }; });
+        if (i >= 8 + k) c.numFmt = '"$" #,##0';
+        if ([0, 2, 7 + k].includes(i) || (conRemesas && i === 5)) c.alignment = { horizontal: 'center' }; });
       r++;
     }
-    ws.mergeCells(r, 1, r, 11);
+    ws.mergeCells(r, 1, r, N);
     Object.assign(ws.getCell(r, 1), { value: franjaTexto(g), font: { bold: true, color: { argb: 'FFFFFFFF' } }, fill: relleno(prim) });
     r++;
   }
-  ws.mergeCells(r, 1, r, 8);
+  ws.mergeCells(r, 1, r, 8 + k);
   Object.assign(ws.getCell(r, 1), { value: 'TOTAL GENERAL DE LA RELACIÓN', font: { bold: true, size: 11, color: { argb: 'FFFFFFFF' } }, fill: relleno(prim), alignment: { horizontal: 'right' } });
-  [['I', totales.tarifa], ['J', totales.auxiliar], ['K', totales.total]].forEach(([col, v]) => {
+  [[L(8 + k), totales.tarifa], [L(9 + k), totales.auxiliar], [L(10 + k), totales.total]].forEach(([col, v]) => {
     Object.assign(ws.getCell(`${col}${r}`), { value: { formula: `SUM(${col}${primera}:${col}${r - 1})`, result: v }, numFmt: '"$" #,##0',
       font: { bold: true, size: 11, color: { argb: 'FFFFFFFF' } }, fill: relleno(prim) });
   });
   r += 4;
-  ws.getCell(r, 2).value = '_______________________________'; ws.getCell(r, 7).value = '_______________________________';
+  ws.getCell(r, 2).value = '_______________________________'; ws.getCell(r, 7 + k).value = '_______________________________';
   Object.assign(ws.getCell(r + 1, 2), { value: `Elaboró: ${razon(empresa)}`, font: { size: 9 } });
-  Object.assign(ws.getCell(r + 1, 7), { value: `Recibido: ${txt(cliente?.nombre).toUpperCase()}`, font: { size: 9 } });
+  Object.assign(ws.getCell(r + 1, 7 + k), { value: `Recibido: ${txt(cliente?.nombre).toUpperCase()}`, font: { size: 9 } });
   ws.views = [{ state: 'frozen', ySplit: 7 }];
   marcarLibro(wb);
   return Buffer.from(await wb.xlsx.writeBuffer());

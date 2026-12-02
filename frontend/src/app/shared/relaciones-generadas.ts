@@ -59,6 +59,7 @@ const lista = (t: string) => String(t || '').split(/[,;\s]+/).map(x => x.trim())
               <td class="acciones-fila">
                 <button type="button" class="pequeno" (click)="ver(x)">Ver</button>
                 <button type="button" class="pequeno" (click)="excel(x)">Excel</button>
+                <button type="button" class="pequeno" (click)="excelRemesas(x)" title="La relación con el N° de remesa y el VPL de cada viaje (para facturar). No cambia el Excel enviado al cliente.">Excel con remesas</button>
                 @if (puedeGestionar) {
                   <button type="button" class="pequeno oscuro" (click)="abrirCorreo(x)"><app-icono nombre="correo" [tam]="15" /> Correo</button>
                   <button type="button" class="pequeno whatsapp" (click)="abrirWhatsapp(x)">WhatsApp</button>
@@ -172,6 +173,7 @@ export class RelacionesGeneradas {
     catch (e) { this.avisos.error(e); }
   }
   ver(x: any) { this.visor().ver(`/gestion/relaciones-cobro/${x._id}/archivo`, `Relación ${x.numero}`, { formato: 'pdf', ver: '1' }); }
+  excelRemesas(x: any) { this.api.descargar(`/gestion/relaciones-cobro/${x._id}/archivo-remesas`, {}, `Relacion_${x.numero}_con_remesas.xlsx`).catch(e => this.avisos.error(e)); }
   excel(x: any) { this.api.descargar(`/gestion/relaciones-cobro/${x._id}/archivo`, { formato: 'xlsx' }, `Relacion_${x.numero}${(x.version || 1) > 1 ? '_v' + x.version : ''}.xlsx`).catch(e => this.avisos.error(e)); }
 
   async abrirCorreo(x: any) {

@@ -2357,6 +2357,22 @@ test('Remesas desde una relación: sin Excel, VPL a mano (o después), sin dupli
     // El PDF sale
     const pdf = await s.manif.post('/api/gestion/remesas/pdf', { ids: [String(a._id), String(b._id)], porHoja: 2, linea: true, marcar: false });
     assert.equal(pdf.status, 200); assert.match(pdf.headers['content-type'], /pdf/);
+    // «Excel con remesas»: la relación con el N° de remesa y el VPL de cada viaje (el Excel normal no cambia)
+    const binario = (res, cb) => { const d = []; res.on('data', x => d.push(x)); res.on('end', () => cb(null, Buffer.concat(d))); };
+    const xr = await s.manif.get(`/api/gestion/relaciones-cobro/${rel.body._id}/archivo-remesas`).buffer(true).parse(binario);
+    assert.equal(xr.status, 200); assert.equal(xr.headers['x-viajes-con-remesa'], '3');
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(xr.body);
+    const filas = []; wb.worksheets[0].eachRow(f => filas.push(f.values.slice(1).map(v => (v && typeof v === 'object' && 'result' in v ? v.result : v))));
+    const cab = filas.find(f => f.includes('Remesa'));
+    assert.ok(cab, 'tiene la columna Remesa'); assert.equal(cab[4], 'Planilla / VPL'); assert.equal(cab[5], 'Remesa');
+    const deA = filas.find(f => String(f[5]) === String(a.remesa)); const deB = filas.find(f => String(f[5]) === String(b.remesa));
+    assert.equal(String(deA[4]), '777001'); assert.equal(String(deB[4]), '777002');
+    const tot = filas.find(f => f[0] === 'TOTAL GENERAL DE LA RELACIÓN'); assert.ok(tot[11] > 0, 'el total sigue en su columna');
+    const normal = await s.manif.get(`/api/gestion/relaciones-cobro/${rel.body._id}/archivo?formato=xlsx`).buffer(true).parse(binario);
+    const wb2 = new ExcelJS.Workbook(); await wb2.xlsx.load(normal.body);
+    let tieneRemesa = false; wb2.worksheets[0].eachRow(f => { if (f.values.includes('Remesa')) tieneRemesa = true; });
+    assert.equal(tieneRemesa, false, 'el Excel enviado al cliente queda igual');
   } finally {
     await M.RemesaDulces.deleteMany({ empresa: s.empresaA, viaje: { $in: ids } });
     await M.RelacionCliente.deleteOne({ empresa: s.empresaA, _id: rel.body._id });
