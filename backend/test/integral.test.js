@@ -1560,6 +1560,26 @@ test('RNDC: verificación previa contra el RNDC y consecutivos', async () => {
   const r2 = (await s.manif.post(`/api/rndc/viajes/${v.body._id}/verificar`, { clave: CLAVE_RNDC })).body;
   assert.ok(r2.resultados.filter(x => x.estado !== 'no_existe').every(x => x.estado === 'reciente'), JSON.stringify(r2.resultados));
   assert.equal((await s.manif.post(`/api/rndc/viajes/${v.body._id}/verificar`, { clave: 'clave-incorrecta', forzar: true })).status, 400);
+  // RNDC lento: la verificación sigue en segundo plano (antes se cortaba con 504) y se consulta su avance hasta el resultado
+  process.env.RNDC_VERIFICAR_ESPERA_MS = '0';
+  try {
+    const lenta = await s.manif.post(`/api/rndc/viajes/${v.body._id}/verificar`, { clave: CLAVE_RNDC, forzar: true });
+    assert.equal(lenta.status, 202, JSON.stringify(lenta.body));
+    assert.equal(lenta.body.enCurso, true);
+    // Otra petición mientras corre no lanza una segunda verificación: devuelve la misma
+    const otra = await s.manif.post(`/api/rndc/viajes/${v.body._id}/verificar`, { clave: CLAVE_RNDC, forzar: true });
+    if (otra.status === 202) assert.equal(otra.body.trabajo, lenta.body.trabajo);
+    let avance;
+    for (let i = 0; i < 50; i++) {
+      avance = await s.manif.get(`/api/rndc/viajes/${v.body._id}/verificar/${lenta.body.trabajo}`);
+      if (avance.status !== 202) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    assert.equal(avance.status, 200, JSON.stringify(avance.body));
+    assert.ok(avance.body.resultados.length && avance.body.previa, 'llega el mismo resultado de siempre');
+    assert.equal((await s.manif.get(`/api/rndc/viajes/${v.body._id}/verificar/000000000000000000000000`)).status, 404);
+    assert.equal((await s.reportero.get(`/api/rndc/viajes/${v.body._id}/verificar/${lenta.body.trabajo}`)).status, 403);
+  } finally { delete process.env.RNDC_VERIFICAR_ESPERA_MS; }
   // Consecutivos: último radicado en el RNDC frente al siguiente de la plataforma
   assert.equal((await s.manif.post('/api/rndc/consecutivos/verificar', { clave: CLAVE_RNDC })).status, 403, 'solo el administrador');
   const c = await s.adminA.post('/api/rndc/consecutivos/verificar', { clave: CLAVE_RNDC });

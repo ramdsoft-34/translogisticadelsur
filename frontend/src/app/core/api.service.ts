@@ -79,7 +79,13 @@ export class Api {
 // Texto de error para mostrar al usuario.
 export async function mensajeError(e: unknown): Promise<string> {
   if (e instanceof HttpErrorResponse) {
-    if (e.status === 0) return 'No hay conexión con el servidor';
+    if (e.status === 0) return 'No hay conexión con el servidor. Revise el internet y vuelva a intentar.';
+    // El servidor web cortó la espera (502/503/504): casi siempre porque el RNDC estaba lento. El trabajo pudo terminar igual.
+    if ([502, 503, 504].includes(e.status)) {
+      return /\/rndc\//.test(e.url || '')
+        ? 'El RNDC está respondiendo lento y la espera se cortó. Lo que alcanzó a hacerse quedó guardado: espere un minuto y vuelva a intentar (antes de reenviar, la plataforma revisa que no se duplique).'
+        : 'El servidor tardó demasiado en responder. Espere un momento y vuelva a intentar.';
+    }
     let cuerpo: any = e.error;
     if (cuerpo instanceof Blob) {
       try { cuerpo = JSON.parse(await cuerpo.text()); } catch { cuerpo = null; }

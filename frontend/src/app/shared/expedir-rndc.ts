@@ -867,7 +867,16 @@ export class ExpedirRndc {
     this.trabajando.set(true);
     try {
       const destinoAntes = this.previa()?.destinoManifiesto;
-      const r = await this.api.post<any>(`/rndc/viajes/${id}/verificar`, { clave: c, forzar });
+      let r = await this.api.post<any>(`/rndc/viajes/${id}/verificar`, { clave: c, forzar });
+      // El RNDC está lento: la verificación sigue en el servidor y aquí se espera su resultado (hasta 8 minutos)
+      for (let i = 0; r?.enCurso && i < 160 && this.viajeId() === id; i++) {
+        this.resultado.set({ ok: true, texto: 'Verificando con el RNDC… está respondiendo lento, puede tardar unos minutos. No cierre esta ventana.' });
+        await new Promise((ok) => setTimeout(ok, 3000));
+        r = await this.api.get<any>(`/rndc/viajes/${id}/verificar/${r.trabajo}`);
+      }
+      if (this.viajeId() !== id) return false;
+      if (r?.enCurso) { this.resultado.set({ ok: false, texto: 'El RNDC no terminó de responder. Espere unos minutos y presione «Verificar» de nuevo; lo que alcanzó a traer ya quedó guardado.' }); return false; }
+      this.resultado.set(null);
       this.verificacion.set(r);
       this.previa.set(r.previa);
       if (r.bloqueantes.length) return false;

@@ -60,6 +60,7 @@ r.use(async (req, res, next) => {
     if (![P.RNDC_OPERAR, P.RNDC_CONSULTAR, P.CONFIG_GESTIONAR].some(p => tienePermiso(req.usuario.rol, p))) throw new ErrorHttp(403, 'Sin permiso');
     const e = await Empresa.findById(req.empresaId).select('rndc.usuario').lean();
     req.body.clave = await claveRndc.usar(req.empresaId, e?.rndc?.usuario);
+    req.usoClaveGuardada = true;
     const json = res.json.bind(res);
     res.json = (cuerpo) => {
       if (mensajesDeError(cuerpo).some(m => RECHAZO_CLAVE.test(m))) {
@@ -387,13 +388,55 @@ r.put('/viajes/:id/datos', operar, async (req, res) => {
   res.json(await op.vistaPrevia(req.empresaId, v._id));
 });
 
-// Verificación contra el RNDC antes de enviar (vehículo, personas y sedes)
+// Verificación contra el RNDC antes de enviar (vehículo, personas y sedes).
+// Son varias consultas seguidas al RNDC; cuando el RNDC está lento pueden pasar de los 2 minutos que el servidor web
+// espera una respuesta (eso daba «504»). Por eso corre en segundo plano: si termina en unos segundos responde de una
+// vez; si no, responde «en curso» y la pantalla pregunta por el resultado hasta que esté listo.
+const verificaciones = new Map();   // `${empresa}|${viaje}` → { id, estado, resultado, error, status, inicio }
+const esperaDirectaMs = () => { const n = Number(process.env.RNDC_VERIFICAR_ESPERA_MS); return Number.isFinite(n) && n >= 0 ? n : 20000; };
+const RETENER_MS = 10 * 60 * 1000;
+function verificacionPublica(t) {
+  if (t.estado === 'en_curso') return { enCurso: true, trabajo: t.id, desde: t.inicio };
+  return t.resultado;
+}
 r.post('/viajes/:id/verificar', operar, async (req, res) => {
   const d = z.object({ clave, forzar: z.boolean().optional() }).parse(req.body);
-  const r1 = await verificarViaje(req.empresaId, req.params.id, d.clave, req.usuario._id, { forzar: !!d.forzar });
-  await auditar(req, 'rndc_verificar_viaje', { entidad: 'Viaje', entidadId: req.params.id,
-    detalle: { resultados: r1.resultados.map(x => ({ rol: x.rol, estado: x.estado })) } });
-  res.json({ ...r1, previa: await op.vistaPrevia(req.empresaId, req.params.id) });
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ErrorHttp(400, 'Identificador inválido');
+  const k = `${req.empresaId}|${req.params.id}`;
+  let t = verificaciones.get(k);
+  // Una verificación del mismo viaje que sigue corriendo no se duplica (el RNDC no se consulta dos veces)
+  if (!t || t.estado !== 'en_curso') {
+    t = { id: new mongoose.Types.ObjectId().toString(), estado: 'en_curso', inicio: new Date(), resultado: null, error: null, status: 0 };
+    verificaciones.set(k, t);
+    const usoGuardada = !!req.usoClaveGuardada;
+    t.promesa = (async () => {
+      try {
+        const r1 = await verificarViaje(req.empresaId, req.params.id, d.clave, req.usuario._id, { forzar: !!d.forzar });
+        await auditar(req, 'rndc_verificar_viaje', { entidad: 'Viaje', entidadId: req.params.id,
+          detalle: { resultados: r1.resultados.map(x => ({ rol: x.rol, estado: x.estado })), segundos: Math.round((Date.now() - t.inicio) / 1000) } });
+        t.resultado = { ...r1, previa: await op.vistaPrevia(req.empresaId, req.params.id) };
+        t.estado = 'listo';
+        // Contraseña guardada rechazada por el RNDC: se deja de usar (la respuesta puede llegar después, por la consulta del avance)
+        if (usoGuardada && mensajesDeError(t.resultado).some(m => RECHAZO_CLAVE.test(m))) claveRndc.invalidar(req.empresaId).catch(() => {});
+      } catch (e) {
+        t.estado = 'error'; t.status = e.status || 500; t.error = e.status ? e.message : 'No se pudo completar la verificación con el RNDC';
+        if (!e.status) console.error('Verificación RNDC', req.params.id, e.message);
+      } finally {
+        setTimeout(() => { if (verificaciones.get(k) === t) verificaciones.delete(k); }, RETENER_MS).unref?.();
+      }
+    })();
+  }
+  // Si termina pronto se responde de una vez, como siempre
+  await Promise.race([t.promesa, new Promise(r2 => setTimeout(r2, esperaDirectaMs()))]);
+  if (t.estado === 'error') throw new ErrorHttp(t.status, t.error);
+  res.status(t.estado === 'en_curso' ? 202 : 200).json(verificacionPublica(t));
+});
+// Avance de una verificación que quedó corriendo en segundo plano
+r.get('/viajes/:id/verificar/:trabajo', operar, (req, res) => {
+  const t = verificaciones.get(`${req.empresaId}|${req.params.id}`);
+  if (!t || t.id !== req.params.trabajo) throw new ErrorHttp(404, 'La verificación ya no está disponible: vuelva a verificar');
+  if (t.estado === 'error') throw new ErrorHttp(t.status, t.error);
+  res.status(t.estado === 'en_curso' ? 202 : 200).json(verificacionPublica(t));
 });
 
 // Último consecutivo radicado en el RNDC frente al siguiente de la plataforma
