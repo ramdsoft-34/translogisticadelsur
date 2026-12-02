@@ -22,6 +22,7 @@ import { P } from '../core/modelos';
 import { leerArchivos } from '../shared/adjuntos';
 import { RevisionRndcVista, RevisionRndc, CorreccionRndc } from '../shared/revision-rndc';
 import { ErrorWhatsapp } from '../shared/error-whatsapp';
+import { PdfLienzo, pdfEnLienzo } from '../shared/pdf-lienzo';
 
 type Pestana = 'pendientes' | 'anulados' | 'manifestados' | 'cumplidos' | 'soporte' | 'correos' | 'historial';
 type PestanaViajes = 'pendientes' | 'anulados' | 'manifestados' | 'cumplidos' | 'soporte';
@@ -41,7 +42,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
 
 @Component({
   selector: 'app-manifiestos',
-  imports: [FormsModule, Modal, Icono, Moneda, Paginador, ExpedirRndc, SelectorMunicipio, BuscarTercero, Confirmar, RevisionRndcVista, ErrorWhatsapp, ...FORMATOS],
+  imports: [FormsModule, Modal, Icono, Moneda, Paginador, ExpedirRndc, SelectorMunicipio, BuscarTercero, Confirmar, RevisionRndcVista, ErrorWhatsapp, PdfLienzo, ...FORMATOS],
   template: `
     <div class="pagina-cab">
       <div><h1>{{ titulo() }}</h1><p class="sutil">{{ descripcion() }}</p></div>
@@ -524,7 +525,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
           </div>
         }
         @if (pv.cargando) { <div class="visor-pdf visor-cargando">Cargando…</div> }
-        @else if (pv.movil) { <div class="visor-pdf visor-cargando">En el celular el PDF se abre en otra pestaña del navegador.</div> }
+        @else if (lienzoPdf && pv.url) { <app-pdf-lienzo [url]="pv.url" [nombre]="pdfNombre(pv)" /> }
         @else { <iframe class="visor-pdf" [src]="pv.seguro" [title]="pv.titulo"></iframe> }
       }
       <ng-container pie><button type="button" (click)="cerrarPdf()">Cerrar</button></ng-container>
@@ -1170,10 +1171,15 @@ export class Manifiestos {
     this.actualizar();
   }
 
-  // Ver el PDF del manifiesto en pantalla (sin descargarlo). En el celular se abre en otra pestaña.
+  // Ver el PDF del manifiesto en pantalla (sin descargarlo). En el celular se dibuja página por página (pdf.js),
+  // porque el navegador del celular no muestra un PDF dentro de la página.
+  readonly lienzoPdf = pdfEnLienzo();
+  pdfNombre(pv: { titulo: string; docs?: { id: string; titulo: string }[]; activa?: string }) {
+    return (pv.docs?.find(d => d.id === pv.activa)?.titulo || pv.titulo).replace(/[^\w\- ]+/g, '').trim() + '.pdf';
+  }
   readonly pdfVisto = signal<{ titulo: string; url: string; seguro: SafeResourceUrl | null;
     // Ver PDF de un viaje: pestañas Manifiesto y Remesa (cada PDF se pide la primera vez que se abre)
-    docs?: { id: string; titulo: string; ruta: string }[]; activa?: string; cargando?: boolean; movil?: boolean } | null>(null);
+    docs?: { id: string; titulo: string; ruta: string }[]; activa?: string; cargando?: boolean } | null>(null);
   private pdfsViaje = new Map<string, string>();
   // ── Soporte interno: estado, cumplido, anulación y reemplazo ──
   readonly estadosSoporte: [string, string][] = [['', 'Todos'], ['vigente', 'Por cumplir'], ['cumplido', 'Cumplidos'], ['anulado', 'Anulados']];
@@ -1231,17 +1237,14 @@ export class Manifiestos {
     const docs = [{ id: 'manifiesto', titulo: `Manifiesto ${v.manifiesto.numero}`, ruta: `/reportes/manifiesto/${v._id}` }];
     if (v.remesa?.numero && (v.remesa.estado === 'aceptado' || v.estado === 'cumplido')) docs.push({ id: 'remesa', titulo: `Remesa ${v.remesa.numero}`, ruta: `/reportes/remesa/${v._id}` });
     this.cerrarPdf();
-    const movil = window.matchMedia('(max-width: 700px)').matches;
-    this.pdfVisto.set({ titulo: `Viaje ${v.numero}`, url: '', seguro: null, docs, activa: '', movil });
+    this.pdfVisto.set({ titulo: `Viaje ${v.numero}`, url: '', seguro: null, docs, activa: '' });
     await this.cambiarDoc('manifiesto');
   }
   async cambiarDoc(id: string) {
     const pv = this.pdfVisto();
     const d = pv?.docs?.find(x => x.id === id);
     if (!pv || !d) return;
-    // En el celular el visor integrado no muestra PDF: se abre en otra pestaña (abierta ya para que no la bloqueen)
-    const ventana = pv.movil ? window.open('', '_blank') : null;
-    this.pdfVisto.set({ ...pv, activa: id, cargando: !this.pdfsViaje.has(id) && !pv.movil });
+    this.pdfVisto.set({ ...pv, activa: id, cargando: !this.pdfsViaje.has(id) });
     try {
       let url = this.pdfsViaje.get(id);
       if (!url) {
@@ -1249,16 +1252,14 @@ export class Manifiestos {
         url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
         this.pdfsViaje.set(id, url);
       }
-      if (ventana) { ventana.location.href = url; this.pdfVisto.update(p => p && { ...p, cargando: false }); return; }
       if (this.pdfVisto()?.activa !== id) return;
       this.pdfVisto.update(p => p && { ...p, url: url!, seguro: this.sanitizer.bypassSecurityTrustResourceUrl(url!), cargando: false });
-    } catch (e) { ventana?.close(); this.pdfVisto.update(p => p && { ...p, cargando: false }); this.avisos.error(e); }
+    } catch (e) { this.pdfVisto.update(p => p && { ...p, cargando: false }); this.avisos.error(e); }
   }
   // Remesa con el formato del RNDC y el recuadro «Para el cumplido» (soporte interno, no se envía).
   // Desde el cumplido se abre en otra pestaña para no cerrar el formulario.
   async verRemesa(v: Viaje, otraPestana = false) {
-    const movil = otraPestana || window.matchMedia('(max-width: 700px)').matches;
-    const ventana = movil ? window.open('', '_blank') : null;
+    const ventana = otraPestana ? window.open('', '_blank') : null;
     try {
       const blob = await this.api.archivo(`/reportes/remesa/${v._id}`);
       const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
