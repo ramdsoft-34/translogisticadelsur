@@ -476,11 +476,16 @@ r.put('/:id', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
   res.json(presentar(await Viaje.findOne(deEmpresa(req, { _id: v._id })).populate(POBLAR(req)).lean()));
 });
 
-// Solo se eliminan viajes sin documentos en el RNDC.
+// Un documento del RNDC impide eliminar el viaje mientras tenga número o radicado y no esté anulado
+// (anulado en el RNDC ya no cuenta: el historial queda en la auditoría y en los envíos al RNDC).
+const docVigente = (d) => !!(d?.numero || d?.radicado) && d?.estado !== 'anulado';
+export const conDocumentosVigentes = (v) => v.estado !== 'registrado' || docVigente(v.remesa) || docVigente(v.manifiesto);
+
+// Solo se eliminan viajes sin documentos vigentes en el RNDC.
 r.delete('/:id', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
   const v = await viajeEditable(req);
   await exigirNoFacturado(req.empresaId, [v._id]);
-  if (v.estado !== 'registrado' || v.remesa?.radicado || v.manifiesto?.radicado) {
+  if (conDocumentosVigentes(v)) {
     throw new ErrorHttp(409, 'El viaje tiene documentos en el RNDC; debe anularlos en lugar de eliminar el viaje');
   }
   if (v.rastreo?.activo) await rastreo.finalizar(req.empresaId, v._id);
@@ -563,7 +568,7 @@ export function cambioMasivo(v, accion, x, tarifa) {
       return { set: { requiereManifiesto: !!x.requiere }, texto: x.requiere ? 'Lleva manifiesto del RNDC' : 'Sin manifiesto: soporte interno' };
     }
     case 'eliminar': {
-      if (v.estado !== 'registrado' || v.remesa?.radicado || v.manifiesto?.radicado || v.remesa?.numero || v.manifiesto?.numero) return { omitir: 'Tiene documentos en el RNDC: anúlelos en Manifiestos' };
+      if (conDocumentosVigentes(v)) return { omitir: 'Tiene documentos vigentes en el RNDC: anúlelos en Manifiestos' };
       if (v.soporteInterno?.mc) return { omitir: 'Tiene soporte interno numerado: anúlelo primero' };
       return { eliminar: true, texto: 'Se elimina el viaje' };
     }
