@@ -289,6 +289,15 @@ export class AjusteLogoRemesa {
           <button type="button" (click)="seleccionar('todas')">Seleccionar todo</button>
           <button type="button" (click)="seleccionar('pendientes')">Solo pendientes</button>
           <button type="button" (click)="seleccionar('ninguna')">Quitar selección</button>
+          <!-- Marcar o desmarcar por rango de N° de remesa (sin ir una por una) -->
+          <span class="rango-sel" role="group" aria-label="Marcar por rango de remesas">
+            <span class="sutil">Rango N°</span>
+            <input class="corto" inputmode="numeric" [(ngModel)]="rangoSel.desde" placeholder="desde" aria-label="Desde la remesa" />
+            <span class="sutil">a</span>
+            <input class="corto" inputmode="numeric" [(ngModel)]="rangoSel.hasta" placeholder="hasta" aria-label="Hasta la remesa" />
+            <button type="button" class="pequeno" (click)="marcarRango(true)" [disabled]="!rangoValido()">Marcar</button>
+            <button type="button" class="pequeno" (click)="marcarRango(false)" [disabled]="!rangoValido()">Desmarcar</button>
+          </span>
           <span class="sutil">{{ sel().size }} marcada(s) · {{ visibles().length }} en la lista</span>
           <span class="crece"></span>
           @if (puedeGestionar) {
@@ -477,7 +486,7 @@ export class AjusteLogoRemesa {
     .acciones.rejilla { display: grid; grid-template-columns: repeat(2, auto); gap: 4px; justify-content: end; }
     tr.grupo-rm td { background: #0d1117; color: #fff; font-weight: 700; font-size: 12px; }
     tr.marcada td { background: var(--primario-suave, #fff8e1); }
-    .acciones-sel { margin-bottom: 8px; } .acciones-fila { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: nowrap; }
+    .acciones-sel { margin-bottom: 8px; } .rango-sel { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; } .rango-sel input.corto { width: 86px; min-height: 34px; } .acciones-fila { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: nowrap; }
     button.oscuro { background: #0d1117; color: #fff; border-color: #0d1117; }
     .dos-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
     .dos-col.cfg { grid-template-columns: minmax(380px, 1fr) minmax(0, 560px); }
@@ -663,6 +672,17 @@ export class Remesas {
   alternar(i: string) { const s = new Set(this.sel()); if (s.has(i)) s.delete(i); else s.add(i); this.sel.set(s); }
   seleccionar(que: 'todas' | 'pendientes' | 'ninguna') {
     this.sel.set(new Set(que === 'ninguna' ? [] : this.visibles().filter(x => que === 'todas' || !x.impreso).map(x => x._id)));
+  }
+  // Marcar o desmarcar las remesas de la lista entre dos números (el resto de la selección se conserva)
+  rangoSel = { desde: '', hasta: '' };
+  rangoValido() { const a = Number(this.rangoSel.desde); const b = Number(this.rangoSel.hasta || this.rangoSel.desde); return a > 0 && b >= a; }
+  marcarRango(marcar: boolean) {
+    const a = Number(this.rangoSel.desde); const b = Number(this.rangoSel.hasta || this.rangoSel.desde);
+    const enRango = this.visibles().filter(x => Number(x.remesa) >= a && Number(x.remesa) <= b).map(x => x._id);
+    const s = new Set(this.sel());
+    for (const i of enRango) { if (marcar) s.add(i); else s.delete(i); }
+    this.sel.set(s);
+    this.avisos.mostrar(enRango.length ? `${enRango.length} remesa(s) ${marcar ? 'marcadas' : 'desmarcadas'} (N° ${a} a ${b})` : `No hay remesas del ${a} al ${b} en la lista`, enRango.length ? 'ok' : 'error');
   }
   editar(x: any) { this.ed.set({ ...x, vplEdit: x.sinVpl ? '' : x.vpl, fecha: x.fecha ? String(x.fecha).slice(0, 10) : '' }); }
   async guardarEdicion() {
