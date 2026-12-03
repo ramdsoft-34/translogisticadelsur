@@ -192,14 +192,19 @@ const quincena = () => {
           <button (click)="excel('/gestion/relaciones/pago-conductores', 'pago_conductores.xlsx', { desde: f.desde, hasta: f.hasta, formato: 'xlsx' })">Excel</button>
         </section>
         <div class="tabla-caja"><table class="tabla-movil">
-          <thead><tr><th>Conductor</th><th>Cédula</th><th class="num">Viajes</th><th class="num">Total flete</th><th class="num">Auxiliar pagado</th><th class="num">Total pagado</th></tr></thead>
-          <tbody>@for (x of relacion()?.filas || []; track x.conductor) {
+          <thead><tr><th>Conductor</th><th>Cédula</th><th class="num">Viajes</th><th class="num">Flete</th><th class="num">Auxiliar</th><th class="num">Anticipo dado</th>
+            <th class="num">Retefuente</th><th class="num">FOPAT</th><th class="num">Préstamos</th><th class="num" title="Flete + auxiliar sin pagar − anticipo − retefuente − FOPAT − préstamos">Saldo a pagar</th></tr></thead>
+          <tbody>@for (x of relacion()?.filas || []; track x.cedula + x.conductor) {
             <tr><td data-etiqueta="Conductor">{{ x.conductor }}</td><td data-etiqueta="Cédula">{{ x.cedula }}</td><td data-etiqueta="Viajes" class="num">{{ x.viajes }}</td>
-              <td data-etiqueta="Total flete" class="num">{{ x.flete | pesos }}</td><td data-etiqueta="Auxiliar pagado" class="num">{{ x.auxiliar | pesos }}</td>
-              <td data-etiqueta="Total pagado" class="num"><strong>{{ x.total | pesos }}</strong></td></tr>
-          } @empty { <tr><td colspan="6" class="vacio">Sin viajes en el periodo</td></tr> }</tbody>
-          @if (relacion()?.totales; as t) { <tfoot><tr><td colspan="2">TOTAL</td><td class="num">{{ t.viajes }}</td><td class="num">{{ t.flete | pesos }}</td><td class="num">{{ t.auxiliar | pesos }}</td><td class="num">{{ t.total | pesos }}</td></tr></tfoot> }
+              <td data-etiqueta="Flete" class="num">{{ x.flete | pesos }}</td><td data-etiqueta="Auxiliar" class="num">{{ x.auxiliar | pesos }}</td>
+              <td data-etiqueta="Anticipo dado" class="num">{{ x.anticipo | pesos }}</td><td data-etiqueta="Retefuente" class="num">{{ x.retefuente | pesos }}</td>
+              <td data-etiqueta="FOPAT" class="num">{{ x.fopat | pesos }}</td><td data-etiqueta="Préstamos" class="num">{{ x.prestamos | pesos }}</td>
+              <td data-etiqueta="Saldo a pagar" class="num"><strong>{{ x.saldo | pesos }}</strong></td></tr>
+          } @empty { <tr><td colspan="10" class="vacio">Sin viajes en el periodo</td></tr> }</tbody>
+          @if (relacion()?.totales; as t) { <tfoot><tr><td colspan="2">TOTAL</td><td class="num">{{ t.viajes }}</td><td class="num">{{ t.flete | pesos }}</td><td class="num">{{ t.auxiliar | pesos }}</td>
+            <td class="num">{{ t.anticipo | pesos }}</td><td class="num">{{ t.retefuente | pesos }}</td><td class="num">{{ t.fopat | pesos }}</td><td class="num">{{ t.prestamos | pesos }}</td><td class="num">{{ t.saldo | pesos }}</td></tr></tfoot> }
         </table></div>
+        <p class="sutil nota">Saldo a pagar = flete + auxiliar sin pagar − anticipo dado − retefuente − FOPAT − préstamos. Los viajes ya liquidados toman los valores de su liquidación; los demás, las reglas de hoy.</p>
       }
     }
 

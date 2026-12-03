@@ -425,26 +425,48 @@ async function viajesPeriodo(req, extra = {}) {
   return { desde, hasta, viajes, tarifas, linea };
 }
 
+// Relación de pago: una fila por conductor con flete, auxiliar, anticipo dado, retefuente, FOPAT, préstamos y saldo a pagar.
+// Los viajes ya liquidados toman los valores guardados en su liquidación (y sus préstamos descontados); los demás se
+// calculan con las reglas de hoy, igual que «Liquidar».
 r.get('/relaciones/pago-conductores', verRep, async (req, res) => {
-  const { desde, hasta, viajes, linea } = await viajesPeriodo(req);
-  const g = new Map();
-  for (const v of viajes) {
-    const l = linea(v);
-    const k = nombreT(v.conductor) || v.conductorNombre || '(sin conductor)';
-    const x = g.get(k) || { conductor: k, cedula: v.conductor?.numId || '', viajes: 0, flete: 0, auxiliar: 0 };
-    x.viajes += 1; x.flete += Number(v.flete) || l.totalFlete; x.auxiliar += l.totalAuxiliarPagado; g.set(k, x);
+  const desde = fechaQ(req.query.desde, inicioMes()); const hasta = finDia(fechaQ(req.query.hasta, hoy()));
+  const cliente = req.query.cliente && mongoose.isValidObjectId(req.query.cliente) ? String(req.query.cliente) : '';
+  const { lineas } = await liq.calcular(req.empresaId, { desde, hasta, incluirLiquidados: true });
+  const delPeriodo = lineas.filter(l => !cliente || String(l.clienteId) === cliente);
+  const liquidados = delPeriodo.filter(l => l.liquidado).map(l => l.viaje);
+  const liqs = liquidados.length ? await LiquidacionConductor.find(deEmpresa(req, { estado: 'VIGENTE', viajes: { $in: liquidados } }))
+    .select('numero lineas descuentoPrestamos').lean() : [];
+  const guardada = new Map(); const liqDe = new Map();
+  for (const lq of liqs) for (const x of lq.lineas || []) { guardada.set(String(x.viaje), x); liqDe.set(String(x.viaje), lq); }
+  const n = (v) => Number(v) || 0;
+  const g = new Map(); const prestamosVistos = new Set();
+  for (const actual of delPeriodo) {
+    const l = guardada.get(String(actual.viaje)) || actual;
+    const antRec = l.anticipoReconocido ?? l.anticipo ?? 0;
+    const aux = n(l.auxiliar); const auxPend = l.auxiliarPagado ? 0 : aux;
+    const saldo = l.saldo ?? (n(l.flete) + auxPend - n(antRec) - n(l.retefuente) - n(l.fopat));
+    const k = actual.cedula || actual.conductor || '(sin conductor)';
+    const x = g.get(k) || { conductor: actual.conductor || '(sin conductor)', cedula: actual.cedula || '', viajes: 0, flete: 0, auxiliar: 0, anticipo: 0, retefuente: 0, fopat: 0, prestamos: 0, saldo: 0 };
+    x.viajes += 1; x.flete += n(l.flete); x.auxiliar += aux; x.anticipo += n(antRec); x.retefuente += n(l.retefuente); x.fopat += n(l.fopat); x.saldo += n(saldo);
+    const lq = liqDe.get(String(actual.viaje));
+    if (lq && !prestamosVistos.has(lq.numero)) { prestamosVistos.add(lq.numero); x.prestamos += n(lq.descuentoPrestamos); x.saldo -= n(lq.descuentoPrestamos); }
+    g.set(k, x);
   }
-  const filas = [...g.values()].sort((a, b) => a.conductor.localeCompare(b.conductor)).map(x => ({ ...x, total: x.flete + x.auxiliar }));
-  const t = filas.reduce((a, x) => ({ viajes: a.viajes + x.viajes, flete: a.flete + x.flete, auxiliar: a.auxiliar + x.auxiliar, total: a.total + x.total }), { viajes: 0, flete: 0, auxiliar: 0, total: 0 });
+  const CAMPOS = ['viajes', 'flete', 'auxiliar', 'anticipo', 'retefuente', 'fopat', 'prestamos', 'saldo'];
+  const filas = [...g.values()].map(x => ({ ...x, ...Object.fromEntries(CAMPOS.map(c => [c, $(x[c])])) })).sort((a, b) => a.conductor.localeCompare(b.conductor));
+  const t = Object.fromEntries(CAMPOS.map(c => [c, filas.reduce((a, x) => a + x[c], 0)]));
   const titulo = 'Relación de pago a conductores'; const sub = `Del ${fmtFecha(desde)} al ${fmtFecha(hasta)}`;
-  const columnas = [{ titulo: 'Conductor', peso: 2.2 }, { titulo: 'Cédula', peso: 1 }, { titulo: 'Viajes', peso: 0.6, alin: 'right' },
-    { titulo: 'Total flete', peso: 1, alin: 'right' }, { titulo: 'Total auxiliar pagado', peso: 1.2, alin: 'right' }, { titulo: 'Total pagado', peso: 1, alin: 'right' }];
+  const columnas = [{ titulo: 'Conductor', peso: 2.2 }, { titulo: 'Cédula', peso: 1 }, { titulo: 'Viajes', peso: 0.55, alin: 'right' },
+    { titulo: 'Flete', peso: 1, alin: 'right' }, { titulo: 'Auxiliar', peso: 0.9, alin: 'right' }, { titulo: 'Anticipo dado', peso: 1, alin: 'right' },
+    { titulo: 'Retefuente', peso: 0.9, alin: 'right' }, { titulo: 'FOPAT', peso: 0.75, alin: 'right' }, { titulo: 'Préstamos', peso: 0.9, alin: 'right' },
+    { titulo: 'Saldo a pagar', peso: 1.1, alin: 'right' }];
+  const valores = (x) => [x.flete, x.auxiliar, x.anticipo, x.retefuente, x.fopat, x.prestamos, x.saldo];
   const m = (v) => `$ ${$(v).toLocaleString('es-CO')}`;
   if (req.query.formato === 'xlsx') return archivo(res, await libroExcel({ empresa: await empresaDe(req), titulo, subtitulo: sub,
-    columnas: columnas.map((c, i) => ({ ...c, ancho: i ? 16 : 34, formato: i > 2 ? PESOS : undefined })),
-    filas: filas.map(x => [x.conductor, x.cedula, x.viajes, x.flete, x.auxiliar, x.total]), total: ['TOTAL', '', t.viajes, t.flete, t.auxiliar, t.total] }), 'pago_conductores.xlsx', XLSX);
+    columnas: columnas.map((c, i) => ({ ...c, ancho: i ? 15 : 34, formato: i > 2 ? PESOS : undefined })),
+    filas: filas.map(x => [x.conductor, x.cedula, x.viajes, ...valores(x)]), total: ['TOTAL', '', t.viajes, ...valores(t)] }), 'pago_conductores.xlsx', XLSX);
   if (req.query.formato === 'pdf') return archivo(res, await pdfTabla(req, { titulo, subtitulo: sub, columnas,
-    filas: filas.map(x => [x.conductor, x.cedula, x.viajes, m(x.flete), m(x.auxiliar), m(x.total)]), total: ['TOTAL', '', t.viajes, m(t.flete), m(t.auxiliar), m(t.total)] }),
+    filas: filas.map(x => [x.conductor, x.cedula, x.viajes, ...valores(x).map(m)]), total: ['TOTAL', '', t.viajes, ...valores(t).map(m)] }),
     'pago_conductores.pdf', 'application/pdf', req.query.ver === '1');
   res.json({ filas, totales: t });
 });

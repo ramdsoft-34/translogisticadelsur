@@ -1828,7 +1828,12 @@ test('Gestión: préstamo, liquidación del conductor con descuento y contabilid
 test('Gestión: relaciones, soporte interno MC/RC y remesas Dulces', async () => {
   const pago = (await s.conta.get('/api/gestion/relaciones/pago-conductores?desde=2026-11-01&hasta=2026-11-30')).body;
   assert.ok(pago.filas.some(x => x.cedula === '12345678'));
-  assert.equal(pago.totales.total, pago.totales.flete + pago.totales.auxiliar);
+  for (const k of ['anticipo', 'retefuente', 'fopat', 'prestamos', 'saldo']) assert.equal(typeof pago.totales[k], 'number', k);
+  assert.equal(pago.totales.saldo, pago.filas.reduce((a, x) => a + x.saldo, 0));
+  const fx = pago.filas.find(x => x.cedula === '12345678');
+  assert.ok(fx.retefuente > 0, 'retefuente del conductor');
+  assert.ok(fx.saldo <= fx.flete + fx.auxiliar - fx.anticipo - fx.retefuente - fx.fopat - fx.prestamos + 1, 'saldo con los descuentos');
+  assert.equal((await s.conta.get('/api/gestion/relaciones/pago-conductores?desde=2026-11-01&hasta=2026-11-30&formato=pdf')).status, 200);
   const ve = (await s.conta.get(`/api/gestion/relaciones/viajes?agrupar=placa&cliente=${s.cliente}&desde=2026-10-01&hasta=2026-11-30`)).body;
   const orden = ve.filas.map(x => `${x.placa}|${new Date(x.fecha).toISOString()}`);
   assert.deepEqual(orden, [...orden].sort(), 'por placa y fecha');
