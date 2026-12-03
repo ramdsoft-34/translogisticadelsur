@@ -9,10 +9,10 @@ import { nuevoPdf, pdfABuffer, numerarPaginas, marcarLibro } from './comun.js';
 
 export const COLUMNAS = ['N°', 'Nombre', 'Placa', 'Fecha', 'Planilla', 'Manifiesto', 'Destino', 'Días aux.', 'Tarifa', 'Auxiliar', 'Total'];
 const ANCHOS = [5, 22, 9, 11, 11, 15, 24, 8, 13, 13, 14];
-const color = (c, def) => (/^#[0-9a-f]{6}$/i.test(txt(c)) ? txt(c).slice(1).toUpperCase() : def);
-const nitDe = (e) => `${txt(e?.nit).replace(/\D/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${e?.dv ? `-${e.dv}` : ''}`;   // 900.109.959-2
-const razon = (e) => txt(e?.rndc?.razonSocial) || txt(e?.nombre);
-const extension = (b) => (b[0] === 0xFF && b[1] === 0xD8 ? 'jpeg' : 'png');
+export const color = (c, def) => (/^#[0-9a-f]{6}$/i.test(txt(c)) ? txt(c).slice(1).toUpperCase() : def);
+export const nitDe = (e) => `${txt(e?.nit).replace(/\D/g, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.')}${e?.dv ? `-${e.dv}` : ''}`;   // 900.109.959-2
+export const razon = (e) => txt(e?.rndc?.razonSocial) || txt(e?.nombre);
+export const extension = (b) => (b[0] === 0xFF && b[1] === 0xD8 ? 'jpeg' : 'png');
 const diasAux = (f) => (f.diasAux == null ? 'Bodega' : f.diasAux);
 export const franjaTexto = (g) => `${txt(g.conductor).toUpperCase()}  ·  PLACA ${g.placa}  ·  ${g.filas.length} viaje(s)`;
 export function subtituloRel({ cliente, rel, totales }) {

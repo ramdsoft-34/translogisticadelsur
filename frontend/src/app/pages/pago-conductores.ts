@@ -188,8 +188,11 @@ const quincena = () => {
         <section class="barra" aria-label="Periodo">
           <div class="campo"><label for="rp-d">Desde</label><input id="rp-d" type="date" [(ngModel)]="f.desde" (change)="cargarRelacion()" /></div>
           <div class="campo"><label for="rp-h">Hasta</label><input id="rp-h" type="date" [(ngModel)]="f.hasta" (change)="cargarRelacion()" /></div>
-          <button (click)="visor.ver('/gestion/relaciones/pago-conductores', 'Relación de pago a conductores', { desde: f.desde, hasta: f.hasta, formato: 'pdf', ver: 1 })"><app-icono nombre="ojo" />Ver PDF</button>
-          <button (click)="excel('/gestion/relaciones/pago-conductores', 'pago_conductores.xlsx', { desde: f.desde, hasta: f.hasta, formato: 'xlsx' })">Excel</button>
+          <div class="campo"><label for="rp-c">Empresa</label>
+            <select id="rp-c" [(ngModel)]="relCliente" (change)="cargarRelacion()"><option value="">Todas</option>
+              @for (c of clientes(); track c._id) { <option [value]="c._id">{{ c.nombre }}</option> }</select></div>
+          <button (click)="visor.ver('/gestion/relaciones/pago-conductores', 'Relación de pago a conductores' + (nombreRelCliente() ? ' · ' + nombreRelCliente() : ''), { desde: f.desde, hasta: f.hasta, cliente: relCliente, formato: 'pdf', ver: 1 })"><app-icono nombre="ojo" />Ver PDF</button>
+          <button (click)="excel('/gestion/relaciones/pago-conductores', 'pago_conductores' + (nombreRelCliente() ? '_' + nombreRelCliente().replace(nombreArchivo, '_') : '') + '.xlsx', { desde: f.desde, hasta: f.hasta, cliente: relCliente, formato: 'xlsx' })">Excel</button>
         </section>
         <div class="tabla-caja"><table class="tabla-movil">
           <thead><tr><th>Conductor</th><th>Cédula</th><th class="num">Viajes</th><th class="num">Flete</th><th class="num">Auxiliar</th><th class="num">Anticipo dado</th>
@@ -449,5 +452,15 @@ export class PagoConductores {
     try { await this.api.post(`/gestion/prestamos/${p.numero}/anular`, { motivo: 'Anulado desde la plataforma' }); this.avisos.ok(`Préstamo ${p.numero} anulado`); this.prests.refrescar(); }
     catch (e) { this.avisos.error(e); }
   }
-  async cargarRelacion() { try { this.relacion.set(await this.api.get('/gestion/relaciones/pago-conductores', { desde: this.f.desde, hasta: this.f.hasta })); } catch (e) { this.avisos.error(e); } }
+  // Relación de pago: todas las empresas o una sola (los viajes de esa empresa)
+  readonly clientes = signal<any[]>([]);
+  relCliente = '';
+  readonly nombreArchivo = /[^\w-]+/g;
+  nombreRelCliente() { return this.clientes().find(c => c._id === this.relCliente)?.nombre || ''; }
+  async cargarRelacion() {
+    try {
+      if (!this.clientes().length) this.api.get<any[]>('/maestros/clientes').then(c => this.clientes.set(c)).catch(() => {});
+      this.relacion.set(await this.api.get('/gestion/relaciones/pago-conductores', { desde: this.f.desde, hasta: this.f.hasta, cliente: this.relCliente }));
+    } catch (e) { this.avisos.error(e); }
+  }
 }

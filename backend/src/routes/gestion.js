@@ -440,6 +440,10 @@ r.get('/relaciones/pago-conductores', verRep, async (req, res) => {
   for (const lq of liqs) for (const x of lq.lineas || []) { guardada.set(String(x.viaje), x); liqDe.set(String(x.viaje), lq); }
   const n = (v) => Number(v) || 0;
   const g = new Map(); const prestamosVistos = new Set();
+  // Para el PDF/Excel: viaje por viaje en bloques por conductor y placa (como la relación de cobro)
+  const docs = new Map((await Viaje.find(deEmpresa(req, { _id: { $in: delPeriodo.map(l => l.viaje) } })).select('planilla soporteInterno.mc').lean())
+    .map(v => [String(v._id), v]));
+  const bloques = new Map();
   for (const actual of delPeriodo) {
     const l = guardada.get(String(actual.viaje)) || actual;
     const antRec = l.anticipoReconocido ?? l.anticipo ?? 0;
@@ -449,25 +453,37 @@ r.get('/relaciones/pago-conductores', verRep, async (req, res) => {
     const x = g.get(k) || { conductor: actual.conductor || '(sin conductor)', cedula: actual.cedula || '', viajes: 0, flete: 0, auxiliar: 0, anticipo: 0, retefuente: 0, fopat: 0, prestamos: 0, saldo: 0 };
     x.viajes += 1; x.flete += n(l.flete); x.auxiliar += aux; x.anticipo += n(antRec); x.retefuente += n(l.retefuente); x.fopat += n(l.fopat); x.saldo += n(saldo);
     const lq = liqDe.get(String(actual.viaje));
-    if (lq && !prestamosVistos.has(lq.numero)) { prestamosVistos.add(lq.numero); x.prestamos += n(lq.descuentoPrestamos); x.saldo -= n(lq.descuentoPrestamos); }
+    const kb = `${normalizar(actual.conductor || '')}|${actual.placa || ''}`;
+    const b = bloques.get(kb) || { conductor: actual.conductor || '(sin conductor)', placa: actual.placa || '', filas: [], prestamos: 0 };
+    const dv = docs.get(String(actual.viaje));
+    b.filas.push({ fecha: actual.fecha, conductor: actual.conductor || '(sin conductor)', placa: actual.placa || '', planilla: txt(dv?.planilla),
+      manifiesto: actual.manifiesto || txt(dv?.soporteInterno?.mc), destino: actual.destino || '',
+      flete: $(l.flete), auxiliar: $(auxPend), retefuente: $(l.retefuente), fopat: $(l.fopat), anticipo: $(antRec), saldo: $(saldo) });
+    if (lq && !prestamosVistos.has(lq.numero)) { prestamosVistos.add(lq.numero); x.prestamos += n(lq.descuentoPrestamos); x.saldo -= n(lq.descuentoPrestamos); b.prestamos += $(lq.descuentoPrestamos); }
+    bloques.set(kb, b);
     g.set(k, x);
   }
   const CAMPOS = ['viajes', 'flete', 'auxiliar', 'anticipo', 'retefuente', 'fopat', 'prestamos', 'saldo'];
   const filas = [...g.values()].map(x => ({ ...x, ...Object.fromEntries(CAMPOS.map(c => [c, $(x[c])])) })).sort((a, b) => a.conductor.localeCompare(b.conductor));
   const t = Object.fromEntries(CAMPOS.map(c => [c, filas.reduce((a, x) => a + x[c], 0)]));
-  const titulo = 'Relación de pago a conductores'; const sub = `Del ${fmtFecha(desde)} al ${fmtFecha(hasta)}`;
-  const columnas = [{ titulo: 'Conductor', peso: 2.2 }, { titulo: 'Cédula', peso: 1 }, { titulo: 'Viajes', peso: 0.55, alin: 'right' },
-    { titulo: 'Flete', peso: 1, alin: 'right' }, { titulo: 'Auxiliar', peso: 0.9, alin: 'right' }, { titulo: 'Anticipo dado', peso: 1, alin: 'right' },
-    { titulo: 'Retefuente', peso: 0.9, alin: 'right' }, { titulo: 'FOPAT', peso: 0.75, alin: 'right' }, { titulo: 'Préstamos', peso: 0.9, alin: 'right' },
-    { titulo: 'Saldo a pagar', peso: 1.1, alin: 'right' }];
-  const valores = (x) => [x.flete, x.auxiliar, x.anticipo, x.retefuente, x.fopat, x.prestamos, x.saldo];
-  const m = (v) => `$ ${$(v).toLocaleString('es-CO')}`;
-  if (req.query.formato === 'xlsx') return archivo(res, await libroExcel({ empresa: await empresaDe(req), titulo, subtitulo: sub,
-    columnas: columnas.map((c, i) => ({ ...c, ancho: i ? 15 : 34, formato: i > 2 ? PESOS : undefined })),
-    filas: filas.map(x => [x.conductor, x.cedula, x.viajes, ...valores(x)]), total: ['TOTAL', '', t.viajes, ...valores(t)] }), 'pago_conductores.xlsx', XLSX);
-  if (req.query.formato === 'pdf') return archivo(res, await pdfTabla(req, { titulo, subtitulo: sub, columnas,
-    filas: filas.map(x => [x.conductor, x.cedula, x.viajes, ...valores(x).map(m)]), total: ['TOTAL', '', t.viajes, ...valores(t).map(m)] }),
-    'pago_conductores.pdf', 'application/pdf', req.query.ver === '1');
+  const nombreCli = cliente ? (await Cliente.findOne(deEmpresa(req, { _id: cliente })).select('nombre').lean())?.nombre || '' : '';
+  if (req.query.formato === 'xlsx' || req.query.formato === 'pdf') {
+    // Mismo formato de la relación de cobro: bloques por conductor y placa, viaje por viaje, con sus subtotales
+    const D = ['flete', 'auxiliar', 'retefuente', 'fopat', 'anticipo', 'saldo'];
+    const grupos = [...bloques.values()].sort((a, b) => a.conductor.localeCompare(b.conductor, 'es') || a.placa.localeCompare(b.placa)).map(b => {
+      b.filas.sort((p, q) => new Date(p.fecha) - new Date(q.fecha));
+      b.filas.forEach((f, i) => { f.n = i + 1; });
+      const tot = Object.fromEntries(D.map(k => [k, b.filas.reduce((a, f) => a + f[k], 0)]));
+      tot.saldo -= b.prestamos;
+      return { ...b, totales: tot };
+    });
+    const totDoc = { ...Object.fromEntries(D.map(k => [k, grupos.reduce((a, x) => a + x.totales[k], 0)])), viajes: t.viajes, conductores: filas.length };
+    const { relacionPagoExcel, relacionPagoPdf } = await import('../services/reportes/relacionPago.js');
+    const datos = { empresa: await empresaDe(req), cliente: nombreCli ? { nombre: nombreCli } : null, desde, hasta, grupos, totales: totDoc };
+    const base = `Relacion_pagos${nombreCli ? `_${normalizar(nombreCli).replace(/[^a-z0-9]+/g, '_')}` : ''}`;
+    if (req.query.formato === 'xlsx') return archivo(res, await relacionPagoExcel(datos), `${base}.xlsx`, XLSX);
+    return archivo(res, await relacionPagoPdf(datos), `${base}.pdf`, 'application/pdf', req.query.ver === '1');
+  }
   res.json({ filas, totales: t });
 });
 

@@ -1834,6 +1834,22 @@ test('Gestión: relaciones, soporte interno MC/RC y remesas Dulces', async () =>
   assert.ok(fx.retefuente > 0, 'retefuente del conductor');
   assert.ok(fx.saldo <= fx.flete + fx.auxiliar - fx.anticipo - fx.retefuente - fx.fopat - fx.prestamos + 1, 'saldo con los descuentos');
   assert.equal((await s.conta.get('/api/gestion/relaciones/pago-conductores?desde=2026-11-01&hasta=2026-11-30&formato=pdf')).status, 200);
+  const deUna = (await s.conta.get(`/api/gestion/relaciones/pago-conductores?desde=2026-11-01&hasta=2026-11-30&cliente=${s.cliente}`)).body;
+  assert.ok(deUna.totales.viajes > 0 && deUna.totales.viajes <= pago.totales.viajes, 'por empresa');
+  const sinViajesCli = (await s.conta.get(`/api/gestion/relaciones/pago-conductores?desde=2026-11-01&hasta=2026-11-30&cliente=${'0'.repeat(24)}`)).body;
+  assert.equal(sinViajesCli.totales.viajes, 0, "empresa sin viajes");
+  // PDF/Excel: formato de la relación de cobro, viaje por viaje con Flete, Retefuente, Anticipo y Saldo
+  const bin = (res, cb) => { const d = []; res.on('data', x => d.push(x)); res.on('end', () => cb(null, Buffer.concat(d))); };
+  const xp = await s.conta.get(`/api/gestion/relaciones/pago-conductores?desde=2026-11-01&hasta=2026-11-30&cliente=${s.cliente}&formato=xlsx`).buffer(true).parse(bin);
+  assert.equal(xp.status, 200);
+  const ExcelP = (await import('exceljs')).default; const wbp = new ExcelP.Workbook(); await wbp.xlsx.load(xp.body);
+  const fp = []; wbp.worksheets[0].eachRow(f => fp.push(f.values.slice(1).map(v => (v && typeof v === 'object' && 'result' in v ? v.result : v))));
+  const cabP = fp.find(f => f[0] === 'N°');
+  for (const c of ['Flete', 'Retefuente', 'Anticipo', 'Saldo']) assert.ok(cabP.includes(c), c);
+  assert.ok(!cabP.includes('Tarifa'), 'sin la columna Tarifa del cobro');
+  const totP = fp.find(f => f[0] === 'TOTAL GENERAL');
+  assert.equal(totP.at(-1), deUna.totales.saldo, 'el total del saldo cuadra con la pantalla');
+  assert.equal((await s.conta.get(`/api/gestion/relaciones/pago-conductores?desde=2026-11-01&hasta=2026-11-30&cliente=${s.cliente}&formato=pdf`)).status, 200);
   const ve = (await s.conta.get(`/api/gestion/relaciones/viajes?agrupar=placa&cliente=${s.cliente}&desde=2026-10-01&hasta=2026-11-30`)).body;
   const orden = ve.filas.map(x => `${x.placa}|${new Date(x.fecha).toISOString()}`);
   assert.deepEqual(orden, [...orden].sort(), 'por placa y fecha');
