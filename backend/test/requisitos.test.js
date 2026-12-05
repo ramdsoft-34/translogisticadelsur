@@ -141,10 +141,15 @@ test('RF-WA-03b: «Unificar aux.» solo en los viajes elegidos para unificar', (
 });
 
 test('RF-WA-03: «Unificar auxiliar» suma el auxiliar al flete y al anticipo del reporte (solo en el mensaje)', () => {
-  const v = { _id: 'v1', cliente: { _id: 'c', nombre: 'Corbeta' }, conductorNombre: 'Pedro Perez Gomez', destino: 'Ipiales', placa: 'SLF645', flete: 100000, anticipo: 100000, auxiliar: 50000, diasAuxiliar: 1 };
+  const v = { _id: 'v1', cliente: { _id: 'c', nombre: 'Corbeta' }, conductorNombre: 'Pedro Perez Gomez', destino: 'Ipiales', placa: 'SLF645', flete: 100000, anticipo: 100000, auxiliar: 50000, diasAuxiliar: 1, auxiliarPagado: true };
   const [aparte] = mensajesPorCliente([v], new Date(), new Date());
   assert.match(aparte.texto, /Flete \$ 100\.000\. Anticipo \$ 100\.000/);
   assert.match(aparte.texto, /Auxiliar \$ 50\.000/);
+  // Auxiliar sin pagar: solo los días, sin valor
+  const sinPagar = mensajesPorCliente([{ ...v, auxiliarPagado: false, diasAuxiliar: 2 }], new Date(), new Date())[0].texto;
+  assert.match(sinPagar, /Auxiliar de 2 días/);
+  assert.doesNotMatch(sinPagar, /Auxiliar \$/);
+  assert.match(mensajesPorCliente([{ ...v, auxiliarPagado: false }], new Date(), new Date())[0].texto, /Auxiliar de 1 día\b/);
   const [unido] = mensajesPorCliente([v], new Date(), new Date(), undefined, { unificarAuxiliar: true });
   assert.match(unido.texto, /Flete \$ 150\.000\. Anticipo \$ 150\.000/);
   assert.match(unido.texto, /Auxiliar de 1 día Unificado/);

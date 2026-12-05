@@ -294,15 +294,15 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
         }
         <button type="button" (click)="cerrarFormulario()">Cerrar</button>
         @if (puedeRegistrar) {
-          @if (form()._id) {
+          @if (form()._id && bloqueado()) {
             <button class="primario" type="submit" form="form-viaje" [disabled]="guardando()">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button>
           } @else if (!preguntarManifiesto()) {
             <button class="primario" type="button" (click)="preguntarManifiesto.set(true)" [disabled]="guardando()">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button>
           } @else {
             <div class="pregunta-manifiesto" role="group" aria-label="¿Requiere manifiesto de carga?">
-              <span>¿Requiere manifiesto?</span>
-              <button type="button" class="primario" (click)="guardar(true)" [disabled]="guardando()">Sí</button>
-              <button type="button" (click)="guardar(false)" [disabled]="guardando()">No</button>
+              <span>¿Requiere manifiesto?@if (form()._id) { <small class="sutil">(ahora: {{ form().requiereManifiesto === false ? 'No' : 'Sí' }})</small> }</span>
+              <button type="button" [class.primario]="!form()._id || form().requiereManifiesto !== false" (click)="guardar(true)" [disabled]="guardando()">Sí</button>
+              <button type="button" [class.primario]="!!form()._id && form().requiereManifiesto === false" (click)="guardar(false)" [disabled]="guardando()">No</button>
             </div>
           }
         }
@@ -895,11 +895,12 @@ export class Viajes {
   }
   cerrarFormulario() { this.abierto.set(false); if (this.registradosTanda().length) this.actualizar(); this.registradosTanda.set([]); }
 
-  // Al crear, la respuesta «¿Requiere manifiesto?» (Sí / No) define cómo se guarda el viaje.
+  // Al crear y al editar (sin documentos en el RNDC), la respuesta «¿Requiere manifiesto?» (Sí / No) define cómo se guarda el viaje.
   async guardar(requiere?: boolean) {
     const f = this.form();
-    if (!f._id && requiere === undefined) { this.avisos.mostrar('Elija «Sí, guardar» o «No, guardar» según si el viaje requiere manifiesto', 'info'); return; }
-    if (!f._id) f.requiereManifiesto = !!requiere;
+    const pregunta = !f._id || !this.bloqueado();
+    if (pregunta && requiere === undefined) { this.preguntarManifiesto.set(true); this.avisos.mostrar('Elija «Sí» o «No» según si el viaje requiere manifiesto', 'info'); return; }
+    if (pregunta) f.requiereManifiesto = !!requiere;
     if (!f.conductor && !this.bloqueado()) { this.avisos.mostrar('Seleccione el conductor', 'error'); return; }
     const cuerpo: any = { ...f, placa: f.placa.toUpperCase(), remolque: (f.remolque || '').toUpperCase(), tarifaRef: f.tarifaRef || null,
       licencia: f.conLicencia ? (f.licencia || '').trim() : '', numeroManifiesto: (f.numeroManifiesto || '').trim().toUpperCase() };
@@ -918,7 +919,9 @@ export class Viajes {
       if (f._id) {
         // Al editar, el viaje se actualiza y la ventana sigue abierta (se cierra con «Cerrar»)
         const r = await this.api.put<any>(`/viajes/${f._id}`, cuerpo);
-        this.avisos.ok(`Viaje N° ${this.numeroEditado()} actualizado`);
+        this.avisos.ok(`Viaje N° ${this.numeroEditado()} actualizado${r.requiereManifiesto === false ? ' · sin manifiesto (soporte interno)' : ' · con manifiesto del RNDC'}`);
+        this.preguntarManifiesto.set(false);
+        this.form.update(x => ({ ...x, requiereManifiesto: r.requiereManifiesto !== false }));
         if ((this.viajeRastreo as any)?.reporteWhatsapp?.fecha && !r.reporteWhatsapp?.fecha) this.avisos.mostrar('El viaje vuelve a quedar por reportar: sale en el mensaje de WhatsApp del cliente corregido.', 'info', 9000);
         if (this.viajeRastreo) (this.viajeRastreo as any).reporteWhatsapp = r.reporteWhatsapp;
         const antesSeguro = !!(this.viajeRastreo as any)?.seguro?.marcado;

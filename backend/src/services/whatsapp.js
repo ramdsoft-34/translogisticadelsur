@@ -11,7 +11,8 @@
 //   {conductor}. {destino}. Flete {flete}. Anticipo {anticipo}
 //   Placa {placa}
 //   Licencia {licencia}            (solo si se guardó con el viaje)
-//   Auxiliar {auxiliar}            (solo si el viaje lleva auxiliar; con «Unificar auxiliar»: «de N día(s) Unificado»)
+//   Auxiliar {auxiliar}            (solo si el viaje lleva auxiliar: pagado → su valor; sin pagar → «de N día(s)», sin valor;
+//                                   con «Unificar auxiliar»: «de N día(s) Unificado»)
 //   {observaciones}
 //
 // Reglas de formato:
@@ -28,6 +29,7 @@
 // tokens; no se implementa sin esas credenciales.)
 import { enColombia, fmtFecha, normalizar, soloDigitos, txt } from '../utils/texto.js';
 import { nombreCompleto as nombreDeTercero, nombresSinApellidos } from '../utils/nombres.js';
+import { auxiliarYaPagado } from './calculos.js';
 
 export const cop = (n) => `$ ${Math.round(Number(n) || 0).toLocaleString('es-CO')}`;
 
@@ -98,7 +100,8 @@ function datosViaje(v, { unificarAuxiliar = false } = {}) {
   const flete = fleteDe(v, unificarAuxiliar); const anticipo = anticipoDe(v, unificarAuxiliar);
   const conAux = Number(v.auxiliar) > 0;
   return {
-    auxiliar: !conAux ? '' : unificarAuxiliar ? `${dias(v)} Unificado` : cop(v.auxiliar),
+    // Auxiliar marcado como pagado: sale su valor. Sin pagar: solo los días («Auxiliar de 1 día»), sin valor.
+    auxiliar: !conAux ? '' : unificarAuxiliar ? `${dias(v)} Unificado` : auxiliarYaPagado(v) ? cop(v.auxiliar) : dias(v),
     numero: txt(v.numero), conductor: nombreCorto(v.conductor, v.conductorNombre), cedula: txt(v.conductor?.numId), celular: txt(v.conductor?.celular),
     destino: destinoRepiteConductor(v.destino, v.conductorNombre) ? '' : txt(v.destino),
     placa: txt(v.placa), remolque: txt(v.remolque), peso: kg(v.pesoKg),

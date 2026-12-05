@@ -457,6 +457,11 @@ r.put('/:id', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
       throw new ErrorHttp(409, `El viaje ya tiene documentos en el RNDC; no se puede cambiar: ${bloqueados.join(', ')}. Anule el documento o corrija con un reemplazo.`);
     }
   }
+  // Cambio de «¿Requiere manifiesto?» al editar: mismas reglas que el cambio desde la lista
+  if (d.requiereManifiesto !== undefined && (v.requiereManifiesto !== false) !== d.requiereManifiesto) {
+    if (v.estado !== 'registrado' || v.remesa?.estado === 'aceptado' || v.manifiesto?.estado === 'aceptado')
+      throw new ErrorHttp(409, 'No se puede cambiar si requiere manifiesto: tiene documentos vigentes en el RNDC (anúlelos primero en Manifiestos)');
+  }
   await validarReferencias(req, { ...d, cliente: d.cliente || (d.tarifaRef ? String(v.cliente) : undefined) });
   if (d.historico !== undefined && !tienePermiso(req.usuario.rol, P.VIAJES_EDITAR_TODOS)) throw new ErrorHttp(403, 'No puede cambiar el estado histórico del viaje');
   const antes = v.toObject();

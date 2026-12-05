@@ -254,7 +254,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                     @switch (pestana()) {
                       @case ('anulados') {
                         <button class="pequeno" (click)="ver(v._id)" title="Ver la remesa y el manifiesto por pestañas, sin enviar"><app-icono nombre="ojo" [tam]="15" />Ver</button>
-                        <button class="pequeno primario" (click)="abrirExpedir(v._id)" [disabled]="trabajando()">
+                        <button class="pequeno primario" (click)="abrirExpedir(v._id)" [disabled]="filaOcupada(v._id)">
                           <app-icono nombre="enviar" [tam]="15" />{{ v.manifiesto.estado === 'anulado' ? 'Expedir reemplazo' : 'Expedir de nuevo' }}</button>
                         @if (v.remesa.estado === 'aceptado' && v.manifiesto.estado !== 'aceptado') {
                           <button class="pequeno peligro" (click)="abrirAnular(v)" title="La remesa sigue vigente en el RNDC">Anular remesa</button>
@@ -262,7 +262,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                       }
                       @case ('pendientes') {
                         <button class="pequeno" (click)="ver(v._id)" title="Ver la remesa y el manifiesto por pestañas, sin enviar"><app-icono nombre="ojo" [tam]="15" />Ver</button>
-                        <button class="pequeno primario" (click)="abrirExpedir(v._id)" [disabled]="trabajando()">
+                        <button class="pequeno primario" (click)="abrirExpedir(v._id)" [disabled]="filaOcupada(v._id)">
                           <app-icono nombre="enviar" [tam]="15" />{{ mensajeError(v) ? 'Corregir y reenviar' : 'Expedir' }}</button>
                         @if (v.estado === 'remesa') { <button class="pequeno peligro" (click)="abrirAnular(v)" title="Anular la remesa aceptada">Anular remesa</button> }
                       }
@@ -270,7 +270,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                         <!-- «Aprobar correo» va encima, ocupando el ancho de los otros tres botones -->
                         <div class="pila-acciones">
                           @if (tienePorAprobar(v._id)) {
-                            <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarCorreos([v._id])" [disabled]="trabajando()"
+                            <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarCorreos([v._id])" [disabled]="filaOcupada(v._id)"
                               title="Envía al cliente el manifiesto y la carta de salida de este viaje"><app-icono nombre="correo" [tam]="15" />Aprobar correo</button>
                           }
                           @if (whatsappActivo()) {
@@ -278,18 +278,18 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                             @let wc = whatsappClienteDe(v._id);
                             @if (!conductorListo(v)) {
                               <!-- Sin celular válido o sin autorización no se envía: se completa primero -->
-                              <button class="pequeno alerta-boton" (click)="abrirDatosWa(v, porAprobarWhatsapp(v._id) ? 'aprobar' : 'enviar')" [disabled]="trabajando()"
+                              <button class="pequeno alerta-boton" (click)="abrirDatosWa(v, porAprobarWhatsapp(v._id) ? 'aprobar' : 'enviar')" [disabled]="filaOcupada(v._id)"
                                 [title]="'No se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="enviar" [tam]="15" />Completar WhatsApp</button>
                             } @else if (porAprobarWhatsapp(v._id)) {
-                              <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarWhatsapp([v._id])" [disabled]="trabajando()"
+                              <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarWhatsapp([v._id])" [disabled]="filaOcupada(v._id)"
                                 [title]="wc?.estado === 'por_aprobar' ? 'Envía el manifiesto al conductor y a los números del cliente (cada manifiesto en su PDF)' : 'Envía el PDF del manifiesto al WhatsApp del conductor'"><app-icono nombre="enviar" [tam]="15" />Aprobar WhatsApp</button>
                             } @else {
-                              <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsapp(v)" [disabled]="trabajando()"
+                              <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsapp(v)" [disabled]="filaOcupada(v._id)"
                                 title="Envía el PDF del manifiesto al WhatsApp del conductor"><app-icono nombre="enviar" [tam]="15" />{{ w ? 'Reenviar WhatsApp' : 'Enviar WhatsApp' }}</button>
                             }
                             @if (!porAprobarWhatsapp(v._id) || !conductorListo(v)) {
                               @if (wc && wc.estado !== 'error' && wc.estado !== 'por_aprobar') {
-                                <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsappCliente(v)" [disabled]="trabajando()"
+                                <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsappCliente(v)" [disabled]="filaOcupada(v._id)"
                                   [title]="'Vuelve a enviar este manifiesto a los números activos del cliente · ' + wc.titulo"><app-icono nombre="enviar" [tam]="15" />Reenviar al cliente</button>
                               }
                             }
@@ -304,14 +304,14 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                       @case ('soporte') {
                         @let si = $any(v).soporteInterno;
                         @if (!si?.mc) {
-                          <button class="pequeno primario" (click)="verSoporte(v)" [disabled]="trabajando()" title="Numera el MC/RC y muestra el soporte"><app-icono nombre="documento" [tam]="15" />Generar soporte</button>
+                          <button class="pequeno primario" (click)="verSoporte(v)" [disabled]="filaOcupada(v._id)" title="Numera el MC/RC y muestra el soporte"><app-icono nombre="documento" [tam]="15" />Generar soporte</button>
                         } @else if (si.estado === 'anulado') {
                           <button class="pequeno" (click)="verSoporte(v)" title="Ver el soporte anulado"><app-icono nombre="ojo" [tam]="15" />Ver</button>
-                          <button class="pequeno primario" confirmar="Clic otra vez: se numera un MC/RC nuevo" (confirmado)="reemplazarSoporte(v)" [disabled]="trabajando()">Generar nuevo</button>
+                          <button class="pequeno primario" confirmar="Clic otra vez: se numera un MC/RC nuevo" (confirmado)="reemplazarSoporte(v)" [disabled]="filaOcupada(v._id)">Generar nuevo</button>
                         } @else {
                           <div class="pila-acciones">
                             @if (tienePorAprobar(v._id)) {
-                              <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarCorreos([v._id])" [disabled]="trabajando()"
+                              <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarCorreos([v._id])" [disabled]="filaOcupada(v._id)"
                                 title="Envía al cliente el soporte y la carta de salida de este viaje"><app-icono nombre="correo" [tam]="15" />Aprobar correo</button>
                             }
                             <div class="fila-acciones">
@@ -321,13 +321,13 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                             @if (whatsappActivo()) {
                               @let w = whatsappDe(v._id);
                               @if (!conductorListo(v)) {
-                                <button class="pequeno alerta-boton" (click)="abrirDatosWa(v, w?.estado === 'por_aprobar' ? 'aprobar' : 'enviar')" [disabled]="trabajando()"
+                                <button class="pequeno alerta-boton" (click)="abrirDatosWa(v, w?.estado === 'por_aprobar' ? 'aprobar' : 'enviar')" [disabled]="filaOcupada(v._id)"
                                   [title]="'No se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="enviar" [tam]="15" />Completar WhatsApp</button>
                               } @else if (w?.estado === 'por_aprobar') {
-                                <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarWhatsapp([v._id])" [disabled]="trabajando()"
+                                <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarWhatsapp([v._id])" [disabled]="filaOcupada(v._id)"
                                   title="Envía el PDF del soporte interno al WhatsApp del conductor"><app-icono nombre="enviar" [tam]="15" />Aprobar WhatsApp</button>
                               } @else {
-                                <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsapp(v)" [disabled]="trabajando()"
+                                <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsapp(v)" [disabled]="filaOcupada(v._id)"
                                   title="Envía el PDF del soporte interno al WhatsApp del conductor"><app-icono nombre="enviar" [tam]="15" />{{ w ? 'Reenviar WhatsApp' : 'Enviar WhatsApp' }}</button>
                               }
                             }
@@ -667,6 +667,18 @@ export class Manifiestos {
   readonly total = this.listaViajes.total;
   readonly cargando = this.listaViajes.cargando;
   readonly trabajando = signal(false);
+  // Acción de una fila: solo se bloquean los botones de esa fila. Con varios viajes se bloquea además la barra.
+  readonly filasOcupadas = signal<ReadonlySet<string>>(new Set());
+  filaOcupada(id: string) { return this.filasOcupadas().has(id); }
+  private async enFilas(ids: string[], fn: () => Promise<void>) {
+    const varios = ids.length !== 1;
+    this.filasOcupadas.update((x) => new Set([...x, ...ids]));
+    if (varios) this.trabajando.set(true);
+    try { await fn(); } finally {
+      this.filasOcupadas.update((x) => { const n = new Set(x); for (const id of ids) n.delete(id); return n; });
+      if (varios) this.trabajando.set(false);
+    }
+  }
   readonly seleccion = signal(new Set<string>());
   readonly todos = computed(() => this.viajes().length > 0 && this.seleccion().size === this.viajes().length);
   readonly catalogos = signal<any>(null);
@@ -925,7 +937,7 @@ export class Manifiestos {
       if (!r.envios.length) this.avisos.mostrar(notas || 'Los viajes elegidos no tienen números de WhatsApp activos del cliente', 'info', 7000);
       else if (fallos.length) { this.avisos.mostrar(`${fallos.length} de ${r.envios.length} con error`, 'error'); this.verErrorWhatsapp([fallos[0]._id]); }
       else this.avisos.mostrar(`${r.envios.length} manifiesto(s) enviados al WhatsApp del cliente${notas ? ` · ${notas}` : ''}`, notas ? 'info' : 'ok', notas ? 7000 : 4500);
-    });
+    }, viajes);
   }
   enviarWhatsappCliente(v: Viaje) {
     return this.tareaWhatsapp(async () => {
@@ -933,14 +945,15 @@ export class Manifiestos {
       const fallos = r.filter(x => x.estado === 'error');
       if (fallos.length) this.verErrorWhatsapp([fallos[0]._id]);
       else this.avisos.ok(`Manifiesto enviado a ${r.length} número(s) del cliente`);
-    });
+    }, [v._id]);
   }
   textoWhatsapp(e: string) { return ({ por_aprobar: 'por aprobar', pendiente: 'enviando', enviando: 'enviando', enviado: 'enviado', entregado: 'entregado', leido: 'leído', error: 'error' } as Record<string, string>)[e] || e; }
   claseWhatsapp(e: string) { return ({ por_aprobar: 'alerta', error: 'error', enviado: 'ok', entregado: 'ok', leido: 'ok' } as Record<string, string>)[e] || ''; }
-  private async tareaWhatsapp(fn: () => Promise<void>) {
-    this.trabajando.set(true);
-    try { await fn(); this.seleccion.set(new Set()); await this.cargarCorreos(this.viajes()); }
-    catch (e) { this.avisos.error(e); } finally { this.trabajando.set(false); }
+  private async tareaWhatsapp(fn: () => Promise<void>, ids: string[] = []) {
+    await this.enFilas(ids, async () => {
+      try { await fn(); if (ids.length !== 1) this.seleccion.set(new Set()); await this.cargarCorreos(this.viajes()); }
+      catch (e) { this.avisos.error(e); }
+    });
   }
   // Envíos con error que se muestran en la ventana de corrección (uno por uno)
   readonly erroresWhatsapp = signal<string[]>([]);
@@ -968,20 +981,20 @@ export class Manifiestos {
         this.avisos.mostrar(`${fallos.length} envío(s) con error de ${r.resultados.length}${cola}`, 'error', 9000);
         this.verErrorWhatsapp(fallos.map((x: any) => x.id));
       } else this.avisos.mostrar(`WhatsApp enviado: ${partes}${cola}`, avisoSaltados ? 'info' : 'ok', avisoSaltados ? 9000 : 4500);
-    });
+    }, listos);
   }
   descartarWhatsapp(viajes: string[]) {
     return this.tareaWhatsapp(async () => {
       const r = await this.api.post<any>('/whatsapp/descartar', { viajes });
       this.avisos.ok(`${r.descartados} WhatsApp descartados; no se enviarán`);
-    });
+    }, viajes);
   }
   enviarWhatsapp(v: Viaje) {
     return this.tareaWhatsapp(async () => {
       const r = await this.api.post<any>(`/whatsapp/viajes/${v._id}/enviar`, {});
       if (r?.estado === 'error') this.verErrorWhatsapp([r._id]);
       else this.avisos.ok(this.pestana() === 'soporte' ? 'Soporte interno enviado por WhatsApp' : 'Manifiesto enviado por WhatsApp');
-    });
+    }, [v._id]);
   }
 
   // Estado más reciente de cada documento enviado del viaje
@@ -1031,16 +1044,15 @@ export class Manifiestos {
 
   async aprobarCorreos(viajes: string[]) {
     if (!viajes.length) return;
-    this.trabajando.set(true);
-    try {
+    await this.enFilas(viajes, async () => { try {
       const r = await this.api.post<any>('/correo/aprobar', { viajes });
       const fallos = r.resultados.filter((x: any) => x.estado === 'error');
       if (!r.aprobados) this.avisos.mostrar('Los viajes elegidos no tienen correos por aprobar', 'info');
       else if (fallos.length) this.avisos.mostrar(`Se aprobaron ${r.aprobados} correo(s), pero ${fallos.length} falló: ${fallos[0].error}`, 'error');
       else this.avisos.ok(`${r.aprobados} correo(s) aprobados y enviados`);
-      this.seleccion.set(new Set());
+      if (viajes.length > 1) this.seleccion.set(new Set());
       await this.cargarCorreos(this.viajes());
-    } catch (e) { this.avisos.error(e); } finally { this.trabajando.set(false); }
+    } catch (e) { this.avisos.error(e); } });
   }
   async descartarCorreos(viajes: string[]) {
     this.trabajando.set(true);
@@ -1212,24 +1224,22 @@ export class Manifiestos {
     } catch (e) { this.avisos.error(e); } finally { this.trabajando.set(false); }
   }
   async reemplazarSoporte(v: Viaje) {
-    this.trabajando.set(true);
-    try {
+    await this.enFilas([v._id], async () => { try {
       const s = await this.api.post<any>(`/gestion/soportes/viajes/${v._id}`, { reemplazar: true });
       this.avisos.ok(`Nuevo soporte ${s.mc} / ${s.rc}`); this.actualizar();
-    } catch (e) { this.avisos.error(e); } finally { this.trabajando.set(false); }
+    } catch (e) { this.avisos.error(e); } });
   }
 
   // Soporte interno MC/RC: se numera si aún no lo tiene y se muestra en pantalla
   async verSoporte(v: Viaje) {
-    this.trabajando.set(true);
-    try {
+    await this.enFilas([v._id], async () => { try {
       const s = await this.api.post<any>(`/gestion/soportes/viajes/${v._id}`, {});
       const blob = await this.api.archivo(`/gestion/soportes/viajes/${v._id}/pdf`);
       const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
       this.cerrarPdf();
       this.pdfVisto.set({ titulo: `Soporte interno ${s.mc} / ${s.rc}`, url, seguro: this.sanitizer.bypassSecurityTrustResourceUrl(url) });
       if (!(v as any).soporteInterno?.mc) this.actualizar();
-    } catch (e) { this.avisos.error(e); } finally { this.trabajando.set(false); }
+    } catch (e) { this.avisos.error(e); } });
   }
 
   // «Ver PDF»: el manifiesto y, en otra pestaña del visor, la remesa (si el RNDC la aceptó)

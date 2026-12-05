@@ -433,7 +433,9 @@ function enFila(k, fn) {
 // ¿Ya existe ese número en el RNDC para la empresa?
 // El RNDC a veces responde con un error interno («Paso3 Expidiendo…») o se corta la conexión, pero el
 // documento sí queda radicado. En esos casos se consulta y, si existe, se toma como aceptado con su radicado.
-const RESPUESTA_DUDOSA = /Paso\d+ Expidiendo|No hubo conexión/i;
+// Respuestas con las que el documento pudo quedar radicado igual: se confirma con una consulta. Incluye los errores
+// internos del servidor del RNDC (SOAP Fault, p. ej. «No active document»), que a veces llegan después de radicar.
+const RESPUESTA_DUDOSA = /Paso\d+ Expidiendo|No hubo conexión|No active document|faultstring|SOAP-ENV:Fault/i;
 async function confirmarSiQuedo(empresa, claveRndc, usuarioId, clave, numero, res) {
   if (res.ok || !RESPUESTA_DUDOSA.test(res.mensaje || '')) return res;
   try {
@@ -444,6 +446,25 @@ async function confirmarSiQuedo(empresa, claveRndc, usuarioId, clave, numero, re
       mensaje: `El RNDC respondió «${txt(res.mensaje)}», pero el documento sí quedó radicado (confirmado por consulta)` };
   } catch { /* si no se puede confirmar queda como rechazado */ }
   return res;
+}
+
+// Manifiesto que el RNDC ya tiene para este viaje: el parejo de la remesa (R10063689 → M10063689) o el del último
+// intento, con la misma placa. Si no se puede consultar, se sigue como antes (se envía).
+async function manifiestoYaRadicado(empresa, claveRndc, usuarioId, v, numR) {
+  const candidatos = [...new Set([numeroParejo(empresa, numR), txt(v.manifiesto?.numero)].filter(Boolean))];
+  for (const numero of candidatos) {
+    try {
+      const q = await consultar(empresa._id, claveRndc, usuarioId, { que: 'manifiesto', filtros: { NUMMANIFIESTOCARGA: numero } });
+      const d = (q.documentos || [])[0];
+      if (q.ok && d && txt(d.numplaca).toUpperCase() === txt(v.placa).toUpperCase()) {
+        const otro = await Viaje.findOne({ empresa: empresa._id, _id: { $ne: v._id }, 'manifiesto.numero': numero, 'manifiesto.estado': 'aceptado' }).select('_id').lean();
+        if (otro) continue;
+        return { numero, radicado: txt(d.ingresoid), qr: '', qrObs: '', fecha: new Date(), estado: 'aceptado',
+          mensaje: `El RNDC ya tenía radicado el manifiesto ${numero} de este viaje (respondió con error en un envío anterior): se tomó ese, sin enviar otro` };
+      }
+    } catch { /* sin consulta se sigue con el envío normal */ }
+  }
+  return null;
 }
 
 export async function existeEnRndc(empresa, claveRndc, usuarioId, clave, numero) {
@@ -604,6 +625,17 @@ export async function despachar(empresaId, viajeId, clave, usuarioId) {
       await Viaje.updateOne({ empresa: empresaId, _id: v._id }, { $set: { anticipo: val.anticipo } });
       v.anticipo = val.anticipo;
       resultado.ajustes = [`Anticipo ajustado de ${val.anticipoRegistrado} a ${val.anticipo} (neto a pagar)`];
+    }
+    // Reintento de un manifiesto rechazado: si el RNDC ya lo radicó en un intento anterior (respondió con error pero
+    // quedó, y por eso ahora la remesa «ya está asociada», MAN352), se toma ese manifiesto en vez de enviar otro.
+    if (v.manifiesto?.estado === 'rechazado') {
+      const radicado = await manifiestoYaRadicado(empresa, clave, usuarioId, v, numR);
+      if (radicado) {
+        await Viaje.updateOne({ empresa: empresaId, _id: v._id }, { $set: { manifiesto: radicado, estado: 'manifestado', 'numerosManuales.manifiesto': '', 'anuladoBase.manifiesto': '' } });
+        await Contador.updateOne({ empresa: empresa._id, clave: 'manifiesto' }, { $max: { valor: Number(String(radicado.numero).slice(prefijoDe(empresa, 'manifiesto').length)) || 0 } }, { upsert: true });
+        resultado.manifiesto = radicado;
+        return resultado;
+      }
     }
     // El destino se revisa antes de tomar el número del manifiesto (no deja saltos en la numeración)
     const rdM = await revisarDestino(v, ctx);

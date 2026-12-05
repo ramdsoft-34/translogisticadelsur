@@ -387,6 +387,17 @@ test('RNDC: despacho de remesa + manifiesto contra el simulador', async () => {
   // El manifiesto lleva el mismo número de su remesa (R500 → M500)
   assert.equal(r.body.manifiesto.numero, 'M500');
   assert.equal(r.body.manifiesto.qr.length, 28);
+  // El RNDC radicó el manifiesto pero la plataforma lo tiene como rechazado (p. ej. respondió «No active document»
+  // y el reintento dio MAN352): al reenviar se toma el que ya está en el RNDC, sin enviar otro
+  const antes = await M.TransaccionRndc.countDocuments({ empresa: { $exists: true }, viaje: s.viaje, proceso: 4 });
+  await M.Viaje.updateOne({ empresa: { $exists: true }, _id: s.viaje }, { $set: { estado: 'remesa', 'manifiesto.estado': 'rechazado', 'manifiesto.numero': 'M999', 'manifiesto.mensaje': 'Error MAN352' } });
+  const rr = await s.manif.post(`/api/rndc/viajes/${s.viaje}/despachar`, { clave: CLAVE_RNDC });
+  assert.equal(rr.status, 200, JSON.stringify(rr.body));
+  assert.equal(rr.body.manifiesto.estado, 'aceptado', JSON.stringify(rr.body));
+  assert.equal(rr.body.manifiesto.numero, 'M500', 'el parejo que ya estaba en el RNDC');
+  assert.match(rr.body.manifiesto.mensaje, /ya tenía radicado/);
+  assert.equal(await M.TransaccionRndc.countDocuments({ empresa: { $exists: true }, viaje: s.viaje, proceso: 4 }), antes, 'no se envió otro manifiesto');
+  await M.Viaje.updateOne({ empresa: { $exists: true }, _id: s.viaje }, { $set: { 'manifiesto.qr': r.body.manifiesto.qr } });
   const v = (await s.manif.get(`/api/viajes/${s.viaje}`)).body;
   assert.equal(v.estado, 'manifestado');
   // Los datos bloqueados ya no se pueden cambiar
