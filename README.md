@@ -11,7 +11,7 @@ Plataforma web para empresas de transporte de carga. Registra viajes y mantiene 
 translogisticadelsur/
 ├── backend/    API REST: Node.js 20+, Express 5, MongoDB (Mongoose 8)
 ├── frontend/   Angular 21 (componentes standalone, signals, sin zone.js)
-├── docs/RNDC.md        Qué se verificó del RNDC, qué está implementado y qué falta probar
+├── docs/RNDC.md        RNDC: qué funciona en producción y qué solo se probó con el simulador
 └── docs/SEGURIDAD.md   Controles de ISO/IEC 27001:2022 aplicados y responsabilidades de operación
 ```
 
@@ -113,7 +113,7 @@ cd backend
 npm test
 ```
 
-Son 20 pruebas integrales contra una base `translogisticadelsur_test` (se crea y se borra sola) y el simulador del RNDC. Cubren:
+Son más de 240 pruebas (integrales y unitarias) contra una base `translogisticadelsur_test` (se crea y se borra sola) y el simulador del RNDC. Cubren, entre otras cosas:
 
 - creación de empresas y usuarios;
 - aislamiento entre empresas y permisos por rol;
@@ -141,7 +141,7 @@ Las pruebas **nunca** contactan el RNDC real: los ambientes oficiales quedan des
 | `JWT_SECRET` | Aleatoria y larga |
 | `CORS_ORIGINS` | Dominio del frontend |
 | `RNDC_PERMITIR_PRUEBAS` | `true` mientras se valida con el ambiente de pruebas |
-| `RNDC_PERMITIR_PRODUCCION` | `true` solo cuando se haya validado el flujo completo en pruebas (ver `docs/RNDC.md`) |
+| `RNDC_PERMITIR_PRODUCCION` | `true` en el servidor de producción. Nunca en equipos de desarrollo. Ver `docs/RNDC.md` |
 
 **Frontend:** `npm run build` genera `frontend/dist/frontend/browser`. Por defecto la API se sirve en el mismo dominio bajo `/api` (`src/environments/environment.ts`).
 

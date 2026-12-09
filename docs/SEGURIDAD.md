@@ -39,7 +39,7 @@ Este documento muestra cómo la plataforma aplica controles del **Anexo A de ISO
 ## Limitaciones conocidas
 
 - **Auditoría y base de datos:** quien tenga acceso directo a la base de datos puede borrar la colección completa. La cadena detecta alteraciones y huecos, pero no impide ese borrado. Para mayor garantía, exporte periódicamente los hashes, o envíe los registros a un almacenamiento WORM o a un SIEM externo.
-- **Doble factor (MFA):** no está implementado. Se recomienda agregarlo antes de exponer la plataforma a internet con roles administrativos.
+- **Doble factor (MFA):** está implementado (TOTP, ver control 8.5), pero es opcional: cada usuario lo activa en «Mi cuenta». La plataforma lo recomienda a administradores y SuperAdmin, sin obligarlos. Revise en la revisión mensual de accesos que los administradores lo tengan activo.
 
 ## Contraseña del RNDC guardada
 

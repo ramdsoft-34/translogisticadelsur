@@ -1,6 +1,6 @@
 # Integración con el RNDC
 
-Este documento resume lo que se verificó en la documentación oficial del Ministerio de Transporte, cómo lo usa la plataforma y qué queda pendiente.
+Este documento resume lo que se verificó en la documentación oficial del Ministerio de Transporte, cómo lo usa la plataforma, qué ya funciona con envíos reales en producción y qué solo se ha probado con el simulador.
 
 ## Fuentes oficiales consultadas
 
@@ -87,19 +87,40 @@ Este documento resume lo que se verificó en la documentación oficial del Minis
 - **Para qué sirve:** las pruebas automáticas y la demostración.
 - **Lo que no es:** **No es el RNDC.** Todas sus respuestas de error empiezan con «SIMULADOR:» y los documentos que "acepta" no tienen validez.
 
-## Qué NO se ha verificado contra el RNDC real
+## Estado de la integración
 
-No se tuvieron credenciales de una empresa habilitada, así que **ningún envío se probó contra el RNDC del Ministerio** (ni producción ni pruebas). Antes de usar producción:
+La integración se usa en **producción** con el RNDC del Ministerio (ambiente PRODUCCIÓN, documentos con
+radicado real). Hay que distinguir lo que ya funciona con envíos reales de lo que solo se ha probado
+con el simulador local:
 
-1. Configure la empresa en ambiente **PRUEBAS**, con su usuario web service, en un servidor con `RNDC_PERMITIR_PRUEBAS=true`.
-2. Registre en pruebas un tercero, un vehículo y un viaje completo (remesa, manifiesto, cumplidos), además de una anulación.
-3. Revise en `TransaccionRndc` (Manifiestos → Historial) cualquier rechazo del RNDC. Ajuste los valores de la empresa o las «Variables adicionales» según el mensaje.
-4. Confirme con el Ministerio los códigos propios de la empresa:
-   - sedes;
-   - código de mercancía;
-   - aseguradora;
-   - tipo de operación (`G`, `U`, …);
-   - responsables de pago.
+### Verificado con envíos reales al RNDC (producción)
+
+| Proceso | ID | Evidencia |
+|---|---|---|
+| Tercero | 11 | Conductores y titulares registrados y actualizados con radicado del RNDC. |
+| Vehículo | 12 | Vehículos registrados y actualizados con radicado del RNDC. |
+| Remesa terrestre de carga | 3 | Remesas aceptadas con radicado. |
+| Manifiesto de carga | 4 | Manifiestos aceptados con radicado, código QR y PDF. |
+| Anular remesa | 9 | Anulaciones aceptadas. |
+| Anular manifiesto | 32 | Anulaciones aceptadas y reemplazo con el número anulado + marca («M10063716.»). |
+| Consultas tipo 3 | 3, 4 | Se usan para confirmar números libres y documentos ya radicados. |
+
+Los rechazos del RNDC quedan en Manifiestos → Historial (`TransaccionRndc`), con la regla que explica cada error
+(`services/rndc/conocimiento.js`).
+
+### Solo probado con el simulador (sin envíos reales todavía)
+
+| Proceso | ID | Qué falta |
+|---|---|---|
+| Cumplido de remesa | 5 | Primer cumplido real. Revisar el mensaje del RNDC si lo rechaza. |
+| Cumplido de manifiesto | 6 | Ídem. |
+| Anular cumplido de remesa | 28 | Primera anulación real de un cumplido. |
+| Anular cumplido de manifiesto | 29 | Ídem. |
+| Ambiente de PRUEBAS del Ministerio | — | No se ha usado: la operación pasó directo a producción. Hay que confirmar con el Ministerio qué clave aplica (ver «Requisitos de acceso»). |
+
+El simulador (`tools/rndcSimulador.js`) **no es el RNDC**: que algo pase en el simulador o en las pruebas automáticas
+no prueba que el Ministerio lo acepte. Cuando un proceso de esta segunda tabla se use por primera vez en producción,
+revise el resultado en el Historial y pase la fila a la primera tabla.
 
 ## No implementado (y por qué)
 
