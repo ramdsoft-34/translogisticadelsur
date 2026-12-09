@@ -372,10 +372,14 @@ export async function vistaPrevia(empresaId, viajeId) {
 
 // Número que ya tiene algún viaje (aceptado, anulado o rechazado, o escrito a mano para el
 // próximo envío): el RNDC no admite repetirlo. `excepto` deja fuera al viaje que se edita.
+// También cuenta como usado si un viaje lleva su reemplazo (M10063716. o R10063715A): el original se anuló y el RNDC
+// no deja volver a radicar ese número, aunque al consultarlo ya no aparece (los anulados no salen en la consulta).
 export async function numeroUsado(empresaId, clave, numero, excepto = null) {
   const campo = clave === 'remesa' ? 'remesa.numero' : 'manifiesto.numero';
+  const reemplazo = { $regex: `^${escaparRegex(String(numero))}\\D+$` };
   const f = { empresa: empresaId, ...(excepto ? { _id: { $ne: excepto } } : {}),
-    $or: [{ [campo]: numero }, { [`numerosManuales.${clave}`]: numero }, { [`anuladoBase.${clave}`]: numero }, ...(clave === 'manifiesto' ? [{ manifiestoReemplazado: numero }] : [])] };
+    $or: [{ [campo]: numero }, { [`numerosManuales.${clave}`]: numero }, { [`anuladoBase.${clave}`]: numero }, ...(clave === 'manifiesto' ? [{ manifiestoReemplazado: numero }] : []),
+      ...(/\d$/.test(String(numero)) ? [{ [campo]: reemplazo }] : [])] };
   return Viaje.findOne(f).select('numero').lean();
 }
 

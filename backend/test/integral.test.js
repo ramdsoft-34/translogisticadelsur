@@ -398,6 +398,13 @@ test('RNDC: despacho de remesa + manifiesto contra el simulador', async () => {
   assert.match(rr.body.manifiesto.mensaje, /ya tenía radicado/);
   assert.equal(await M.TransaccionRndc.countDocuments({ empresa: { $exists: true }, viaje: s.viaje, proceso: 4 }), antes, 'no se envió otro manifiesto');
   await M.Viaje.updateOne({ empresa: { $exists: true }, _id: s.viaje }, { $set: { 'manifiesto.qr': r.body.manifiesto.qr } });
+  // Un número cuyo reemplazo lleva otro viaje (M500. tras anular M500) cuenta como usado: el RNDC no lo deja repetir
+  const { numeroUsado } = await import('../src/services/rndc/operaciones.js');
+  const emp = (await M.Viaje.findOne({ empresa: { $exists: true }, _id: s.viaje }).select('empresa').lean()).empresa;
+  await M.Viaje.updateOne({ empresa: emp, _id: s.viaje }, { $set: { 'manifiesto.numero': 'M500.' } });
+  assert.ok(await numeroUsado(emp, 'manifiesto', 'M500'), 'M500 ya se usó (su reemplazo es M500.)');
+  assert.equal(await numeroUsado(emp, 'manifiesto', 'M50'), null, 'M50 no');
+  await M.Viaje.updateOne({ empresa: emp, _id: s.viaje }, { $set: { 'manifiesto.numero': 'M500' } });
   const v = (await s.manif.get(`/api/viajes/${s.viaje}`)).body;
   assert.equal(v.estado, 'manifestado');
   // Los datos bloqueados ya no se pueden cambiar
