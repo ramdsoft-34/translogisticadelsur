@@ -17,7 +17,7 @@ const entre = (t, tag) => { const m = String(t).match(new RegExp(`<${tag}>([\\s\
 
 export function crearSimulador() {
   let radicado = 1000;
-  const estado = { remesas: new Map(), manifiestos: new Map(), maestros: new Map(), cumplidos: new Set(), anulados: new Set(), log: [] };
+  const estado = { remesas: new Map(), manifiestos: new Map(), maestros: new Map(), cumplidos: new Set(), anulados: new Set(), exigeFopat: new Set(), log: [] };
   const ok = (extra = '') => `<?xml version="1.0" encoding="ISO-8859-1" ?><root><ingresoid>${++radicado}</ingresoid>${extra}</root>`;
   const error = (m) => `<?xml version="1.0" encoding="ISO-8859-1" ?><root><ErrorMSG>SIMULADOR: ${esc(m)}</ErrorMSG></root>`;
 
@@ -54,6 +54,8 @@ export function crearSimulador() {
         if (estado.manifiestos.has(k) || estado.anulados.has(`M|${k}`)) return error(`DUPLICADO: el manifiesto ${v.NUMMANIFIESTOCARGA} ya existe`);
         const remesas = [...xml.matchAll(/<CONSECUTIVOREMESA>([\s\S]*?)<\/CONSECUTIVOREMESA>/g)].map(m => m[1].trim());
         if (!remesas.length) return error('El manifiesto no trae remesas (REMESASMAN)');
+        // Para pruebas: placas a las que el RNDC les exige la FOPAT
+        if (estado.exigeFopat.has(v.NUMPLACA) && !Number(v.RETENCIONFOPAT)) return error('Error MAN276: La Empresa de Transporte debe diligenciar el dato de RETENCIONFOPAT sin decimales y redondeado al peso mas proximo.');
         const sinRemesa = remesas.filter(r => !estado.remesas.has(`${nit}|${r}`));
         if (sinRemesa.length) return error(`Remesas no registradas: ${sinRemesa.join(', ')}`);
         estado.manifiestos.set(k, { ...v, remesas, ingresoid: radicado + 1, fechaing: new Date().toISOString() });

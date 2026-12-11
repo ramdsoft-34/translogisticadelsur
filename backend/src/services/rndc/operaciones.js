@@ -654,7 +654,9 @@ export async function despachar(empresaId, viajeId, clave, usuarioId) {
     }
     const res = await confirmarSiQuedo(empresa, clave, usuarioId, 'manifiesto', numM, await registrar(empresa, cred, 4, vars, meta, bloqueRemesas([numR])));
     const doc = { numero: numM, radicado: res.radicado, qr: res.qr, qrObs: res.qrObs || '', fecha: new Date(), estado: res.ok ? 'aceptado' : 'rechazado', mensaje: res.mensaje };
-    if (!res.ok && /MAN275/.test(res.mensaje || '') && vehiculo) {
+    // MAN275 y MAN276: el RNDC exige la FOPAT. Si se envió en 0, se marca el vehículo para que el próximo envío la lleve
+    const fopatEnviada = Number(new Map(vars).get('RETENCIONFOPAT')) || 0;
+    if (!res.ok && /MAN27[56]/.test(res.mensaje || '') && !fopatEnviada && vehiculo) {
       await Vehiculo.updateOne({ empresa: empresaId, _id: vehiculo._id }, { $set: { aplicaFopat: true } });
       doc.mensaje = `${res.mensaje} — La plataforma ya marcó el vehículo ${v.placa} para aplicar FOPAT: presione «Corregir y reenviar».`;
     }

@@ -1715,6 +1715,24 @@ test('RNDC: anular manifiesto y remesa a la vez; el reemplazo conserva los núme
   assert.equal((await M.Viaje.findOne({ empresa: s.empresaA, _id: v.body._id }).lean()).anuladoBase.manifiesto, '', 'aceptado el reemplazo, sale de Anulados');
 });
 
+test('RNDC: MAN276 (exige FOPAT) marca el vehículo y el reenvío ya la lleva', async () => {
+  const emp = { _id: s.empresaA }; const veh = { empresa: s.empresaA, _id: s.vehiculo };
+  const antes = !!(await M.Empresa.findOne(emp).lean()).rndc?.aplicarFopat;
+  await M.Empresa.updateOne(emp, { $set: { 'rndc.aplicarFopat': true } });
+  sim.estado.exigeFopat.add('ABC123');
+  const v = await s.reportero.post('/api/viajes', { fecha: '2026-11-08', cliente: s.cliente, tarifaRef: s.tarifa, destino: 'Tumaco', placa: 'ABC123', conductor: s.conductor });
+  const uno = (await s.manif.post(`/api/rndc/viajes/${v.body._id}/despachar`, { clave: CLAVE_RNDC })).body;
+  assert.equal(uno.manifiesto.estado, 'rechazado', JSON.stringify(uno));
+  assert.match(uno.manifiesto.mensaje, /MAN276.*ya marcó el vehículo ABC123/);
+  const dos = (await s.manif.post(`/api/rndc/viajes/${v.body._id}/despachar`, { clave: CLAVE_RNDC })).body;
+  assert.equal(dos.manifiesto.estado, 'aceptado', JSON.stringify(dos));
+  const flete = (await M.Viaje.findOne({ empresa: s.empresaA, _id: v.body._id }).lean()).flete;
+  assert.equal(sim.estado.manifiestos.get(`9001112221|${dos.manifiesto.numero}`).RETENCIONFOPAT, String(Math.round(flete * 0.001)));
+  sim.estado.exigeFopat.clear();
+  await M.Vehiculo.updateOne(veh, { $set: { aplicaFopat: false } });
+  await M.Empresa.updateOne(emp, { $set: { 'rndc.aplicarFopat': antes } });
+});
+
 test('RNDC: cumplido de remesa y manifiesto', async () => {
   const r = await s.manif.post(`/api/rndc/viajes/${s.viaje}/cumplir`, {
     clave: CLAVE_RNDC,

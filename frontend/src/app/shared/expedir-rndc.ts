@@ -741,7 +741,7 @@ export class ExpedirRndc {
     if (/MAN130|titular no existe/i.test(t)) return 'El titular no está registrado en el RNDC. Use «Registrar de nuevo» junto al TITULAR (arriba) o cambie el titular en «Viaje» y presione «Corregir y reenviar».';
     if (/conductor.*no existe|MAN12\d/i.test(t)) return 'El conductor no está registrado en el RNDC. Use «Registrar de nuevo» junto al CONDUCTOR o elija otro conductor y reenvíe.';
     if (/MAN353|municipio origen/i.test(t)) return 'El origen del manifiesto debe ser el municipio de la remesa (el de la sede del remitente). La plataforma ya lo toma así: presione «Corregir y reenviar».';
-    if (/MAN275|FOPAT/i.test(t)) return 'El RNDC exige la retención FOPAT (0,1 % del flete) para este vehículo. La plataforma ya la calcula: presione «Corregir y reenviar».';
+    if (/MAN27[56]|FOPAT/i.test(t)) return 'El RNDC exige la retención FOPAT (0,1 % del flete, en pesos sin decimales) para este vehículo. En «Retenciones del manifiesto» (abajo) revise que «Retención FOPAT» no esté en 0; si lo está, escriba ese valor y presione «Corregir y reenviar».';
     if (/MAN270|anticipo supera/i.test(t)) return 'El anticipo no puede ser mayor que el neto a pagar (flete menos retenciones). La plataforma lo ajusta al neto: presione «Corregir y reenviar».';
     if (/REM060|REM380|REM382|cantidad/i.test(t)) return 'Falta la cantidad cargada. Escriba el peso de la carga en kg en «Carga (remesa)» y presione «Corregir y reenviar».';
     if (/MAN354|municipio destino/i.test(t)) return 'El destino del manifiesto debe ser el municipio que el RNDC tiene para la sede del destinatario de la remesa. Use «Actualizar la sede del destinatario desde el RNDC» (abajo) y luego «Corregir y reenviar».';
