@@ -1894,6 +1894,12 @@ test('Gestión: relaciones, soporte interno MC/RC y remesas Dulces', async () =>
   assert.equal((await s.conta.get('/api/gestion/relaciones/viajes?agrupar=empresa&formato=xlsx')).status, 200);
   const inf = (await s.conta.get('/api/gestion/relaciones/informe?desde=2026-10-01&hasta=2026-11-30')).body;
   assert.equal(inf.totales.utilidad, inf.filas.reduce((a, x) => a + x.utilidad, 0));
+  // Cobrado contra pagado, viaje por viaje: cuadra por fila, por empresa y en el total
+  const cp = (await s.conta.get('/api/gestion/relaciones/cobrado-pagado?desde=2026-10-01&hasta=2026-11-30')).body;
+  assert.equal(cp.filas.length, inf.totales.viajes); assert.ok(cp.filas.length > 0);
+  for (const x of cp.filas) assert.equal(x.queda, x.fleteCobrado - x.fletePagado + x.auxiliarCobrado - x.auxiliarPagado - x.retefuente - x.fopat);
+  assert.equal(cp.totales.queda, cp.grupos.reduce((a, g) => a + g.totales.queda, 0));
+  for (const f of ['pdf', 'xlsx']) assert.equal((await s.conta.get(`/api/gestion/relaciones/cobrado-pagado?desde=2026-10-01&hasta=2026-11-30&formato=${f}`)).status, 200);
   // Registro masivo: salta domingos y festivos (lunes 16-nov-2026 es festivo)
   const base = { cliente: s.cliente, tarifaRef: s.tarifa, destino: 'Pasto urbano', placa: 'ABC123', conductor: s.conductor, desde: '2026-11-14', hasta: '2026-11-18', incluirSabados: false };
   const pv = (await s.manif.post('/api/gestion/relaciones/masivo/previa', base)).body;

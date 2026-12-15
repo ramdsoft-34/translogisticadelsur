@@ -36,6 +36,8 @@ const hoy = () => rangoPeriodo('hoy')!.desde;
       <div class="acciones">
         <app-menu-acciones texto="Informes">
           <button (click)="exportador().abrir({ cliente: f.cliente })"><app-icono nombre="descargar" [tam]="16" />Relación en Excel o PDF<small>Viajes por empresa o por placa</small></button>
+          <button (click)="cobradoPagado('pdf')"><app-icono nombre="ojo" [tam]="16" />Cobrado contra pagado<small>Viaje por viaje, menos retefuente y FOPAT (PDF)</small></button>
+          <button (click)="cobradoPagado('xlsx')"><app-icono nombre="descargar" [tam]="16" />Cobrado contra pagado en Excel</button>
           <button (click)="informe('pdf')"><app-icono nombre="ojo" [tam]="16" />Informe de utilidad<small>Ver en pantalla (PDF)</small></button>
           <button (click)="informe('xlsx')"><app-icono nombre="descargar" [tam]="16" />Informe de utilidad en Excel</button>
           <button (click)="abrirCorreo()"><app-icono nombre="enviar" [tam]="16" />Enviar relación por correo<small>A los destinatarios de relaciones de la empresa</small></button>
@@ -272,12 +274,15 @@ export class Relaciones {
   }
 
   private turno = new Turno();
+  // «Placa o conductor»: una placa (ABC123) busca por placa; lo demás, por el nombre del conductor
+  private filtros() {
+    const b = String(this.f.placa || '').trim(); const esPlaca = /^[A-Za-z]{3}[\s-]?\d{2,3}[A-Za-z]?$/.test(b) || /^[A-Za-z0-9]{5,6}$/.test(b) && /\d/.test(b);
+    return { ...this.f, placa: esPlaca ? b.toUpperCase() : '', conductor: esPlaca ? '' : b };
+  }
   async cargar() {
     const vigente = this.turno.tomar();
     try {
-      // «Placa o conductor»: una placa (ABC123) busca por placa; lo demás, por el nombre del conductor
-      const b = String(this.f.placa || '').trim(); const esPlaca = /^[A-Za-z]{3}[\s-]?\d{2,3}[A-Za-z]?$/.test(b) || /^[A-Za-z0-9]{5,6}$/.test(b) && /\d/.test(b);
-      const d = await this.api.get('/gestion/relaciones/viajes', { agrupar: 'empresa', ...this.f, placa: esPlaca ? b.toUpperCase() : '', conductor: esPlaca ? '' : b });
+      const d = await this.api.get('/gestion/relaciones/viajes', { agrupar: 'empresa', ...this.filtros() });
       if (vigente()) this.datos.set(d as any);
     } catch (e) { if (vigente()) this.avisos.error(e); }
   }
@@ -302,6 +307,12 @@ export class Relaciones {
     catch (e) { this.avisos.error(e); }
   }
 
+  // Viaje por viaje con los filtros de la pantalla: lo cobrado menos lo pagado, la retefuente y el FOPAT
+  cobradoPagado(formato: 'pdf' | 'xlsx') {
+    const p = { ...this.filtros(), formato };
+    if (formato === 'pdf') this.visor().ver('/gestion/relaciones/cobrado-pagado', 'Cobrado contra pagado', { ...p, ver: '1' });
+    else this.api.descargar('/gestion/relaciones/cobrado-pagado', p, 'cobrado_contra_pagado.xlsx').catch(e => this.avisos.error(e));
+  }
   informe(formato: 'pdf' | 'xlsx') {
     const p = { desde: this.f.desde, hasta: this.f.hasta, cliente: this.f.cliente, formato };
     if (formato === 'pdf') this.visor().ver('/gestion/relaciones/informe', 'Informe de utilidad por empresa', { ...p, ver: '1' });

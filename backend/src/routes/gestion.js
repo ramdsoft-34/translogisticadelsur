@@ -14,6 +14,7 @@ import { libroExcel, nuevoPdf, encabezadoPdf, tablaPdf, numerarPaginas, pdfABuff
 import { lineaLiquidacion, respaldosAuxiliar } from '../services/calculos.js';
 import { reglasDe } from '../services/gestion/reglas.js';
 import * as liq from '../services/gestion/liquidacionConductor.js';
+import { lineaCobradoPagado, sumar as sumarCobradoPagado } from '../services/gestion/cobradoPagado.js';
 import * as pre from '../services/gestion/prestamos.js';
 import * as cont from '../services/gestion/contabilidad.js';
 import * as cierre from '../services/gestion/cierre.js';
@@ -487,14 +488,19 @@ r.get('/relaciones/pago-conductores', verRep, async (req, res) => {
   res.json({ filas, totales: t });
 });
 
+// «Placa o conductor»: por la placa o por el nombre del conductor
+function filtroPlacaConductor(req) {
+  const extra = {};
+  if (req.query.placa) extra.placa = txt(req.query.placa).toUpperCase().replace(/[\s-]/g, '');
+  if (req.query.conductor) extra.conductorNombre = { $regex: txt(req.query.conductor).slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+  return extra;
+}
+
 // Listado de viajes para exportar: general, agrupado por empresa o por placa (ordenado por fecha), con subtotales
 const AGRUPAR = { general: null, empresa: (x) => x.cliente, placa: (x) => x.placa };
 r.get('/relaciones/viajes', verRep, async (req, res) => {
   const agrupar = Object.hasOwn(AGRUPAR, req.query.agrupar) ? req.query.agrupar : 'general';
-  const extra = {};
-  if (req.query.placa) extra.placa = txt(req.query.placa).toUpperCase().replace(/[\s-]/g, '');
-  // También por el nombre del conductor (lo que se escribe en «Placa o conductor»)
-  if (req.query.conductor) extra.conductorNombre = { $regex: txt(req.query.conductor).slice(0, 60).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+  const extra = filtroPlacaConductor(req);
   const { desde, hasta, viajes, linea } = await viajesPeriodo(req, extra);
   const filas = viajes.map(v => { const l = linea(v);
     return { _id: v._id, estado: v.estado, numero: v.numero, fecha: v.fecha, cliente: v.cliente?.nombre || '', utilidad: l.utilidad, placa: v.placa, conductor: nombreT(v.conductor) || v.conductorNombre, destino: v.destino,
@@ -560,6 +566,36 @@ r.get('/relaciones/informe', verRep, async (req, res) => {
   if (req.query.formato === 'pdf') return archivo(res, await pdfTabla(req, { titulo, subtitulo: sub, columnas, filas: filas.map(x => fila(x, m, pct)), total: fila({ ...t, empresa: 'TOTAL' }, m, pct) }),
     'informe_utilidad.pdf', 'application/pdf', req.query.ver === '1');
   res.json({ filas, totales: t });
+});
+
+// Cobrado contra pagado, viaje por viaje y por empresa: (cobrado − pagado) de flete y auxiliar, menos retefuente y FOPAT de lo cobrado
+r.get('/relaciones/cobrado-pagado', verRep, async (req, res) => {
+  const { desde, hasta, viajes, linea } = await viajesPeriodo(req, filtroPlacaConductor(req));
+  const reglas = await reglasDe(req.empresaId);
+  const vehiculos = new Map((await Vehiculo.find(deEmpresa(req, { placa: { $in: [...new Set(viajes.map(v => v.placa))] } })).select('placa pbv aplicaFopat').lean()).map(v => [v.placa, v]));
+  const filas = viajes.map(v => ({ _id: v._id, numero: v.numero, fecha: v.fecha, cliente: v.cliente?.nombre || '(sin empresa)', placa: v.placa,
+    conductor: nombreT(v.conductor) || v.conductorNombre, destino: v.destino, ...lineaCobradoPagado(v, linea(v), vehiculos.get(v.placa), reglas) }))
+    .sort((a, b) => a.cliente.localeCompare(b.cliente) || new Date(a.fecha) - new Date(b.fecha) || a.numero - b.numero);
+  const totales = sumarCobradoPagado(filas);
+  const grupos = [...filas.reduce((m, x) => m.set(x.cliente, [...(m.get(x.cliente) || []), x]), new Map())].map(([nombre, l]) => ({ nombre, filas: l, totales: sumarCobradoPagado(l) }));
+  const sinCobro = filas.filter(x => !x.cobrado && !x.noFacturar).length;
+  const titulo = 'Cobrado contra pagado';
+  const sub = `Del ${fmtFecha(desde)} al ${fmtFecha(hasta)} · ${filas.length} viaje(s) · Queda = cobrado - pagado - retefuente - FOPAT (sobre lo cobrado)${sinCobro ? ` · ${sinCobro} viaje(s) con tarifa en $ 0` : ''}`;
+  const der = (t, peso = 1.05) => ({ titulo: t, peso, alin: 'right' });
+  const columnas = [{ titulo: 'N°', peso: 0.5 }, { titulo: 'Fecha', peso: 0.9 }, { titulo: 'Empresa', peso: 1.1 }, { titulo: 'Placa', peso: 0.7 }, { titulo: 'Conductor', peso: 1.5 }, { titulo: 'Destino', peso: 1.4 },
+    der('Flete cobrado'), der('Flete pagado'), der('Aux. cobrado', 1.05), der('Aux. pagado', 1), der('Total cobrado', 1.18), der('Retefuente', 0.9), der('FOPAT', 0.85), der('Queda')];
+  const m = (v) => `$ ${$(v).toLocaleString('es-CO')}`;
+  const valores = (x, fm) => [x.fleteCobrado, x.fletePagado, x.auxiliarCobrado, x.auxiliarPagado, x.cobrado, x.retefuente, x.fopat, x.queda].map(fm);
+  const fila = (x, fm) => [x.numero, fmtFecha(x.fecha), x.cliente, x.placa, x.conductor, x.destino, ...valores(x, fm)];
+  const filaTotal = (nombre, t, fm) => ['', '', '', '', nombre, `${t.viajes} viaje(s)`, ...valores(t, fm)];
+  // Con varias empresas, un subtotal al final de cada una
+  const armar = (fm) => grupos.flatMap(g => [...g.filas.map(x => fila(x, fm)), ...(grupos.length > 1 ? [filaTotal(`Subtotal ${g.nombre}`, g.totales, fm)] : [])]);
+  if (req.query.formato === 'xlsx') return archivo(res, await libroExcel({ empresa: await empresaDe(req), titulo, subtitulo: sub,
+    columnas: columnas.map((c, i) => ({ ...c, ancho: [7, 12, 20, 10, 30, 26][i] || 14, formato: i > 5 ? PESOS : undefined })),
+    filas: armar(v => v), total: filaTotal('TOTAL', totales, v => v) }), 'cobrado_contra_pagado.xlsx', XLSX);
+  if (req.query.formato === 'pdf') return archivo(res, await pdfTabla(req, { titulo, subtitulo: sub, columnas, filas: armar(m), total: filaTotal('TOTAL', totales, m) }),
+    'cobrado_contra_pagado.pdf', 'application/pdf', req.query.ver === '1');
+  res.json({ filas, grupos: grupos.map(g => ({ nombre: g.nombre, totales: g.totales })), totales, sinCobro });
 });
 
 // ═════════════ Registro masivo (un vehículo para varios días, como en la plantilla) ═════════════
