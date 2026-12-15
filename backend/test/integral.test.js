@@ -1898,6 +1898,7 @@ test('Gestión: relaciones, soporte interno MC/RC y remesas Dulces', async () =>
   const cp = (await s.conta.get('/api/gestion/relaciones/cobrado-pagado?desde=2026-10-01&hasta=2026-11-30')).body;
   assert.equal(cp.filas.length, inf.totales.viajes); assert.ok(cp.filas.length > 0);
   for (const x of cp.filas) assert.equal(x.queda, x.fleteCobrado - x.fletePagado + x.auxiliarCobrado - x.auxiliarPagado - x.retefuente - x.fopat);
+  assert.equal(cp.pct, cp.totales.cobrado ? cp.totales.queda / cp.totales.cobrado : null);
   assert.equal(cp.totales.queda, cp.grupos.reduce((a, g) => a + g.totales.queda, 0));
   for (const f of ['pdf', 'xlsx']) assert.equal((await s.conta.get(`/api/gestion/relaciones/cobrado-pagado?desde=2026-10-01&hasta=2026-11-30&formato=${f}`)).status, 200);
   // Registro masivo: salta domingos y festivos (lunes 16-nov-2026 es festivo)

@@ -14,7 +14,7 @@ import { libroExcel, nuevoPdf, encabezadoPdf, tablaPdf, numerarPaginas, pdfABuff
 import { lineaLiquidacion, respaldosAuxiliar } from '../services/calculos.js';
 import { reglasDe } from '../services/gestion/reglas.js';
 import * as liq from '../services/gestion/liquidacionConductor.js';
-import { lineaCobradoPagado, sumar as sumarCobradoPagado } from '../services/gestion/cobradoPagado.js';
+import { lineaCobradoPagado, sumar as sumarCobradoPagado, porcentaje as pctCobradoPagado } from '../services/gestion/cobradoPagado.js';
 import * as pre from '../services/gestion/prestamos.js';
 import * as cont from '../services/gestion/contabilidad.js';
 import * as cierre from '../services/gestion/cierre.js';
@@ -583,19 +583,21 @@ r.get('/relaciones/cobrado-pagado', verRep, async (req, res) => {
   const sub = `Del ${fmtFecha(desde)} al ${fmtFecha(hasta)} · ${filas.length} viaje(s) · Queda = cobrado - pagado - retefuente - FOPAT (sobre lo cobrado)${sinCobro ? ` · ${sinCobro} viaje(s) con tarifa en $ 0` : ''}`;
   const der = (t, peso = 1.05) => ({ titulo: t, peso, alin: 'right' });
   const columnas = [{ titulo: 'N°', peso: 0.5 }, { titulo: 'Fecha', peso: 0.9 }, { titulo: 'Empresa', peso: 1.1 }, { titulo: 'Placa', peso: 0.7 }, { titulo: 'Conductor', peso: 1.5 }, { titulo: 'Destino', peso: 1.4 },
-    der('Flete cobrado'), der('Flete pagado'), der('Aux. cobrado', 1.05), der('Aux. pagado', 1), der('Total cobrado', 1.18), der('Retefuente', 0.9), der('FOPAT', 0.85), der('Queda')];
-  const m = (v) => `$ ${$(v).toLocaleString('es-CO')}`;
-  const valores = (x, fm) => [x.fleteCobrado, x.fletePagado, x.auxiliarCobrado, x.auxiliarPagado, x.cobrado, x.retefuente, x.fopat, x.queda].map(fm);
+    der('Flete cobrado'), der('Flete pagado'), der('Aux. cobrado', 1.05), der('Aux. pagado', 1), der('Total cobrado', 1.18), der('Retefuente', 0.9), der('FOPAT', 0.85), der('Queda'), der('% gana', 0.7)];
+  const m = (v) => $(v).toLocaleString('es-CO');   // sin «$»: son 15 columnas
+  // % gana = queda / total cobrado; en Excel va como número con formato de porcentaje
+  const pct = (x, fm) => { const p = pctCobradoPagado(x); return p === null ? '' : fm === m ? `${(p * 100).toFixed(1).replace('.', ',')} %` : p; };
+  const valores = (x, fm) => [...[x.fleteCobrado, x.fletePagado, x.auxiliarCobrado, x.auxiliarPagado, x.cobrado, x.retefuente, x.fopat, x.queda].map(fm), pct(x, fm)];
   const fila = (x, fm) => [x.numero, fmtFecha(x.fecha), x.cliente, x.placa, x.conductor, x.destino, ...valores(x, fm)];
   const filaTotal = (nombre, t, fm) => ['', '', '', '', nombre, `${t.viajes} viaje(s)`, ...valores(t, fm)];
   // Con varias empresas, un subtotal al final de cada una
   const armar = (fm) => grupos.flatMap(g => [...g.filas.map(x => fila(x, fm)), ...(grupos.length > 1 ? [filaTotal(`Subtotal ${g.nombre}`, g.totales, fm)] : [])]);
   if (req.query.formato === 'xlsx') return archivo(res, await libroExcel({ empresa: await empresaDe(req), titulo, subtitulo: sub,
-    columnas: columnas.map((c, i) => ({ ...c, ancho: [7, 12, 20, 10, 30, 26][i] || 14, formato: i > 5 ? PESOS : undefined })),
+    columnas: columnas.map((c, i) => ({ ...c, ancho: [7, 12, 20, 10, 30, 26][i] || 14, formato: i === 14 ? '0.0%' : i > 5 ? PESOS : undefined })),
     filas: armar(v => v), total: filaTotal('TOTAL', totales, v => v) }), 'cobrado_contra_pagado.xlsx', XLSX);
   if (req.query.formato === 'pdf') return archivo(res, await pdfTabla(req, { titulo, subtitulo: sub, columnas, filas: armar(m), total: filaTotal('TOTAL', totales, m) }),
     'cobrado_contra_pagado.pdf', 'application/pdf', req.query.ver === '1');
-  res.json({ filas, grupos: grupos.map(g => ({ nombre: g.nombre, totales: g.totales })), totales, sinCobro });
+  res.json({ filas, grupos: grupos.map(g => ({ nombre: g.nombre, totales: g.totales, pct: pctCobradoPagado(g.totales) })), totales, pct: pctCobradoPagado(totales), sinCobro });
 });
 
 // ═════════════ Registro masivo (un vehículo para varios días, como en la plantilla) ═════════════

@@ -22,5 +22,8 @@ export function lineaCobradoPagado(v, l, vehiculo, reglas = REGLAS_BASE) {
     queda: cobrado - fletePagado - auxiliarPagado - retefuente - fp, noFacturar: !cobra };
 }
 
+// Porcentaje que se gana: lo que queda sobre el total cobrado (sin cobro no hay porcentaje)
+export const porcentaje = (x) => (x.cobrado ? x.queda / x.cobrado : null);
+
 export const sumar = (filas) => filas.reduce((a, x) => { a.viajes += 1; for (const k of CAMPOS) a[k] += x[k]; return a; },
   { viajes: 0, ...Object.fromEntries(CAMPOS.map(k => [k, 0])) });
