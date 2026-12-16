@@ -31,7 +31,7 @@ export function disenoBase(plantilla = 'clasico') {
 }
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Color no válido').transform((s) => s.toLowerCase());
 const colorOpcional = z.union([z.literal(''), color]);
-const campos = z.array(z.enum(Object.keys(CAMPOS))).max(8).refine((a) => new Set(a).size === a.length, 'Hay un dato repetido');
+const campos = z.array(z.enum(Object.keys(CAMPOS))).max(12).refine((a) => new Set(a).size === a.length, 'Hay un dato repetido');
 const linea = (max) => z.string().trim().max(max).transform((s) => s.replace(/[\u0000-\u001f]+/g, ' '));
 const formaDiseno = z.object({
   plantilla: z.enum(Object.keys(PLANTILLAS)),
@@ -44,12 +44,9 @@ const formaDiseno = z.object({
   textos: z.object({ titulo: linea(40), mensaje: linea(220), frase: linea(40), ayudaQr: linea(60) }),
   qr: z.boolean(), vigenciaMeses: z.number().int().min(1).max(60),
 });
-const filas = (lista) => { let f = 0; let c = 0; for (const k of lista) { if (CAMPOS[k].anc) { f += c ? 2 : 1; c = 0; } else if (++c === 2) { f += 1; c = 0; } } return f + (c ? 1 : 0); };
 export const disenoSchema = formaDiseno.superRefine((d, ctx) => {
   const p = PLANTILLAS[d.plantilla];
-  if (d.frente.some((k) => CAMPOS[k].anc)) ctx.addIssue({ code: 'custom', path: ['frente'], message: 'El contacto de emergencia va en el reverso' });
-  if (d.frente.length > p.max.frente) ctx.addIssue({ code: 'custom', path: ['frente'], message: `En el frente de esta plantilla caben ${p.max.frente} datos` });
-  if (filas(d.reverso) > p.max.filasReverso) ctx.addIssue({ code: 'custom', path: ['reverso'], message: 'En el reverso no caben tantos datos: quite uno' });
+  for (const cara of ['frente', 'reverso']) if (d[cara].length > p.max[cara]) ctx.addIssue({ code: 'custom', path: [cara], message: `En el ${cara} de esta plantilla caben ${p.max[cara]} datos` });
 });
 // Diseño guardado + lo que falte (por si una versión nueva agrega opciones)
 export function completarDiseno(d) {
@@ -65,7 +62,7 @@ export function pideDiseno(d) {
 export const catalogo = () => ({
   plantillas: Object.entries(PLANTILLAS).map(([id, p]) => ({ id, nombre: p.nombre, idea: p.idea, vertical: p.tam[1] > p.tam[0], colores: Object.entries(p.colores).map(([k, [nombre, valor]]) => ({ k, nombre, valor })),
     max: p.max, textos: p.textos, opciones: p.opciones, base: disenoBase(id) })),
-  campos: Object.entries(CAMPOS).map(([id, c]) => ({ id, nombre: c.nombre, ancho: !!c.anc })), letras: Object.keys(LETRAS),
+  campos: Object.entries(CAMPOS).map(([id, c]) => ({ id, nombre: c.nombre, sale: c.opcional || '' })), letras: Object.keys(LETRAS),
 });
 
 // ── Imágenes que entran ──
@@ -131,10 +128,12 @@ export const fechaCorta = (f) => (f ? new Intl.DateTimeFormat('es-CO', { timeZon
 // «JOSÉ DE LA CRUZ» → «José de la Cruz»
 export const titulo = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es').replace(/(^|[\s'-])(\p{L})/gu, (m, a, b) => a + b.toLocaleUpperCase('es')).replace(/ (De|Del|La|Las|Los|Y) /g, (m) => m.toLowerCase());
 const puntos = (s) => (/^\d+$/.test(s) ? Number(s).toLocaleString('es-CO') : s);
+// «9017879341» o «901787934-1» → «901.787.934-1»
+const nitBonito = (s) => { const m = /^(\d{6,9})-?(\d)?$/.exec(String(s || '').replace(/[\s.]/g, '')); return m ? `${Number(m[1]).toLocaleString('es-CO')}${m[2] ? `-${m[2]}` : ''}` : String(s || ''); };
 const tel = (s) => { const n = String(s || '').replace(/\D/g, '').replace(/^57(?=3\d{9}$)/, ''); return n.length === 10 ? `${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}` : String(s || '').trim(); };
 const plano = (s) => String(s || '').normalize('NFD').replace(/[^A-Za-z ]/g, '').toUpperCase().trim().replace(/ +/g, '<');
 export const EJEMPLO = { nombres: 'Carlos Andrés', apellidos: 'Benavides Ortega', cedula: '1085234567', licenciaCategoria: 'C2', licenciaVence: '2028-04-18T12:00:00Z', rh: 'O+', cargo: 'Conductor', numero: '0001',
-  expedicion: new Date(), eps: 'Emssanar', arl: 'Positiva', telefono: '3104567890', placa: 'ABC123', emergencia: { nombre: 'María Ortega', telefono: '3187654321' }, qr: 'https://ejemplo.com/c/0000000000000000' };
+  expedicion: new Date(), eps: 'Emssanar', arl: 'Positiva', telefono: '3104567890', placa: 'ABC123', cliente: { nombre: 'Alimentos del Valle', nit: '900123456-7' }, licenciaNumero: '1085234567', nacimiento: '1988-03-21', direccion: 'Calle 18 # 24-35', correo: 'carlos@correo.com', afp: 'Porvenir', ingreso: '2021-02-01', emergencia: { nombre: 'María Ortega', telefono: '3187654321' }, qr: 'https://ejemplo.com/c/0000000000000000' };
 export function sumarMeses(f, m) { const d = new Date(f); const dia = d.getUTCDate(); d.setUTCMonth(d.getUTCMonth() + m); if (d.getUTCDate() !== dia) d.setUTCDate(0); return d; }
 
 export function prepararDatos(diseno, x, empresa, logo, foto) {
@@ -142,8 +141,11 @@ export function prepararDatos(diseno, x, empresa, logo, foto) {
   const valor = {
     cedula: puntos(x.cedula), licencia: x.licenciaCategoria, licenciaVence: diaCorto(x.licenciaVence), rh: x.rh, cargo: x.cargo, numero: x.numero, expedicion: fechaCorta(x.expedicion), vigencia: fechaCorta(vigencia),
     eps: x.eps, arl: x.arl, telefono: tel(x.telefono), placa: x.placa, telefonoEmpresa: tel(empresa.telefono), emergencia: [x.emergencia?.nombre, tel(x.emergencia?.telefono)].filter(Boolean).join(', '),
+    empresaCliente: x.cliente?.nombre, nitCliente: nitBonito(x.cliente?.nit), licenciaNumero: x.licenciaNumero, nacimiento: diaCorto(x.nacimiento), direccion: x.direccion, correo: x.correo, afp: x.afp, ingreso: diaCorto(x.ingreso),
+    transportadora: empresa.nombre, nitEmpresa: empresa.nit,
   };
-  const lista = (ks) => ks.map((k) => ({ k, et: CAMPOS[k].corto || CAMPOS[k].nombre, v: String(valor[k] || '—'), anc: CAMPOS[k].anc }));
+  // Un dato que esta persona no tiene no deja un hueco en el carnet
+  const lista = (ks) => ks.filter((k) => valor[k]).map((k) => ({ k, et: CAMPOS[k].corto || CAMPOS[k].nombre, v: String(valor[k]), anc: CAMPOS[k].anc }));
   const c = { ...disenoBase(diseno.plantilla).colores, ...Object.fromEntries(Object.entries(diseno.colores).filter(([, v]) => v)) };
   if (c.texto && c.fondo && contraste(c.texto, c.fondo) < 3) c.texto = sobre(c.fondo);       // el texto siempre se tiene que poder leer
   if (!c.secundario) c.secundario = c.principal;

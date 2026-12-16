@@ -3,8 +3,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import mongoose from 'mongoose';
 import { z } from 'zod';
-import { Empresa, Tercero, Viaje } from '../../models/index.js';
+import { Cliente, Empresa, Tercero, Viaje } from '../../models/index.js';
 import { SstColaborador, SstEmpresa } from '../../models/sst.js';
 import { CarnetConductor, DisenoCarnet } from '../../models/carnets.js';
 import { ErrorHttp } from '../../middleware/auth.js';
@@ -18,7 +19,7 @@ import * as M from './motor.js';
 export const RH = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
 export const CATEGORIAS = ['A1', 'A2', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'];
 const DATOS = { rh: 'grupo y RH', eps: 'EPS', arl: 'ARL', emergencia: 'contacto de emergencia', licenciaCategoria: 'categoría de la licencia',
-  licenciaVence: 'vencimiento de la licencia', telefono: 'celular', placa: 'placa', nombres: 'nombres', cedula: 'cédula' };
+  licenciaVence: 'vencimiento de la licencia', telefono: 'celular', placa: 'placa', cliente: 'empresa donde trabaja', nombres: 'nombres', cedula: 'cédula' };
 // Lo que el conductor puede llenar en la app (nombre, cédula y placa solo los cambia la oficina)
 const DEL_CONDUCTOR = ['rh', 'eps', 'arl', 'emergencia', 'licenciaCategoria', 'licenciaVence', 'telefono'];
 const ESPERA_AVISO = 12 * 3600000;      // no se le insiste al conductor más de una vez cada 12 horas
@@ -79,10 +80,11 @@ async function logoListo(url) {
   return logos.get(k);
 }
 async function contexto(empresaId, { logo: otro } = {}) {
-  const [e, doc, sst] = await Promise.all([
+  const [e, doc, sst, clientes] = await Promise.all([
     Empresa.findById(empresaId).select('nombre nit dv telefono rastreo +logoEmpresa').lean(),
     DisenoCarnet.findOne(unico(empresaId)).select('+logo').lean(),
-    SstEmpresa.findOne({ empresa: empresaId }).select('riesgo.arl').lean()]);
+    SstEmpresa.findOne({ empresa: empresaId }).select('riesgo.arl').lean(),
+    Cliente.find({ empresa: empresaId }).select('nombre nit dv activo').lean()]);
   const logoEmpresa = e?.logoEmpresa || '';
   const nit = /^\d+$/.test(e?.nit || '') ? Number(e.nit).toLocaleString('es-CO') : e?.nit || '';
   return {
@@ -90,6 +92,7 @@ async function contexto(empresaId, { logo: otro } = {}) {
     logoUrl: (otro !== undefined ? otro : doc?.logo) || logoEmpresa, logoPropio: doc?.logo || '', logoEmpresa,
     diseno: M.completarDiseno(doc?.diseno), guardado: !!doc?.diseno, version: doc?.version || 1,
     vigencia: doc?.vigencia?.tipo ? doc.vigencia : { tipo: 'meses', meses: M.completarDiseno(doc?.diseno).vigenciaMeses, hasta: null },
+    clientes: new Map(clientes.map((k) => [String(k._id), k])),
     arlEmpresa: sst?.riesgo?.arl || '', conApp: !!e?.rastreo?.surTrack && configuradoServidor('app'),
   };
 }
@@ -142,12 +145,17 @@ export async function alCambiarEmpresa(empresaId) {
 }
 
 // ── Conductores con su carnet ──
-const CAMPOS_T = 'numId nombres apellido1 apellido2 celular telefono licencia placas placaPrincipal activo';
+const CAMPOS_T = 'numId nombres apellido1 apellido2 celular telefono direccion correo fechaNacimiento licencia placas placaPrincipal activo';
 const limpio = (x) => String(x || '').trim();
+// Datos que solo cuentan si el diseño los muestra: sin dato no impiden hacer el carnet (menos la empresa donde trabaja)
+const EXTRAS = { cliente: ['empresaCliente', 'nitCliente'], licenciaNumero: ['licenciaNumero'], nacimiento: ['nacimiento'], direccion: ['direccion'], correo: ['correo'], afp: ['afp'], ingreso: ['ingreso'] };
+const extrasUsados = (d) => Object.keys(EXTRAS).filter((k) => EXTRAS[k].some((f) => d.frente.includes(f) || d.reverso.includes(f)));
+const sinExtras = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !(k in EXTRAS)));
 // Junta lo que se sabe de la persona, sin copiarlo: licencia y celular de Terceros; EPS, ARL, cargo y emergencia de SG-SST
 function unir(t, c, s, ctx) {
   const nombres = M.titulo(nombresSinApellidos(t.nombres, t.apellido1, t.apellido2));
   const apellidos = M.titulo([t.apellido1, t.apellido2].filter(Boolean).join(' '));
+  const cli = c?.cliente ? ctx.clientes.get(String(c.cliente)) : null;
   const em = s?.contactoEmergencia?.nombre || s?.contactoEmergencia?.telefono ? s.contactoEmergencia : c?.emergencia;
   return {
     nombres: nombres || apellidos, apellidos: nombres ? apellidos : '', cedula: limpio(t.numId),
@@ -155,11 +163,14 @@ function unir(t, c, s, ctx) {
     placa: limpio(t.placaPrincipal || t.placas?.[0]).toUpperCase(), rh: c?.rh || '', cargo: limpio(s?.cargo) || c?.cargo || 'Conductor',
     eps: limpio(s?.seguridadSocial?.eps) || c?.eps || '', arl: limpio(s?.seguridadSocial?.arl) || c?.arl || ctx.arlEmpresa,
     emergencia: { nombre: limpio(em?.nombre), parentesco: limpio(em?.parentesco), telefono: limpio(em?.telefono) },
+    cliente: cli ? { nombre: cli.nombre, nit: [cli.nit, cli.dv].filter(Boolean).join('-') } : null,
+    licenciaNumero: limpio(t.licencia?.numero), nacimiento: diaIso(t.fechaNacimiento), direccion: M.titulo(t.direccion), correo: limpio(t.correo), afp: limpio(s?.seguridadSocial?.afp), ingreso: diaIso(s?.ingreso),
   };
 }
 const tiene = (x, k) => (k === 'emergencia' ? !!(x.emergencia.nombre && x.emergencia.telefono) : !!x[k]);
 const faltantes = (x, pide) => ['nombres', 'cedula', ...pide].filter((k) => !tiene(x, k));
-const huellaDe = (x, c) => crypto.createHash('sha1').update(JSON.stringify([x, c.foto?.archivo || ''])).digest('hex');
+const huellaDe = (x, c) => crypto.createHash('sha1').update(JSON.stringify([sinExtras(x), c.foto?.archivo || ''])).digest('hex');
+const cambioDesde = (x, c, ctx) => c.huella !== huellaDe(x, c) || extrasUsados(ctx.diseno).some((k) => JSON.stringify(c.impreso?.[k] || null) !== JSON.stringify(x[k] || null));
 function estadoDe(c, faltan) {
   if (c?.version > 0) return c.anulado?.en ? 'anulado' : c.app?.version === c.version ? 'en_app' : 'generado';
   return faltan.length ? 'incompleto' : c?.foto?.archivo ? 'por_generar' : 'sin_foto';
@@ -173,7 +184,7 @@ function fila(t, c, s, ctx, pide, cuentas) {
     estado: estadoDe(c, faltan), app: cuentas ? cuentas.get(digitos(t.numId)) || 'sin_cuenta' : 'desconocido',
     faltan: [...faltan.map((k) => DATOS[k]), ...(c?.foto?.archivo ? [] : ['foto'])], conFoto: !!c?.foto?.archivo, version: c?.version || 0,
     vigenciaPropia: verVigencia(c?.vigencia), expedido: diaLocal(c?.expedido), vence: diaLocal(c?.vence), vencido: !!(hecho && new Date(c.vence) < new Date()),
-    desactualizado: !!(hecho && c.huella !== huellaDe(x, c)), solicitadoEn: c?.app?.solicitadoEn || null, recibidoEn: c?.recibidoEn || null, propuesta: !!c?.propuesta?.en,
+    desactualizado: !!(hecho && cambioDesde(x, c, ctx)), cliente: x.cliente?.nombre || '', solicitadoEn: c?.app?.solicitadoEn || null, recibidoEn: c?.recibidoEn || null, propuesta: !!c?.propuesta?.en,
   };
 }
 
@@ -206,8 +217,8 @@ async function todas(empresaId) {
   const pide = M.pideDiseno(ctx.diseno);
   const [ts, cs, ss, cuentas, rec] = await Promise.all([
     Tercero.find({ empresa: empresaId, roles: 'conductor', tipoId: { $ne: 'N' }, unidoA: null, activo: { $ne: false } }).select(CAMPOS_T).lean(),
-    CarnetConductor.find({ empresa: empresaId }).select('-historial -impreso').lean(),
-    SstColaborador.find({ empresa: empresaId }).select('tercero cargo seguridadSocial contactoEmergencia').lean(),
+    CarnetConductor.find({ empresa: empresaId }).select('-historial').lean(),
+    SstColaborador.find({ empresa: empresaId }).select('tercero cargo ingreso seguridadSocial contactoEmergencia').lean(),
     cuentasApp(ctx), conViajes(empresaId)]);
   const c = new Map(cs.map((x) => [String(x.tercero), x]));
   const s = new Map(ss.map((x) => [String(x.tercero), x]));
@@ -218,7 +229,7 @@ const ESTADOS = ['incompleto', 'sin_foto', 'por_generar', 'generado', 'en_app', 
 const MARCAS = {
   con: (f) => f.version > 0, sin: (f) => !f.version,
   desactualizado: (f) => f.desactualizado && f.estado !== 'anulado', vencido: (f) => f.vencido && f.estado !== 'anulado',
-  propuesta: (f) => f.propuesta, vigencia_propia: (f) => !!f.vigenciaPropia, solicitado: (f) => !!f.solicitadoEn && !f.version && f.faltan.length > 0,
+  propuesta: (f) => f.propuesta, vigencia_propia: (f) => !!f.vigenciaPropia, sin_cliente: (f) => !f.cliente, solicitado: (f) => !!f.solicitadoEn && !f.version && f.faltan.length > 0,
 };
 const filtroSchema = z.object({
   q: z.string().trim().max(80).default(''), grupo: z.enum(['recientes', 'app', 'sin_app', 'todos']).default('recientes'),
@@ -232,7 +243,7 @@ export async function listar(empresaId, consulta) {
   const palabras = plano(q.q).split(/\s+/).filter(Boolean);
   // Si se busca a alguien por nombre o cédula se busca en todos, tenga o no viajes recientes
   const base = palabras.length
-    ? filas.filter((f) => { const t = plano(`${f.nombre} ${f.cedula} ${f.placa} ${f.numero}`); return (q.grupo === 'recientes' || enGrupo(f)) && palabras.every((p) => t.includes(p)); })
+    ? filas.filter((f) => { const t = plano(`${f.nombre} ${f.cedula} ${f.placa} ${f.numero} ${f.cliente}`); return (q.grupo === 'recientes' || enGrupo(f)) && palabras.every((p) => t.includes(p)); })
     : filas.filter(enGrupo);
   const resumen = { total: base.length, sin_app: 0 };
   for (const k of [...ESTADOS, ...Object.keys(MARCAS)]) resumen[k] = 0;
@@ -257,7 +268,7 @@ async function cargar(empresaId, terceroId, { crear = false } = {}) {
     await CarnetConductor.updateOne({ empresa: empresaId, tercero: t._id }, { $setOnInsert: { historial: [] } }, { upsert: true }).catch((e) => { if (e.code !== 11000) throw e; });
     c = await CarnetConductor.findOne({ empresa: empresaId, tercero: t._id });
   }
-  const s = await SstColaborador.findOne({ empresa: empresaId, tercero: t._id }).select('cargo seguridadSocial contactoEmergencia').lean();
+  const s = await SstColaborador.findOne({ empresa: empresaId, tercero: t._id }).select('cargo ingreso seguridadSocial contactoEmergencia').lean();
   return { t, c, s };
 }
 export async function detalle(empresaId, terceroId) {
@@ -267,6 +278,7 @@ export async function detalle(empresaId, terceroId) {
   const x = unir(t, c, s, ctx);
   return {
     ...fila(t, c, s, ctx, pide, await cuentasApp(ctx)), datos: { ...x, licenciaVence: diaIso(x.licenciaVence) }, pide, vertical: ctx.diseno.plantilla !== 'oficial', vigenciaGeneral: verVigencia(ctx.vigencia),
+    clienteId: c?.cliente ? String(c.cliente) : '', clienteSugerido: c?.cliente ? null : (await sugeridos(empresaId, [t._id], ctx)).get(String(t._id)) || null,
     foto: c?.foto?.archivo ? { fecha: c.foto.fecha, origen: c.foto.origen, por: c.foto.por } : null, generadoPor: c?.generadoPor || '', autorizoEn: c?.autorizoEn || null,
     anulado: c?.anulado?.en ? { en: c.anulado.en, por: c.anulado.por, motivo: c.anulado.motivo } : null,
     propuestas: c?.propuesta?.en ? { licenciaCategoria: c.propuesta.licenciaCategoria, licenciaVence: diaIso(c.propuesta.licenciaVence), telefono: c.propuesta.telefono, en: c.propuesta.en } : null,
@@ -316,11 +328,53 @@ async function aplicar(empresaId, { t, c, s }, d, por, { proponer = false } = {}
 }
 export async function guardarDatos(empresaId, terceroId, cuerpo, usuario) {
   const d = datosSchema.parse(cuerpo);
+  const cliente = clienteSchema.optional().parse(cuerpo?.cliente);
+  const ctx = cliente !== undefined ? await contexto(empresaId) : null;
   const p = await cargar(empresaId, terceroId, { crear: true });
+  if (ctx) clienteValido(cliente, ctx);
   const cambio = await aplicar(empresaId, p, d, usuario.nombre);
+  if (ctx && ponerCliente(p.c, cliente, usuario.nombre, ctx)) cambio.push('cliente');
   await p.c.save();
   await ponerAlDia(empresaId, terceroId);
   return { cambio, detalle: await detalle(empresaId, terceroId) };
+}
+// ── Empresa para la que trabaja el conductor (uno de los clientes) ──
+const clienteSchema = z.string().regex(/^([a-f0-9]{24})?$/i, 'Empresa no válida');
+export const clientesSchema = z.union([z.literal('sugerido'), clienteSchema]);
+function clienteValido(id, ctx) { if (id && !ctx.clientes.has(id)) throw new ErrorHttp(400, 'Esa empresa no está en sus clientes'); }
+function ponerCliente(c, id, por, ctx) {
+  if (String(c.cliente || '') === id) return false;
+  const nombre = (k) => (k ? ctx.clientes.get(String(k))?.nombre || '' : '');
+  anotar(c, por, id ? `Empresa donde trabaja: ${nombre(id)}` : 'Se quitó la empresa donde trabaja', { antes: nombre(c.cliente) });
+  c.cliente = id || null;
+  return true;
+}
+export async function listarClientes(empresaId) {
+  return (await Cliente.find({ empresa: empresaId, activo: { $ne: false } }).select('nombre nit dv').sort({ nombre: 1 }).lean()).map((k) => ({ id: String(k._id), nombre: k.nombre, nit: [k.nit, k.dv].filter(Boolean).join('-') }));
+}
+// Según sus viajes de los últimos 90 días. Solo se propone si casi todos (8 de cada 10) son para la misma empresa.
+async function sugeridos(empresaId, ids, ctx) {
+  const l = await Viaje.aggregate([{ $match: { empresa: new mongoose.Types.ObjectId(String(empresaId)), conductor: { $in: ids.map((i) => new mongoose.Types.ObjectId(String(i))) }, fecha: { $gte: new Date(Date.now() - 90 * 86400000) } } },
+    { $group: { _id: { t: '$conductor', k: '$cliente' }, n: { $sum: 1 } } }]);
+  const por = new Map();
+  for (const { _id: { t, k }, n } of l) { const p = por.get(String(t)) || { total: 0, viajes: 0, id: '' }; p.total += n; if (n > p.viajes) { p.viajes = n; p.id = String(k); } por.set(String(t), p); }
+  for (const [t, p] of por) { const k = ctx.clientes.get(p.id); if (!k || k.activo === false || p.viajes < p.total * .8) por.delete(t); else p.nombre = k.nombre; }
+  return por;
+}
+export async function asignarCliente(empresaId, ids, cliente, usuario) {
+  const ctx = await contexto(empresaId); const lista = [...new Set(ids)];
+  if (cliente !== 'sugerido') clienteValido(cliente, ctx);
+  const propone = cliente === 'sugerido' ? await sugeridos(empresaId, lista, ctx) : null;
+  const r = { asignados: 0, iguales: 0, sinSugerencia: 0 };
+  for (const id of lista) await enTurno(id, async () => {
+    if (propone && !propone.has(id)) { r.sinSugerencia += 1; return; }
+    const { c } = await cargar(empresaId, id, { crear: true });
+    // Con «según sus viajes» no se cambia a quien ya tiene una puesta
+    if ((propone && c.cliente) || !ponerCliente(c, propone ? propone.get(id).id : cliente, usuario.nombre, ctx)) { r.iguales += 1; return; }
+    await c.save(); r.asignados += 1;
+  });
+  avisar(empresaId);
+  return r;
 }
 export async function resolverPropuesta(empresaId, terceroId, aceptar, usuario) {
   const p = await cargar(empresaId, terceroId);
@@ -369,6 +423,7 @@ export async function alUnirTerceros(empresaId, conservarId, quitarIds, por) {
     }
     for (const k of ['rh', 'eps', 'arl', 'cargo']) c[k] ||= viejo[k];
     for (const k of ['nombre', 'parentesco', 'telefono']) if (!c.emergencia?.[k]) c.set(`emergencia.${k}`, viejo.emergencia?.[k] || '');
+    if (!c.cliente && viejo.cliente) c.cliente = viejo.cliente;
     if (!c.foto?.archivo && viejo.foto?.archivo) c.foto = viejo.toObject().foto;
     anotar(c, por, 'Se unieron dos registros de la misma persona', { carnetAnulado: viejo.numero });
     await c.save();
@@ -440,7 +495,7 @@ export async function generar(empresaId, ids, usuario) {
     const r = await generarUno(empresaId, lista[0], usuario.nombre, await contexto(empresaId));
     if (!r.faltan) { await entregar(empresaId, r.c, { conAviso: true }).catch(() => {}); return { detalle: await detalle(empresaId, lista[0]) }; }
     const a = await solicitar(empresaId, lista, usuario, { automatico: true });
-    const extra = a.pedidos ? 'Se lo pedimos al conductor por la app.' : a.recientes ? 'Ya se lo habíamos pedido al conductor por la app.' : 'El conductor no tiene la app: complételo aquí.';
+    const extra = a.pedidos ? 'Se lo pedimos al conductor por la app.' : a.recientes ? 'Ya se lo habíamos pedido al conductor por la app.' : a.completos ? 'Complételo aquí.' : 'El conductor no tiene la app: complételo aquí.';
     throw new ErrorHttp(409, `Falta: ${r.faltan.join(', ')}. ${extra}`);
   }
   const ya = trabajos.get(String(empresaId));
@@ -473,6 +528,8 @@ async function redibujarUno(empresaId, { t, c, s }, ctx) {
   const x = unir(t, c, s, ctx);
   for (const [k, valor] of Object.entries(c.impreso || {})) if (k in x && tiene(c.impreso, k)) x[k] = valor;
   await dibujarYGuardar(empresaId, c, x, ctx);
+  // Un diseño nuevo puede mostrar datos que antes no salían: quedan como impresos
+  c.impreso = { ...c.impreso, ...Object.fromEntries(extrasUsados(ctx.diseno).filter((k) => x[k]).map((k) => [k, x[k]])) };
 }
 // Vuelve a dibujar los carnets hechos con un diseño anterior: mismo número, mismos datos y mismas fechas. La app recibe el nuevo.
 export function redibujar(empresaId) {

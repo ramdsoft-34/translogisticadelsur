@@ -104,7 +104,7 @@ test('las cuatro plantillas dibujan frente y reverso, sin nombrar a la plataform
 test('diseño: cada empresa el suyo, validado, y con vista previa sin guardar', async () => {
   const d = (await s.a.get('/api/carnets/diseno')).body;
   assert.equal(d.guardado, false); assert.equal(d.catalogo.plantillas.length, 4);
-  const nuevo = { ...d.catalogo.plantillas.find((p) => p.id === 'nocturno').base, vigenciaMeses: 24 };
+  const nuevo = { ...d.catalogo.plantillas.find((p) => p.id === 'nocturno').base, vigenciaMeses: 24, frente: ['cedula', 'licencia', 'rh'] };
   nuevo.colores = { ...nuevo.colores, acento: '#FF8800' };
   const pv = await s.a.post('/api/carnets/diseno/previa', { diseno: nuevo });
   assert.equal(pv.status, 200, JSON.stringify(pv.body)); assert.ok(pv.body.frente.length > 5000);
@@ -113,8 +113,8 @@ test('diseño: cada empresa el suyo, validado, y con vista previa sin guardar', 
   assert.equal((await s.a.get('/api/carnets/diseno')).body.diseno.colores.acento, '#ff8800');
   assert.equal((await s.b.get('/api/carnets/diseno')).body.diseno.plantilla, 'clasico');
   assert.equal(Object.keys((await s.a.get('/api/carnets/diseno/muestras')).body).length, 4);
-  for (const malo of [{ plantilla: '../x' }, { letra: 'Comic Sans' }, { colores: { ...nuevo.colores, principal: 'red;}' } }, { frente: ['cedula', 'rh', 'licencia', 'numero'] }, { frente: ['cedula', 'cedula'] }, { frente: ['emergencia'] },
-    { reverso: ['eps', 'arl', 'rh', 'cargo', 'placa', 'telefono', 'numero', 'emergencia'] }, { vigenciaMeses: 0 }, { textos: { ...nuevo.textos, mensaje: 'x'.repeat(500) } }]) {
+  for (const malo of [{ plantilla: '../x' }, { letra: 'Comic Sans' }, { colores: { ...nuevo.colores, principal: 'red;}' } }, { frente: ['cedula', 'rh', 'licencia', 'numero', 'eps', 'arl', 'cargo', 'placa', 'telefono', 'vigencia'] }, { frente: ['cedula', 'cedula'] }, { frente: ['otro'] },
+    { reverso: ['eps', 'arl', 'rh', 'cargo', 'placa', 'telefono', 'numero', 'emergencia', 'correo', 'direccion', 'afp'] }, { vigenciaMeses: 0 }, { textos: { ...nuevo.textos, mensaje: 'x'.repeat(500) } }]) {
     assert.equal((await s.a.put('/api/carnets/diseno', { diseno: { ...nuevo, ...malo } })).status, 400, JSON.stringify(malo));
   }
   assert.equal((await s.a.post('/api/carnets/diseno/previa', { diseno: nuevo, logo: 'data:image/png;base64,AAAA' })).status, 400);
@@ -207,7 +207,7 @@ test('varios a la vez: genera los completos, informa el resto, y no repite núme
 
 test('cambiar la plantilla actualiza los carnets ya hechos y la app recibe la misma, con igual número y fechas', async () => {
   const antes = await estado(s.t1); const d = (await s.a.get('/api/carnets/diseno')).body;
-  const oficial = d.catalogo.plantillas.find((p) => p.id === 'oficial').base;
+  const oficial = { ...d.catalogo.plantillas.find((p) => p.id === 'oficial').base, frente: ['cedula', 'rh', 'licencia', 'licenciaVence', 'expedicion', 'vigencia'] };
   assert.equal((await s.a.put('/api/carnets/diseno', { diseno: oficial })).body.porActualizar, 5);
   await C.esperarCola(s.empresaA);
   const x = await estado(s.t1); assert.deepEqual([x.numero, x.vence, x.estado], [antes.numero, antes.vence, 'en_app']); assert.equal(x.version, antes.version + 1);
@@ -260,6 +260,36 @@ test('vigencia: de toda la empresa, de varios o de uno; el carnet hecho cambia d
   assert.equal((await s.consulta.post('/api/carnets/vigencia', { conductores: [s.t1], vigencia: { tipo: 'meses', meses: 12 } })).status, 403);
   assert.equal((await s.b.post('/api/carnets/vigencia', { conductores: [s.t1], vigencia: { tipo: 'meses', meses: 12 } })).status, 404);
   assert.equal((await s.b.get('/api/carnets?grupo=todos')).body.vigencia.meses, 12);
+});
+
+test('empresa donde trabaja: se asigna a uno o a varios, se propone por sus viajes y sale en el carnet', async () => {
+  const [alpina, corbeta] = await M.Cliente.create([{ empresa: s.empresaA, nombre: 'Alpina', nit: '9017879341' }, { empresa: s.empresaA, nombre: 'Corbeta', nit: '890900943', dv: '1' }]);
+  const ajena = await M.Cliente.create({ empresa: s.empresaB, nombre: 'Ajena', nit: '900000001' });
+  assert.deepEqual((await s.manifiestos.get('/api/carnets/clientes')).body.map((k) => [k.nombre, k.nit]), [['Alpina', '9017879341'], ['Corbeta', '890900943-1']]);
+  // El diseño la pide: mientras falte, se dice; el carnet ya hecho sigue igual
+  const d = (await s.a.get('/api/carnets/diseno')).body.diseno;
+  assert.equal((await s.a.put('/api/carnets/diseno', { diseno: { ...d, frente: ['empresaCliente', 'nitCliente', ...d.frente], reverso: [...d.reverso, 'direccion', 'correo', 'cedula'] } })).status, 200); await C.esperarCola(s.empresaA);
+  let x = await estado(s.t1); assert.ok(x.faltan.includes('empresa donde trabaja')); assert.equal(x.estado, 'en_app'); assert.equal(x.desactualizado, false);
+  const falta = await s.a.post('/api/carnets/generar', { conductores: [s.t1] }); assert.equal(falta.status, 409); assert.match(falta.body.error, /empresa donde trabaja.*Complételo aquí/);
+  assert.equal((await s.a.put(`/api/carnets/${s.t1}`, { cliente: String(ajena._id) })).status, 400);
+  assert.equal((await s.a.put(`/api/carnets/${s.t1}`, { cliente: { $ne: null } })).status, 400);
+  x = (await s.a.put(`/api/carnets/${s.t1}`, { cliente: String(alpina._id) })).body; assert.deepEqual([x.cliente, x.clienteId, x.desactualizado], ['Alpina', String(alpina._id), true]);
+  x = (await s.a.post('/api/carnets/generar', { conductores: [s.t1] })).body.detalle; assert.equal(x.desactualizado, false);
+  assert.deepEqual((await K.CarnetConductor.findOne({ empresa: s.empresaA, tercero: s.t1 }).lean()).impreso.cliente, { nombre: 'Alpina', nit: '9017879341' });
+  // Varios, y según los viajes: no pisa la que ya está puesta ni propone si trabaja para varias
+  const [p1, p2] = await Promise.all(['1771', '1772'].map(async (n) => String((await conductor(s.empresaA, n))._id)));
+  const viaje = (c, k, numero) => ({ empresa: new mongoose.Types.ObjectId(String(s.empresaA)), conductor: new mongoose.Types.ObjectId(c), cliente: k._id, fecha: new Date(), numero });
+  await M.Viaje.collection.insertMany([viaje(p1, corbeta, 90001), viaje(p1, corbeta, 90002), viaje(p2, corbeta, 90003), viaje(p2, alpina, 90004), viaje(s.t1, corbeta, 90005)]);
+  assert.deepEqual([(await estado(p1)).clienteSugerido.nombre, (await estado(p2)).clienteSugerido], ['Corbeta', null]);
+  assert.deepEqual((await s.a.post('/api/carnets/cliente', { conductores: [p1, p2, s.t1], cliente: 'sugerido' })).body, { asignados: 1, iguales: 1, sinSugerencia: 1 });
+  assert.deepEqual([(await estado(p1)).cliente, (await estado(s.t1)).cliente], ['Corbeta', 'Alpina']);
+  assert.equal((await s.a.post('/api/carnets/cliente', { conductores: [p1, p2], cliente: String(alpina._id) })).body.asignados, 2);
+  assert.equal((await s.a.get('/api/carnets?grupo=todos&q=alpina')).body.total, 3);
+  assert.equal((await s.a.post('/api/carnets/cliente', { conductores: [p2], cliente: '' })).body.asignados, 1); assert.equal((await estado(p2)).clienteId, '');
+  assert.equal((await s.b.post('/api/carnets/cliente', { conductores: [s.t1], cliente: '' })).status, 404);
+  assert.equal((await s.consulta.post('/api/carnets/cliente', { conductores: [s.t1], cliente: '' })).status, 403);
+  await M.Viaje.collection.deleteMany({ numero: { $gte: 90001 } });
+  await s.a.put('/api/carnets/diseno', { diseno: d }); await C.esperarCola(s.empresaA);
 });
 
 test('validación pública del QR: lo mínimo, sin cédula completa, y cambia al anular', async () => {

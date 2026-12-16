@@ -9,12 +9,13 @@ import { P } from '../core/modelos';
 import { Confirmar } from '../shared/confirmar';
 import { DiaPipe, FechaHoraPipe } from '../shared/formato';
 import { Icono } from '../shared/icono';
+import { ListaBuscable, OpcionBuscable } from '../shared/lista-buscable';
 import { ListaServidor, conPausa } from '../shared/lista-servidor';
 import { Modal } from '../shared/modal';
 import { Paginador } from '../shared/paginador';
 
 interface Fila {
-  id: string; nombre: string; cedula: string; placa: string; numero: string; estado: string; app: string; faltan: string[]; conFoto: boolean; version: number;
+  id: string; nombre: string; cedula: string; placa: string; cliente: string; numero: string; estado: string; app: string; faltan: string[]; conFoto: boolean; version: number;
   vigenciaPropia: Vigencia | null; expedido: string | null; vence: string | null; vencido: boolean; desactualizado: boolean; solicitadoEn: string | null; recibidoEn: string | null; propuesta: boolean;
 }
 interface Vigencia { tipo: 'meses' | 'fecha'; meses: number | null; hasta: string | null }
@@ -28,12 +29,12 @@ const ESTADOS: Record<string, [string, string]> = {
 const APP: Record<string, string> = { activo: 'Con la app', invitado: 'Invitado, sin activar', bloqueado: 'Cuenta bloqueada', inactivo: 'Cuenta inactiva', sin_cuenta: 'No registrado en la app', desconocido: 'Sin información' };
 const FILTROS: [string, string][] = [
   ['', 'Todos'], ['sin', 'Sin carnet'], ['con', 'Con carnet'], ['incompleto', 'Información incompleta'], ['sin_foto', 'Fotografía pendiente'], ['por_generar', 'Pendientes de generar'],
-  ['en_app', 'Disponibles en SurTrack'], ['generado', 'Generados, sin llegar a la app'], ['solicitado', 'Esperando al conductor'], ['propuesta', 'Cambios por revisar'], ['desactualizado', 'Con datos viejos'], ['vigencia_propia', 'Con vigencia propia'], ['vencido', 'Vencidos'], ['anulado', 'Anulados'],
+  ['en_app', 'Disponibles en SurTrack'], ['generado', 'Generados, sin llegar a la app'], ['solicitado', 'Esperando al conductor'], ['propuesta', 'Cambios por revisar'], ['desactualizado', 'Con datos viejos'], ['sin_cliente', 'Sin empresa asignada'], ['vigencia_propia', 'Con vigencia propia'], ['vencido', 'Vencidos'], ['anulado', 'Anulados'],
 ];
 
 @Component({
   selector: 'app-carnets',
-  imports: [FormsModule, RouterLink, Modal, Icono, Paginador, Confirmar, DiaPipe, FechaHoraPipe],
+  imports: [FormsModule, RouterLink, Modal, Icono, ListaBuscable, Paginador, Confirmar, DiaPipe, FechaHoraPipe],
   template: `
     <div class="pagina-cab">
       <div><h1>Carnets de conductores</h1>
@@ -45,7 +46,7 @@ const FILTROS: [string, string][] = [
 
     <div class="barra">
       <div class="campo crece"><label for="cq">Buscar</label>
-        <input id="cq" type="search" placeholder="Nombre, cédula, placa o número de carnet" [ngModel]="q()" (ngModelChange)="q.set($event); buscar()" autocomplete="off" /></div>
+        <input id="cq" type="search" placeholder="Nombre, cédula, placa, empresa o número de carnet" [ngModel]="q()" (ngModelChange)="q.set($event); buscar()" autocomplete="off" /></div>
       <div class="campo"><label for="cg">Conductores</label>
         <select id="cg" [ngModel]="grupo()" (ngModelChange)="grupo.set($event); filtrar()">
           <option value="recientes">Con viajes recientes</option><option value="app">Registrados en SurTrack</option><option value="sin_app">No registrados en SurTrack</option><option value="todos">Todos</option>
@@ -97,6 +98,7 @@ const FILTROS: [string, string][] = [
         <button type="button" class="texto" (click)="elegidos.set(nada)">Quitar selección</button>
         <span class="empuja"></span>
         <button type="button" (click)="solicitar([...elegidos()])" [disabled]="ocupado() || !conApp()"><app-icono nombre="enviar" [tam]="16" />Pedir datos</button>
+        <button type="button" (click)="abrirEmpresa()" [disabled]="ocupado()"><app-icono nombre="edificio" [tam]="16" />Empresa</button>
         <button type="button" (click)="abrirVigencia('elegidos')" [disabled]="ocupado() || (trabajo() && !trabajo()!.fin)"><app-icono nombre="reloj" [tam]="16" />Vigencia</button>
         <button type="button" (click)="descargarVarios('tarjeta')" [disabled]="ocupado() || elegidos().size > 100" [title]="elegidos().size > 100 ? 'Hasta 100 a la vez' : ''"><app-icono nombre="descargar" [tam]="16" />PDF tarjeta</button>
         <button type="button" (click)="descargarVarios('hoja')" [disabled]="ocupado() || elegidos().size > 100" [title]="elegidos().size > 100 ? 'Hasta 100 a la vez' : 'Varios por hoja carta, para recortar'"><app-icono nombre="imprimir" [tam]="16" />Hoja carta</button>
@@ -108,16 +110,17 @@ const FILTROS: [string, string][] = [
       <table>
         <thead><tr>
           <th class="marca"><input type="checkbox" [checked]="paginaElegida()" (change)="elegirPagina()" aria-label="Elegir todos los de esta página" /></th>
-          <th>Conductor</th><th>Estado</th><th>SurTrack</th><th>Le falta</th><th>Vigente hasta</th><th></th>
+          <th>Conductor</th><th>Empresa</th><th>Estado</th><th>SurTrack</th><th>Le falta</th><th>Vigente hasta</th><th></th>
         </tr></thead>
         <tbody>
           @if (lista.cargando() && !lista.items().length) {
-            @for (n of [1, 2, 3, 4, 5, 6]; track n) { <tr><td colspan="7"><span class="esqueleto"></span></td></tr> }
+            @for (n of [1, 2, 3, 4, 5, 6]; track n) { <tr><td colspan="8"><span class="esqueleto"></span></td></tr> }
           }
           @for (f of lista.items(); track f.id) {
             <tr class="seleccionable" (click)="abrir(f.id)">
               <td class="marca" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="elegidos().has(f.id)" (change)="elegir(f.id)" [attr.aria-label]="'Elegir a ' + f.nombre" /></td>
               <td><span class="celda-doble"><strong>{{ f.nombre }}</strong><small>C.C. {{ f.cedula }}{{ f.placa ? ' · ' + f.placa : '' }}</small></span></td>
+              <td>{{ f.cliente }}@if (!f.cliente) { <span class="sutil">Sin asignar</span> }</td>
               <td><span class="chip {{ tono(f) }}">{{ textoEstado(f) }}</span>
                 @if (f.desactualizado && f.estado !== 'anulado') { <small class="nota">Datos viejos</small> }
                 @if (f.propuesta) { <small class="nota">Cambios por revisar</small> }</td>
@@ -131,7 +134,7 @@ const FILTROS: [string, string][] = [
               </div></td>
             </tr>
           } @empty {
-            @if (!lista.cargando()) { <tr><td colspan="7"><div class="vacio"><strong>{{ error() || 'No hay conductores con ese filtro' }}</strong>
+            @if (!lista.cargando()) { <tr><td colspan="8"><div class="vacio"><strong>{{ error() || 'No hay conductores con ese filtro' }}</strong>
               @if (error()) { <button type="button" (click)="lista.recargar()">Reintentar</button> } @else if (grupo() !== 'todos' || estado() || q()) { <button type="button" class="texto" (click)="limpiar()">Ver todos los conductores</button> }</div></td></tr> }
           }
         </tbody>
@@ -180,6 +183,12 @@ const FILTROS: [string, string][] = [
                 <p class="sutil">{{ c.foto ? (c.foto.origen === 'app' ? 'La envió el conductor el ' : 'Subida el ') + fecha(c.foto.fecha) : 'De frente, sin gorra ni gafas oscuras y con fondo claro.' }}</p>
                 <label class="boton" [class.inactivo]="ocupado()"><app-icono nombre="subir" [tam]="16" />{{ c.foto ? 'Cambiar foto' : 'Subir foto' }}<input type="file" accept="image/jpeg,image/png,image/webp" (change)="subirFoto($event)" hidden [disabled]="ocupado()" /></label></div>
             </div>
+            <h3>Empresa donde trabaja</h3>
+            <div class="campo" [class.falta]="falta('cliente')"><label for="f-emp">Cliente</label>
+              <app-lista-buscable idCampo="f-emp" [opciones]="opcionesEmpresa()" [valor]="form.cliente" (cambio)="form.cliente = $event" placeholder="Busque por nombre o NIT" /></div>
+            @if (c.clienteSugerido && !form.cliente) {
+              <p class="sutil sugerida">{{ c.clienteSugerido.viajes }} de sus {{ c.clienteSugerido.total }} viajes recientes son de {{ c.clienteSugerido.nombre }}. <button type="button" class="texto" (click)="form.cliente = c.clienteSugerido.id">Usar {{ c.clienteSugerido.nombre }}</button></p>
+            }
             <h3>Datos del carnet</h3>
             <p class="sutil">El nombre, la cédula y la placa se cambian en <a [routerLink]="['/conductores']" [queryParams]="{ q: c.cedula }">Conductores y terceros</a>. Un campo vacío no borra lo que ya estaba.</p>
             <div class="formulario">
@@ -217,6 +226,21 @@ const FILTROS: [string, string][] = [
           @if (!c.anulado) { <button type="button" class="primario" (click)="generarDetalle()" [disabled]="ocupado()">{{ ocupado() ? 'Un momento…' : c.version ? 'Regenerar carnet' : 'Generar carnet' }}</button> }
         }
       </div>
+    </app-modal>
+
+    <app-modal [titulo]="'Empresa de ' + (elegidos().size === 1 ? '1 conductor' : elegidos().size + ' conductores')" [abierto]="eligiendoEmpresa()" (cerrar)="eligiendoEmpresa.set(false)">
+      @if (eligiendoEmpresa()) {
+        <form id="formEmpresa" class="form-vigencia" (ngSubmit)="asignarEmpresa()">
+          <div class="opciones" role="radiogroup" aria-labelledby="te"><h3 id="te">¿Para qué empresa trabajan?</h3>
+            <label class="opcion"><input type="radio" name="et" value="una" [(ngModel)]="emp.modo" /><span><strong>La misma para todos</strong><small>Reemplaza la que tengan puesta.</small></span></label>
+            @if (emp.modo === 'una') { <div class="detalle-opcion buscar-empresa"><div class="campo"><label for="e-emp">Cliente</label><app-lista-buscable idCampo="e-emp" [opciones]="opcionesEmpresa()" [valor]="emp.cliente" (cambio)="emp.cliente = $event" placeholder="Busque por nombre o NIT" /></div></div> }
+            <label class="opcion"><input type="radio" name="et" value="sugerido" [(ngModel)]="emp.modo" /><span><strong>La de sus viajes recientes</strong><small>A cada uno se le pone la empresa de la mayoría de sus viajes de los últimos 90 días. No cambia a quien ya tiene una, y deja sin asignar a quien trabaja para varias.</small></span></label>
+          </div>
+          <div class="mensaje info">Para que la empresa salga en los carnets ya hechos hay que regenerarlos.</div>
+        </form>
+      }
+      <div pie class="acciones"><button type="button" (click)="eligiendoEmpresa.set(false)">Cancelar</button>
+        <button type="submit" form="formEmpresa" class="primario" [disabled]="ocupado() || (emp.modo === 'una' && !emp.cliente)">{{ ocupado() ? 'Un momento…' : 'Asignar' }}</button></div>
     </app-modal>
 
     <app-modal [titulo]="tituloVigencia()" [abierto]="!!vig()" (cerrar)="vig.set('')">
@@ -262,6 +286,7 @@ const FILTROS: [string, string][] = [
     .form-vigencia { display: grid; gap: 18px; } .opciones { display: grid; gap: 14px; } .opciones h3 { margin: 0; font-size: 16px; }
     .opcion { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; } .opcion input { margin: 3px 0 0; flex: none; } .opcion small { display: block; color: var(--gris-5); font-weight: 500; margin-top: 2px; }
     .detalle-opcion { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding-left: 30px; } .detalle-opcion .campo { width: 190px; } .rapidas { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 5px; } .rapidas .activo { border-color: var(--primario-borde); background: var(--primario-claro); }
+    .sugerida { margin: 8px 0 0 !important; } .sugerida .texto { min-height: 0; padding: 0 2px; } .detalle-opcion.buscar-empresa .campo { width: min(420px, 100%); }
     span.falta { display: inline-block; max-width: 240px; }
     .detalle { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; align-items: start; }
     .lado { display: grid; gap: 12px; justify-items: start; }
@@ -291,6 +316,8 @@ export class Carnets implements OnDestroy {
   v: { tipo: 'meses' | 'fecha' | 'general'; meses: number | null; hasta: string; respetar: boolean } = { tipo: 'meses', meses: 12, hasta: '', respetar: true };
   readonly cuantos = computed(() => this.vig() === 'uno' ? 1 : this.elegidos().size);
   readonly tituloVigencia = computed(() => this.vig() === 'elegidos' ? `Vigencia de ${this.cuantos() === 1 ? '1 conductor' : this.cuantos() + ' conductores'}` : this.vig() === 'uno' ? `Vigencia de ${this.d()?.nombre || 'este conductor'}` : 'Vigencia para toda la empresa');
+  readonly clientes = signal<{ id: string; nombre: string; nit: string }[]>([]); readonly eligiendoEmpresa = signal(false); emp: { modo: 'una' | 'sugerido'; cliente: string } = { modo: 'una', cliente: '' };
+  readonly opcionesEmpresa = computed<OpcionBuscable[]>(() => [{ valor: '', texto: 'Sin empresa' }, ...this.clientes().map(k => ({ valor: k.id, texto: k.nit ? `${k.nombre} · NIT ${k.nit}` : k.nombre }))]);
   readonly anulando = signal(false); motivo = '';
   form = this.vacio();
   private imagenes = ''; private sinGuardar = '';
@@ -311,12 +338,14 @@ export class Carnets implements OnDestroy {
 
   constructor() {
     this.lista.recargar().then(() => this.api.post<{ nuevos: number }>('/carnets/sincronizar').then(r => { if (r.nuevos) this.lista.refrescar(); }).catch(() => {}));
+    this.traerClientes();
     inject(EnVivo).al(['carnets'], () => { if (this.ocupado()) return; this.lista.refrescar(); if (this.abierto()) this.refrescarDetalle(); });
   }
   ngOnDestroy() { this.buscar.cancelar(); this.soltar(); }
 
   private filtro() { return { q: this.q().trim(), grupo: this.grupo(), estado: this.estado() }; }
-  private vacio() { return { rh: '', cargo: '', licenciaCategoria: '', licenciaVence: '', eps: '', arl: '', telefono: '', emergencia: { nombre: '', parentesco: '', telefono: '' } }; }
+  private async traerClientes() { try { this.clientes.set(await this.api.get('/carnets/clientes')); } catch { /* se vuelve a pedir al abrir */ } }
+  private vacio() { return { cliente: '', rh: '', cargo: '', licenciaCategoria: '', licenciaVence: '', eps: '', arl: '', telefono: '', emergencia: { nombre: '', parentesco: '', telefono: '' } }; }
   filtrar() { this.elegidos.set(new Set()); this.lista.recargar(); }
   marcar(e: string) { this.estado.set(this.estado() === e ? '' : e); this.filtrar(); }
   verSinApp() { this.grupo.set(this.grupo() === 'sin_app' ? 'recientes' : 'sin_app'); this.filtrar(); }
@@ -326,7 +355,7 @@ export class Carnets implements OnDestroy {
   tono(f: Fila) { return f.vencido ? 'error' : ESTADOS[f.estado]?.[1] || 'info'; }
   resumenFalta(l: string[]) { return l.length <= 2 ? l.join(' y ') : `${l.length} datos${l.includes('foto') ? ', con la foto' : ''}`; }
   fecha(v: string) { return new Date(v).toLocaleDateString('es-CO'); }
-  falta(k: string) { const c = this.d(); if (!c?.pide.includes(k)) return false; return k === 'emergencia' ? !(c.datos.emergencia.nombre && c.datos.emergencia.telefono) : !c.datos[k]; }
+  falta(k: string) { if (k === 'cliente') return !!this.d()?.pide.includes(k) && !this.form.cliente; const c = this.d(); if (!c?.pide.includes(k)) return false; return k === 'emergencia' ? !(c.datos.emergencia.nombre && c.datos.emergencia.telefono) : !c.datos[k]; }
 
   elegir(id: string) { this.elegidos.update(s => { const n = new Set(s); if (!n.delete(id)) n.add(id); return n; }); }
   elegirPagina() { const todos = this.paginaElegida(); this.elegidos.update(s => { const n = new Set(s); for (const f of this.lista.items()) if (todos) n.delete(f.id); else n.add(f.id); return n; }); }
@@ -367,6 +396,17 @@ export class Carnets implements OnDestroy {
   }
   private guardarBlob(b: Blob, nombre: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 
+  // ── Empresa para la que trabajan ──
+  abrirEmpresa() { this.emp = { modo: 'una', cliente: '' }; this.traerClientes(); this.eligiendoEmpresa.set(true); }
+  asignarEmpresa() {
+    this.hacer(async () => {
+      const r = await this.api.post<{ asignados: number; iguales: number; sinSugerencia: number }>('/carnets/cliente', { conductores: [...this.elegidos()], cliente: this.emp.modo === 'sugerido' ? 'sugerido' : this.emp.cliente });
+      this.eligiendoEmpresa.set(false);
+      const l = [`Empresa asignada a ${r.asignados} ${r.asignados === 1 ? 'conductor' : 'conductores'}`, r.iguales && `${r.iguales} ya ${r.iguales === 1 ? 'la tenía' : 'la tenían'}`, r.sinSugerencia && `${r.sinSugerencia} sin una empresa clara en sus viajes`].filter(Boolean);
+      this.avisos.mostrar(`${l.join('. ')}.`, r.asignados ? 'ok' : 'info', 8000);
+    });
+  }
+
   // ── Vigencia: toda la empresa, los elegidos o uno ──
   textoVigencia(v: Vigencia | null) { return !v ? '' : v.tipo === 'fecha' ? `hasta el ${v.hasta!.split('-').reverse().join('/')}` : v.meses === 1 ? '1 mes' : v.meses! % 12 ? `${v.meses} meses` : v.meses === 12 ? '1 año' : `${v.meses! / 12} años`; }
   abrirVigencia(para: 'todos' | 'elegidos' | 'uno') {
@@ -393,14 +433,14 @@ export class Carnets implements OnDestroy {
 
   // ── Ventana del conductor ──
   async abrir(id: string) {
-    this.soltar(); this.d.set(null); this.abierto.set(id); this.anulando.set(false);
+    this.soltar(); this.d.set(null); this.abierto.set(id); this.anulando.set(false); this.traerClientes();
     try { const d = await this.api.get<any>(`/carnets/${id}`); if (this.abierto() === id) this.poner(d); } catch (e) { this.avisos.error(e); this.cerrar(); }
   }
   cerrar() { this.abierto.set(''); this.d.set(null); this.soltar(); }
   private async refrescarDetalle() { const id = this.abierto(); try { const d = await this.api.get<any>(`/carnets/${id}`); if (this.abierto() === id) this.poner(d, this.cambios()); } catch { /* la siguiente actualización lo trae */ } }
   private poner(d: any, conservar = false) {
     this.d.set(d);
-    if (!conservar) { const x = d.datos; this.form = { rh: x.rh, cargo: x.cargo, licenciaCategoria: x.licenciaCategoria, licenciaVence: x.licenciaVence, eps: x.eps, arl: x.arl, telefono: x.telefono, emergencia: { ...x.emergencia } }; this.sinGuardar = JSON.stringify(this.form); }
+    if (!conservar) { const x = d.datos; this.form = { cliente: d.clienteId, rh: x.rh, cargo: x.cargo, licenciaCategoria: x.licenciaCategoria, licenciaVence: x.licenciaVence, eps: x.eps, arl: x.arl, telefono: x.telefono, emergencia: { ...x.emergencia } }; this.sinGuardar = JSON.stringify(this.form); }
     const clave = `${d.id}:${d.version}:${d.foto?.fecha || ''}`;
     if (clave !== this.imagenes) { this.imagenes = clave; this.traerImagenes(d, clave); }
   }

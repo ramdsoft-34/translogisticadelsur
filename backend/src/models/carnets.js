@@ -24,6 +24,7 @@ disenoSchema.plugin(tenantPlugin);
 
 const carnetSchema = new Schema({
   tercero: { type: Schema.Types.ObjectId, ref: 'Tercero', required: true },
+  cliente: { type: Schema.Types.ObjectId, ref: 'Cliente', default: null },   // la empresa para la que trabaja este conductor
   numero: str(),                                                  // se asigna al generar y no cambia
   token: str(),                                                   // código del QR: aleatorio, no dice nada de la persona
   rh: str(),

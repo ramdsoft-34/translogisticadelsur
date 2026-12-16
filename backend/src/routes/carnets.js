@@ -39,6 +39,14 @@ r.post('/generar', operar, limite(30), async (req, res) => {
   await auditar(req, 'generar_carnets', { entidad: conductores.length === 1 ? 'Tercero' : '', entidadId: conductores.length === 1 ? conductores[0] : '', detalle: { cantidad: conductores.length } });
   res.status(s.trabajo ? 202 : 200).json(s);
 });
+// Empresa (cliente) para la que trabaja cada conductor
+r.get('/clientes', operar, async (req, res) => res.json(await C.listarClientes(req.empresaId)));
+r.post('/cliente', operar, limite(30), async (req, res) => {
+  const { conductores, cliente } = ids(C.MAX_LOTE).extend({ cliente: C.clientesSchema }).parse(req.body);
+  const s = await C.asignarCliente(req.empresaId, conductores, cliente, req.usuario);
+  await auditar(req, 'empresa_conductor_carnet', { entidad: cliente && cliente !== 'sugerido' ? 'Cliente' : '', entidadId: cliente === 'sugerido' ? '' : cliente, detalle: { cantidad: conductores.length, ...s } });
+  res.json(s);
+});
 // Vigencia propia para los elegidos; la de toda la empresa la cambia quien administra la configuración
 r.post('/vigencia', operar, limite(30), async (req, res) => {
   const { conductores, vigencia } = ids(C.MAX_LOTE).extend({ vigencia: C.vigenciaSchema }).parse(req.body);

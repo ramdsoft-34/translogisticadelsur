@@ -6,8 +6,8 @@ import { Avisos } from '../core/avisos.service';
 import { Icono } from './icono';
 import { conPausa } from './lista-servidor';
 
-interface Plantilla { id: string; nombre: string; idea: string; vertical: boolean; colores: { k: string; nombre: string; valor: string }[]; max: { frente: number; filasReverso: number }; textos: string[]; opciones: string[]; base: any }
-interface Datos { diseno: any; guardado: boolean; logoPropio: string; logoEmpresa: string; catalogo: { plantillas: Plantilla[]; campos: { id: string; nombre: string; ancho: boolean }[]; letras: string[] }; coloresLogo: string[]; empresa: string; conCarnet: number }
+interface Plantilla { id: string; nombre: string; idea: string; vertical: boolean; colores: { k: string; nombre: string; valor: string }[]; max: { frente: number; reverso: number }; textos: string[]; opciones: string[]; base: any }
+interface Datos { diseno: any; guardado: boolean; logoPropio: string; logoEmpresa: string; catalogo: { plantillas: Plantilla[]; campos: { id: string; nombre: string; sale: string }[]; letras: string[] }; coloresLogo: string[]; empresa: string; conCarnet: number }
 
 const TEXTOS: Record<string, [string, number]> = { titulo: ['Título del carnet', 40], frase: ['Frase del reverso', 40], ayudaQr: ['Texto junto al código QR', 60] };
 
@@ -73,19 +73,20 @@ const TEXTOS: Record<string, [string, number]> = { titulo: ['Título del carnet'
 
           <section class="tarjeta">
             <h2>Datos que muestra</h2>
-            <p class="sutil">Lo que elija aquí es lo que se le pide al conductor. Ordénelos con las flechas.</p>
+            <p class="sutil">Ponga cada dato adelante, atrás o en los dos lados, y ordénelos con las flechas. Entre más datos, más pequeña sale la letra.</p>
             @for (cara of caras; track cara.id) {
-              <h3>{{ cara.nombre }} <small>{{ cara.id === 'frente' ? c.frente.length + ' de ' + plantilla().max.frente : '' }}</small></h3>
+              <h3>{{ cara.nombre }} <small>{{ c[cara.id].length }} de {{ plantilla().max[cara.id] }}</small></h3>
               <ul class="lista">
                 @for (k of c[cara.id]; track k; let i = $index; let ult = $last) {
-                  <li><span>{{ nombreCampo(k) }}</span>
+                  <li><span>{{ nombreCampo(k) }}@if (opcional(k); as o) { <small>Si no lo tiene en {{ o }}, no sale</small> }</span>
+                    <button type="button" class="texto pasar" (click)="pasar(cara.id, k)" [disabled]="!cabe(otra(cara.id), k)" [attr.aria-label]="'Pasar ' + nombreCampo(k) + (cara.id === 'frente' ? ' atrás' : ' adelante')">{{ cara.id === 'frente' ? 'Pasar atrás' : 'Pasar adelante' }}</button>
                     <button type="button" class="icono" (click)="mover(cara.id, i, -1)" [disabled]="i === 0" [attr.aria-label]="'Subir ' + nombreCampo(k)">↑</button>
                     <button type="button" class="icono" (click)="mover(cara.id, i, 1)" [disabled]="ult" [attr.aria-label]="'Bajar ' + nombreCampo(k)">↓</button>
                     <button type="button" class="icono" (click)="quitar(cara.id, k)" [attr.aria-label]="'Quitar ' + nombreCampo(k)"><app-icono nombre="x" [tam]="14" /></button></li>
                 } @empty { <li class="sutil">Ningún dato</li> }
               </ul>
-              @if (cara.id === 'reverso' || c.frente.length < plantilla().max.frente) {
-                <select class="agregar" [attr.aria-label]="'Agregar dato al ' + cara.nombre.toLowerCase()" [ngModel]="''" (ngModelChange)="agregar(cara.id, $event)">
+              @if (c[cara.id].length < plantilla().max[cara.id]) {
+                <select class="agregar" [attr.aria-label]="'Agregar dato al ' + cara.nombre.toLowerCase()" #lista (change)="agregar(cara.id, lista.value); lista.value = ''">
                   <option value="">Agregar un dato…</option>@for (f of disponibles(cara.id); track f.id) { <option [value]="f.id">{{ f.nombre }}</option> }</select>
               }
             }
@@ -138,7 +139,7 @@ const TEXTOS: Record<string, [string, number]> = { titulo: ['Título del carnet'
     .logo-fila { display: flex; gap: 16px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; } .logo-fila p { margin: 0 0 8px; }
     .logo-caja { width: 170px; height: 92px; display: grid; place-items: center; background: #fff; border: 1px solid var(--gris-2); border-radius: 12px; padding: 8px; text-align: center; color: #667; } .logo-caja img { max-width: 100%; max-height: 74px; }
     label.boton { cursor: pointer; }
-    .lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .lista li { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; background: var(--gris-1); border-radius: 10px; font-size: 14px; } .lista li span { flex: 1; } .lista li.sutil { padding: 9px 12px; }
+    .lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; } .lista li { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 12px; background: var(--gris-1); border-radius: 10px; font-size: 14px; } .lista li span { flex: 1; min-width: 0; } .lista li small { display: block; font-size: 12px; color: var(--gris-5); } .pasar { min-height: 0; padding: 4px 8px; font-size: 13px; white-space: nowrap; } .lista li.sutil { padding: 9px 12px; }
     button.icono { min-height: 0; width: 32px; height: 32px; padding: 0; border-radius: 8px; box-shadow: none; background: transparent; border-color: transparent; } button.icono:hover:not(:disabled) { background: var(--gris-0); }
     .agregar { margin-top: 6px; max-width: 280px; } .casilla { align-self: end; }
     .previa { position: sticky; top: 72px; background: var(--gris-0); border: 1px solid var(--gris-2); border-radius: var(--radio-l); padding: 18px; }
@@ -182,7 +183,11 @@ export class DisenoCarnet implements OnDestroy {
   tocar() { this.dibujar(); }
   tiene(o: string) { return this.plantilla().opciones.includes(o); }
   nombreCampo(k: string) { return this.datos()!.catalogo.campos.find(c => c.id === k)?.nombre || k; }
-  disponibles(cara: string) { const u = [...this.d().frente, ...this.d().reverso]; return this.datos()!.catalogo.campos.filter(c => !u.includes(c.id) && !(cara === 'frente' && c.ancho)); }
+  disponibles(cara: string) { const u: string[] = this.d()[cara]; return this.datos()!.catalogo.campos.filter(c => !u.includes(c.id)); }
+  opcional(k: string) { return this.datos()!.catalogo.campos.find(c => c.id === k)?.sale || ''; }
+  otra(cara: 'frente' | 'reverso'): 'frente' | 'reverso' { return cara === 'frente' ? 'reverso' : 'frente'; }
+  cabe(cara: 'frente' | 'reverso', k: string) { const l: string[] = this.d()[cara]; return l.includes(k) || l.length < this.plantilla().max[cara]; }
+  pasar(de: 'frente' | 'reverso', k: string) { const a = this.otra(de); this.d.update(d => ({ ...d, [de]: d[de].filter((x: string) => x !== k), [a]: d[a].includes(k) ? d[a] : [...d[a], k] })); this.tocar(); }
   poner(grupo: string, k: string, v: unknown) { this.d.update(d => (grupo ? { ...d, [grupo]: { ...d[grupo], [k]: v } } : { ...d, [k]: v })); this.tocar(); }
   // Al volver a una plantilla ya tocada se conserva lo que se había ajustado en ella
   usar(p: Plantilla) {
