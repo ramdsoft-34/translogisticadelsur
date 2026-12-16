@@ -43,6 +43,27 @@ import { Api } from '../core/api.service';
         Los avisos de entrega que devuelve Meta se guardan únicamente para mostrar a la empresa si el mensaje llegó.
         El conductor puede pedir en cualquier momento a su empresa que deje de enviarle mensajes, y la empresa retira la autorización en la plataforma.</p>
 
+      <h2 id="app-sur-track">Aplicación móvil Sur Track</h2>
+      <p>Sur Track es la aplicación para celular que usan los conductores y el personal de oficina de las empresas de transporte. La cuenta la crea la empresa; en la aplicación no se registran cuentas nuevas.</p>
+      <p><strong>Ubicación.</strong> Mientras el conductor tiene un viaje en curso, Sur Track recopila su ubicación precisa y la envía a la empresa,
+        <strong>incluso cuando la aplicación está cerrada o no se está usando</strong>, para seguir el recorrido del viaje y registrar dónde se hizo cada entrega.
+        Durante el recorrido el celular muestra una notificación fija. Al finalizar el viaje, el registro se detiene. El permiso se puede retirar en los ajustes del celular.</p>
+      <p>Según las funciones que use cada persona, la aplicación también trata estos datos:</p>
+      <ul>
+        <li>Cuenta y contacto: nombre, cédula, correo, teléfono, dirección y licencia de conducción.</li>
+        <li>Carnet del conductor: foto, grupo sanguíneo y RH, EPS, ARL y contacto de emergencia (nombre y teléfono). El grupo sanguíneo y los demás datos de salud son sensibles: el conductor decide si los entrega y autoriza su uso al enviarlos.</li>
+        <li>Entregas: fotos, observaciones, valor recibido, ubicación y datos del cliente que recibe la carga.</li>
+        <li>Documentos y firma: planilla de seguridad social en PDF, inspección preoperacional y firma del conductor, con la fecha y la dirección IP desde la que se firmó.</li>
+        <li>Seguridad y salud en el trabajo: reportes de incidentes o condiciones inseguras, que pueden indicar si hubo lesionados.</li>
+        <li>Pagos: anticipos, liquidaciones y pagos de los viajes, que el conductor consulta en la aplicación.</li>
+        <li>Celular: modelo, versión de Android, versión de la aplicación e identificadores de la instalación, para mantener la sesión y enviar notificaciones.</li>
+      </ul>
+      <p>Estos datos los recibe la empresa de transporte a la que está vinculada la persona. No se venden ni se usan para publicidad.
+        Las notificaciones se entregan con Firebase Cloud Messaging y los mapas se muestran con Google Maps, servicios de Google que tratan datos técnicos del celular según sus propias condiciones.
+        La comunicación entre la aplicación y el servidor viaja cifrada.</p>
+      <p>Para corregir los datos, o pedir que se eliminen la cuenta y los datos de la aplicación, la persona lo solicita a su empresa de transporte,
+        o al contacto del desarrollador publicado en la ficha de Sur Track en Google Play. Se conserva solo lo que la ley obligue a guardar.</p>
+
       <h2>4. Derechos de los titulares</h2>
       <p>De acuerdo con la Ley 1581 de 2012, los titulares pueden conocer, actualizar y rectificar sus datos, solicitar prueba de la autorización,
         ser informados sobre el uso de sus datos, revocar la autorización o pedir su supresión cuando no exista un deber legal o contractual de conservarlos,
@@ -52,7 +73,8 @@ import { Api } from '../core/api.service';
       <ul>
         <li>Cada empresa solo accede a sus propios datos; los permisos dependen del rol de cada usuario.</li>
         <li>Las contraseñas se guardan cifradas de forma irreversible; la contraseña del RNDC nunca se almacena.</li>
-        <li>Las sesiones se cierran por inactividad y tras varios intentos fallidos la cuenta se bloquea temporalmente.</li>
+        <li>En la plataforma web las sesiones se cierran por inactividad; en la aplicación móvil siguen abiertas hasta que la persona cierra la sesión.</li>
+        <li>Tras varios intentos fallidos la cuenta se bloquea temporalmente.</li>
         <li>Las acciones quedan en un registro de auditoría protegido contra alteraciones.</li>
       </ul>
 
