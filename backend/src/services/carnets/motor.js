@@ -148,7 +148,7 @@ export function prepararDatos(diseno, x, empresa, logo, foto) {
   if (c.texto && c.fondo && contraste(c.texto, c.fondo) < 3) c.texto = sobre(c.fondo);       // el texto siempre se tiene que poder leer
   if (!c.secundario) c.secundario = c.principal;
   const t = diseno.textos; const pone = (s) => String(s || '').replaceAll('{empresa}', empresa.nombre).replace(/:?\s*\{telefono\}/g, (m) => (empresa.telefono ? m.replace('{telefono}', tel(empresa.telefono).replace(/ /g, '\u00a0')) : ''));
-  const mrz = [`CARNET<${plano(empresa.nombre)}<${x.numero}`, `${String(x.cedula).replace(/\W/g, '')}<${String(x.licenciaCategoria || '').replace(/\W/g, '')}<<${new Date(vigencia).toISOString().slice(0, 10).replace(/-/g, '')}`, `${plano(x.apellidos)}<<${plano(x.nombres)}`].map((l) => l.slice(0, 44).padEnd(44, '<'));
+  const mrz = [`CARNET<${plano(empresa.nombre)}<${x.numero}`, `${String(x.cedula).replace(/\W/g, '')}<${String(x.licenciaCategoria || '').replace(/\W/g, '')}<<${fechaCorta(vigencia).split('/').reverse().join('')}`, `${plano(x.apellidos)}<<${plano(x.nombres)}`].map((l) => l.slice(0, 44).padEnd(44, '<'));
   return { diseno, c, letra: diseno.letra, empresa, nombres: x.nombres, apellidos: x.apellidos || x.nombres, cargo: x.cargo, numero: x.numero, vigencia: valor.vigencia, licenciaCategoria: x.licenciaCategoria,
     frente: lista(diseno.frente), reverso: lista(diseno.reverso), textos: { titulo: t.titulo, frase: t.frase, ayudaQr: t.ayudaQr }, mensaje: pone(t.mensaje), mrz, qr: diseno.qr ? x.qr : '',
     foto: dataUrl(foto, 'jpeg'), logo: elegirLogo(logo, diseno.logo.estilo) };

@@ -1,5 +1,6 @@
 import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { Api, mensajeError } from '../core/api.service';
 import { Avisos } from '../core/avisos.service';
 import { Icono } from './icono';
@@ -14,7 +15,7 @@ const TEXTOS: Record<string, [string, number]> = { titulo: ['Título del carnet'
 // motor que hace el carnet. Lo que se guarda aquí es lo que sale en la web, en el PDF y en la app.
 @Component({
   selector: 'app-diseno-carnet',
-  imports: [FormsModule, Icono],
+  imports: [FormsModule, RouterLink, Icono],
   template: `
     @if (datos(); as x) {
       @if (d(); as c) {
@@ -96,12 +97,12 @@ const TEXTOS: Record<string, [string, number]> = { titulo: ['Título del carnet'
               @if (tiene('ladoFoto')) { <div class="campo"><label for="df">Foto al lado</label><select id="df" [ngModel]="c.foto.lado" (ngModelChange)="poner('foto', 'lado', $event)"><option value="izq">Izquierdo</option><option value="der">Derecho</option></select></div> }
               @if (tiene('formaFoto')) { <div class="campo"><label for="dff">Forma de la foto</label><select id="dff" [ngModel]="c.foto.forma" (ngModelChange)="poner('foto', 'forma', $event)"><option value="redonda">Redonda</option><option value="cuadrada">Rectangular</option></select></div> }
               @if (tiene('alineacion')) { <div class="campo"><label for="da">Nombre</label><select id="da" [ngModel]="c.alineacion" (ngModelChange)="poner('', 'alineacion', $event)"><option value="izq">A la izquierda</option><option value="centro">Centrado</option></select></div> }
-              <div class="campo"><label for="dv">Meses de vigencia</label><input id="dv" type="number" min="1" max="60" [ngModel]="c.vigenciaMeses" (ngModelChange)="poner('', 'vigenciaMeses', +$event)" /></div>
               @for (t of plantilla().textos; track t) { <div class="campo ancho"><label [for]="'t-' + t">{{ textos[t][0] }}</label><input [id]="'t-' + t" [maxlength]="textos[t][1]" [ngModel]="c.textos[t]" (ngModelChange)="poner('textos', t, $event)" /></div> }
               <div class="campo ancho"><label for="tm">Mensaje del reverso</label><textarea id="tm" rows="3" maxlength="220" [ngModel]="c.textos.mensaje" (ngModelChange)="poner('textos', 'mensaje', $event)"></textarea><small>{{ ayudaMensaje }}</small></div>
               <label class="casilla"><input type="checkbox" [ngModel]="c.foto.blancoNegro" (ngModelChange)="poner('foto', 'blancoNegro', $event)" />Foto en blanco y negro</label>
               <label class="casilla"><input type="checkbox" [ngModel]="c.qr" (ngModelChange)="poner('', 'qr', $event)" />Código QR para validar el carnet</label>
             </div>
+            <p class="sutil">La vigencia se cambia en <a routerLink="/carnets">Carnets de conductores</a>, para toda la empresa o por conductor.</p>
           </section>
         </div>
 

@@ -31,6 +31,10 @@ const diaIso = (f) => (f ? new Date(f).toISOString().slice(0, 10) : '');
 // Expedido y vigencia son un momento: se muestran con el día de Colombia, igual que en el carnet impreso
 const diaLocal = (f) => (f ? new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date(f)) : null);
 const deDia = (s) => (s ? new Date(`${s}T12:00:00Z`) : null);
+// Vigencia: la propia del conductor manda sobre la de la empresa. Una fecha fija vale hasta el final de ese día en Colombia.
+const finDelDia = (s) => new Date(`${s}T23:59:59-05:00`);
+const venceCon = (v, desde) => (v.tipo === 'fecha' ? new Date(v.hasta) : M.sumarMeses(desde, v.meses));
+const verVigencia = (v) => (v?.tipo ? { tipo: v.tipo, meses: v.tipo === 'meses' ? v.meses : null, hasta: v.tipo === 'fecha' ? diaLocal(v.hasta) : null } : null);
 const unico = (empresaId) => ({ _id: empresaId, empresa: empresaId });     // un solo diseño por empresa: su _id es el de la empresa
 const avisar = (empresaId) => publicar(empresaId, { recurso: 'carnets', ruta: '/carnets', metodo: 'PUT', origen: '' });
 function anotar(c, por, que, detalle) {
@@ -85,6 +89,7 @@ async function contexto(empresaId, { logo: otro } = {}) {
     empresaId, marca: { nombre: e?.nombre || 'Empresa', nit: nit && e.dv ? `${nit}-${e.dv}` : nit, telefono: e?.telefono || '' },
     logoUrl: (otro !== undefined ? otro : doc?.logo) || logoEmpresa, logoPropio: doc?.logo || '', logoEmpresa,
     diseno: M.completarDiseno(doc?.diseno), guardado: !!doc?.diseno, version: doc?.version || 1,
+    vigencia: doc?.vigencia?.tipo ? doc.vigencia : { tipo: 'meses', meses: M.completarDiseno(doc?.diseno).vigenciaMeses, hasta: null },
     arlEmpresa: sst?.riesgo?.arl || '', conApp: !!e?.rastreo?.surTrack && configuradoServidor('app'),
   };
 }
@@ -102,7 +107,7 @@ export async function previa(empresaId, cuerpo) {
   const c = await contexto(empresaId, { logo });
   const L = await logoListo(c.logoUrl);
   if (logo && !L) throw new ErrorHttp(400, 'No se pudo leer el logo: use otra imagen PNG o JPG');
-  const r = await M.dibujarCarnet(M.prepararDatos(diseno, M.EJEMPLO, c.marca, L, M.fotoEjemplo()), 1);
+  const r = await M.dibujarCarnet(M.prepararDatos(diseno, { ...M.EJEMPLO, vence: venceCon(c.vigencia, new Date()) }, c.marca, L, M.fotoEjemplo()), 1);
   return { frente: r.frente.toString('base64'), reverso: r.reverso.toString('base64'), coloresLogo: L?.colores || [] };
 }
 // Las cuatro plantillas con el logo y los colores de la empresa, para escoger viéndolas
@@ -112,7 +117,7 @@ export async function muestras(empresaId) {
   const sale = {};
   for (const p of M.catalogo().plantillas) {
     const diseno = c.guardado && c.diseno.plantilla === p.id ? c.diseno : M.conColoresDelLogo(M.disenoBase(p.id), L?.colores);
-    const r = await M.dibujarCarnet(M.prepararDatos(diseno, M.EJEMPLO, c.marca, L, M.fotoEjemplo()), .6);
+    const r = await M.dibujarCarnet(M.prepararDatos(diseno, { ...M.EJEMPLO, vence: venceCon(c.vigencia, new Date()) }, c.marca, L, M.fotoEjemplo()), .6);
     sale[p.id] = { diseno, frente: r.frente.toString('base64') };
   }
   return sale;
@@ -167,7 +172,7 @@ function fila(t, c, s, ctx, pide, cuentas) {
     id: String(t._id), nombre: [x.nombres, x.apellidos].filter(Boolean).join(' ') || `C.C. ${t.numId}`, cedula: t.numId, placa: x.placa, numero: c?.numero || '',
     estado: estadoDe(c, faltan), app: cuentas ? cuentas.get(digitos(t.numId)) || 'sin_cuenta' : 'desconocido',
     faltan: [...faltan.map((k) => DATOS[k]), ...(c?.foto?.archivo ? [] : ['foto'])], conFoto: !!c?.foto?.archivo, version: c?.version || 0,
-    expedido: diaLocal(c?.expedido), vence: diaLocal(c?.vence), vencido: !!(hecho && new Date(c.vence) < new Date()),
+    vigenciaPropia: verVigencia(c?.vigencia), expedido: diaLocal(c?.expedido), vence: diaLocal(c?.vence), vencido: !!(hecho && new Date(c.vence) < new Date()),
     desactualizado: !!(hecho && c.huella !== huellaDe(x, c)), solicitadoEn: c?.app?.solicitadoEn || null, recibidoEn: c?.recibidoEn || null, propuesta: !!c?.propuesta?.en,
   };
 }
@@ -206,14 +211,14 @@ async function todas(empresaId) {
     cuentasApp(ctx), conViajes(empresaId)]);
   const c = new Map(cs.map((x) => [String(x.tercero), x]));
   const s = new Map(ss.map((x) => [String(x.tercero), x]));
-  return { cuentas, filas: ts.map((t) => { const k = String(t._id); return { ...fila(t, c.get(k), s.get(k), ctx, pide, cuentas), reciente: rec.has(k) }; }) };
+  return { cuentas, vigencia: ctx.vigencia, filas: ts.map((t) => { const k = String(t._id); return { ...fila(t, c.get(k), s.get(k), ctx, pide, cuentas), reciente: rec.has(k) }; }) };
 }
 const plano = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const ESTADOS = ['incompleto', 'sin_foto', 'por_generar', 'generado', 'en_app', 'anulado'];
 const MARCAS = {
   con: (f) => f.version > 0, sin: (f) => !f.version,
   desactualizado: (f) => f.desactualizado && f.estado !== 'anulado', vencido: (f) => f.vencido && f.estado !== 'anulado',
-  propuesta: (f) => f.propuesta, solicitado: (f) => !!f.solicitadoEn && !f.version && f.faltan.length > 0,
+  propuesta: (f) => f.propuesta, vigencia_propia: (f) => !!f.vigenciaPropia, solicitado: (f) => !!f.solicitadoEn && !f.version && f.faltan.length > 0,
 };
 const filtroSchema = z.object({
   q: z.string().trim().max(80).default(''), grupo: z.enum(['recientes', 'app', 'sin_app', 'todos']).default('recientes'),
@@ -222,7 +227,7 @@ const filtroSchema = z.object({
 });
 export async function listar(empresaId, consulta) {
   const q = filtroSchema.parse(consulta);
-  const { cuentas, filas } = await todas(empresaId);
+  const { cuentas, vigencia, filas } = await todas(empresaId);
   const enGrupo = { recientes: (f) => f.reciente || f.version > 0 || f.solicitadoEn || f.recibidoEn, app: (f) => f.app === 'activo', sin_app: (f) => f.app !== 'activo', todos: () => true }[q.grupo];
   const palabras = plano(q.q).split(/\s+/).filter(Boolean);
   // Si se busca a alguien por nombre o cédula se busca en todos, tenga o no viajes recientes
@@ -238,7 +243,8 @@ export async function listar(empresaId, consulta) {
   }
   const lista = base.filter((f) => !q.estado || (MARCAS[q.estado] ? MARCAS[q.estado](f) : f.estado === q.estado)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es') || a.id.localeCompare(b.id));
   if (q.soloIds === '1') return { ids: lista.slice(0, MAX_LOTE).map((f) => f.id), total: lista.length, maximo: MAX_LOTE };
-  return { items: lista.slice((q.pagina - 1) * q.limite, q.pagina * q.limite), total: lista.length, pagina: q.pagina, limite: q.limite, resumen, conApp: cuentas !== null, trabajo: trabajoDe(empresaId) };
+  return { items: lista.slice((q.pagina - 1) * q.limite, q.pagina * q.limite), total: lista.length, pagina: q.pagina, limite: q.limite, resumen, conApp: cuentas !== null, trabajo: trabajoDe(empresaId),
+    vigencia: { ...verVigencia(vigencia), propias: filas.filter((f) => f.vigenciaPropia).length } };
 }
 
 async function cargar(empresaId, terceroId, { crear = false } = {}) {
@@ -260,7 +266,7 @@ export async function detalle(empresaId, terceroId) {
   const pide = M.pideDiseno(ctx.diseno);
   const x = unir(t, c, s, ctx);
   return {
-    ...fila(t, c, s, ctx, pide, await cuentasApp(ctx)), datos: { ...x, licenciaVence: diaIso(x.licenciaVence) }, pide, vertical: ctx.diseno.plantilla !== 'oficial',
+    ...fila(t, c, s, ctx, pide, await cuentasApp(ctx)), datos: { ...x, licenciaVence: diaIso(x.licenciaVence) }, pide, vertical: ctx.diseno.plantilla !== 'oficial', vigenciaGeneral: verVigencia(ctx.vigencia),
     foto: c?.foto?.archivo ? { fecha: c.foto.fecha, origen: c.foto.origen, por: c.foto.por } : null, generadoPor: c?.generadoPor || '', autorizoEn: c?.autorizoEn || null,
     anulado: c?.anulado?.en ? { en: c.anulado.en, por: c.anulado.por, motivo: c.anulado.motivo } : null,
     propuestas: c?.propuesta?.en ? { licenciaCategoria: c.propuesta.licenciaCategoria, licenciaVence: diaIso(c.propuesta.licenciaVence), telefono: c.propuesta.telefono, en: c.propuesta.en } : null,
@@ -398,13 +404,15 @@ async function generarEnTurno(empresaId, terceroId, por, ctx) {
   const faltan = [...faltantes(x, M.pideDiseno(ctx.diseno)).map((k) => DATOS[k]), ...(c.foto?.archivo ? [] : ['foto'])];
   if (faltan.length) return { faltan, c };
   if (c.anulado?.en) throw new ErrorHttp(409, 'El carnet está anulado: reactívelo primero');
+  const expedido = new Date(); const vence = venceCon(c.vigencia?.tipo ? c.vigencia : ctx.vigencia, expedido);
+  if (vence < expedido) throw new ErrorHttp(409, `La vigencia terminó el ${M.fechaCorta(vence)}: cámbiela antes de generar el carnet`);
   if (!c.numero) {
     const d = await DisenoCarnet.findOneAndUpdate(unico(empresaId), { $inc: { consecutivo: 1 } }, { upsert: true, returnDocument: 'after' });
     c.numero = String(d.consecutivo).padStart(4, '0');
   }
   c.token ||= crypto.randomBytes(16).toString('hex');
   const nuevo = !c.version;
-  c.expedido = new Date(); c.vence = M.sumarMeses(c.expedido, ctx.diseno.vigenciaMeses); c.generadoPor = por;
+  c.expedido = expedido; c.vence = vence; c.generadoPor = por;
   await dibujarYGuardar(empresaId, c, x, ctx);
   c.impreso = x; c.huella = huellaDe(x, c);
   anotar(c, por, nuevo ? 'Carnet generado' : 'Carnet regenerado', { vence: c.vence });
@@ -460,6 +468,12 @@ export async function generar(empresaId, ids, usuario) {
   }).finally(() => { t.fin = new Date(); avisar(empresaId); });
   return { trabajo: trabajoDe(empresaId) };
 }
+// Dibuja otra vez el mismo carnet: lo impreso no cambia sin regenerar
+async function redibujarUno(empresaId, { t, c, s }, ctx) {
+  const x = unir(t, c, s, ctx);
+  for (const [k, valor] of Object.entries(c.impreso || {})) if (k in x && tiene(c.impreso, k)) x[k] = valor;
+  await dibujarYGuardar(empresaId, c, x, ctx);
+}
 // Vuelve a dibujar los carnets hechos con un diseño anterior: mismo número, mismos datos y mismas fechas. La app recibe el nuevo.
 export function redibujar(empresaId) {
   return enCola(empresaId, async () => {
@@ -473,12 +487,10 @@ export function redibujar(empresaId) {
       if (v !== ctx.version) break;                 // lo volvieron a cambiar: sigue el trabajo que viene en la cola
       try {
         const c = await enTurno(tercero, async () => {
-          const { t: te, c, s } = await cargar(empresaId, tercero);
-          const x = unir(te, c, s, ctx);
-          for (const [k, valor] of Object.entries(c.impreso || {})) if (k in x && tiene(c.impreso, k)) x[k] = valor;     // lo impreso no cambia sin regenerar
-          await dibujarYGuardar(empresaId, c, x, ctx);
-          await c.save();
-          return c;
+          const p = await cargar(empresaId, tercero);
+          await redibujarUno(empresaId, p, ctx);
+          await p.c.save();
+          return p.c;
         });
         t.generados += 1;
         await entregar(empresaId, c).catch(() => {});
@@ -489,6 +501,67 @@ export function redibujar(empresaId) {
     t.fin = new Date();
     avisar(empresaId);
   });
+}
+
+// ── Vigencia: la de la empresa, o una propia para los conductores que se elijan ──
+const mesesOk = z.number({ error: 'Escriba los meses' }).int('Escriba los meses sin decimales').min(1, 'Mínimo 1 mes').max(120, 'Máximo 120 meses');
+const hastaOk = diaValido.refine((s) => s >= diaLocal(new Date()), 'La fecha ya pasó: elija una de hoy en adelante');
+const porMeses = z.object({ tipo: z.literal('meses'), meses: mesesOk });
+const porFecha = z.object({ tipo: z.literal('fecha'), hasta: hastaOk });
+export const vigenciaSchema = z.discriminatedUnion('tipo', [porMeses, porFecha, z.object({ tipo: z.literal('general') })]);
+export const vigenciaGeneralSchema = z.discriminatedUnion('tipo', [porMeses, porFecha]);
+const deVigencia = (v) => ({ tipo: v.tipo === 'general' ? '' : v.tipo, meses: v.meses ?? null, hasta: v.hasta ? finDelDia(v.hasta) : null });
+const textoVigencia = (v) => (v?.tipo === 'fecha' ? `hasta el ${M.fechaCorta(v.hasta)}` : v?.tipo === 'meses' ? `${v.meses} ${v.meses === 1 ? 'mes' : 'meses'}` : 'la de la empresa');
+// El carnet ya hecho conserva número y fecha de expedición; solo cambia hasta cuándo vale
+async function ponerVigencia(empresaId, terceroId, propia, por, ctx) {
+  const c = await enTurno(terceroId, async () => {
+    const p = await cargar(empresaId, terceroId, { crear: true });
+    const antes = { regla: textoVigencia(p.c.vigencia), vence: p.c.vence };
+    p.c.vigencia = propia;
+    const regla = propia.tipo ? propia : ctx.vigencia;
+    let dibujado = false;
+    if (p.c.version) {
+      const vence = venceCon(regla, p.c.expedido);
+      if (vence < new Date()) throw new ErrorHttp(409, `El carnet N.º ${p.c.numero} quedaría vencido desde el ${M.fechaCorta(vence)}: use más meses o regenérelo`);
+      if (+vence !== +new Date(p.c.vence)) { p.c.vence = vence; await redibujarUno(empresaId, p, ctx); dibujado = true; }
+    }
+    if (dibujado || antes.regla !== textoVigencia(propia)) anotar(p.c, por, `Vigencia: ${textoVigencia(propia)}`, { antes, vence: p.c.vence });
+    await p.c.save();
+    return dibujado ? p.c : null;
+  });
+  if (c) await entregar(empresaId, c).catch(() => {});
+}
+const libre = (empresaId) => { const ya = trabajos.get(String(empresaId)); if (ya && !ya.fin) throw new ErrorHttp(409, 'Ya hay carnets en proceso: espere a que terminen'); };
+function vigenciaEnLote(empresaId, lista, propia, por) {
+  const t = nuevoTrabajo('vigencia', lista.length);
+  trabajos.set(String(empresaId), t);
+  enCola(empresaId, async () => {
+    const ctx = await contexto(empresaId);
+    for (const id of lista) {
+      try { await ponerVigencia(empresaId, id, propia, por, ctx); t.generados += 1; }
+      catch (e) { t.errores.push({ id, error: e.status ? e.message : 'No se pudo cambiar la vigencia' }); if (!e.status) console.error('[carnets]', e); }
+      t.hechos += 1;
+      if (t.hechos % 5 === 0) avisar(empresaId);
+    }
+  }).finally(() => { t.fin = new Date(); avisar(empresaId); });
+  return { trabajo: trabajoDe(empresaId) };
+}
+export async function cambiarVigencia(empresaId, ids, v, usuario) {
+  const lista = [...new Set(ids)]; const propia = deVigencia(v);
+  if (lista.length === 1) {
+    await ponerVigencia(empresaId, lista[0], propia, usuario.nombre, await contexto(empresaId));
+    return { detalle: await detalle(empresaId, lista[0]) };
+  }
+  libre(empresaId);
+  return vigenciaEnLote(empresaId, lista, propia, usuario.nombre);
+}
+// La de la empresa: vale para los carnets que vengan y para los ya hechos. `respetar` deja quietas las propias.
+export async function cambiarVigenciaGeneral(empresaId, v, respetar, usuario) {
+  libre(empresaId);
+  await DisenoCarnet.updateOne(unico(empresaId), { $set: { vigencia: deVigencia(v), actualizadoPor: usuario._id } }, { upsert: true });
+  const propias = { 'vigencia.tipo': { $in: ['meses', 'fecha'] } };
+  const l = await CarnetConductor.find({ empresa: empresaId, ...(respetar ? { version: { $gt: 0 }, $nor: [propias] } : { $or: [{ version: { $gt: 0 } }, propias] }) }).select('tercero').lean();
+  return vigenciaEnLote(empresaId, l.map((c) => String(c.tercero)), deVigencia({ tipo: 'general' }), usuario.nombre);
 }
 
 // ── Ver y descargar ──

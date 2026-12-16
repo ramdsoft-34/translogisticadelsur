@@ -15,10 +15,11 @@ import { Paginador } from '../shared/paginador';
 
 interface Fila {
   id: string; nombre: string; cedula: string; placa: string; numero: string; estado: string; app: string; faltan: string[]; conFoto: boolean; version: number;
-  expedido: string | null; vence: string | null; vencido: boolean; desactualizado: boolean; solicitadoEn: string | null; recibidoEn: string | null; propuesta: boolean;
+  vigenciaPropia: Vigencia | null; expedido: string | null; vence: string | null; vencido: boolean; desactualizado: boolean; solicitadoEn: string | null; recibidoEn: string | null; propuesta: boolean;
 }
+interface Vigencia { tipo: 'meses' | 'fecha'; meses: number | null; hasta: string | null }
 interface Trabajo { id: string; tipo: string; total: number; hechos: number; generados: number; pedidos: number; sinApp: number; errores: { id: string; error: string }[]; fin: string | null }
-interface Lista { items: Fila[]; total: number; resumen: Record<string, number>; conApp: boolean; trabajo: Trabajo | null }
+interface Lista { items: Fila[]; total: number; resumen: Record<string, number>; conApp: boolean; trabajo: Trabajo | null; vigencia: Vigencia & { propias: number } }
 
 const ESTADOS: Record<string, [string, string]> = {
   incompleto: ['Información incompleta', 'alerta'], sin_foto: ['Fotografía pendiente', 'alerta'], por_generar: ['Pendiente de generar', 'info'],
@@ -27,7 +28,7 @@ const ESTADOS: Record<string, [string, string]> = {
 const APP: Record<string, string> = { activo: 'Con la app', invitado: 'Invitado, sin activar', bloqueado: 'Cuenta bloqueada', inactivo: 'Cuenta inactiva', sin_cuenta: 'No registrado en la app', desconocido: 'Sin información' };
 const FILTROS: [string, string][] = [
   ['', 'Todos'], ['sin', 'Sin carnet'], ['con', 'Con carnet'], ['incompleto', 'Información incompleta'], ['sin_foto', 'Fotografía pendiente'], ['por_generar', 'Pendientes de generar'],
-  ['en_app', 'Disponibles en SurTrack'], ['generado', 'Generados, sin llegar a la app'], ['solicitado', 'Esperando al conductor'], ['propuesta', 'Cambios por revisar'], ['desactualizado', 'Con datos viejos'], ['vencido', 'Vencidos'], ['anulado', 'Anulados'],
+  ['en_app', 'Disponibles en SurTrack'], ['generado', 'Generados, sin llegar a la app'], ['solicitado', 'Esperando al conductor'], ['propuesta', 'Cambios por revisar'], ['desactualizado', 'Con datos viejos'], ['vigencia_propia', 'Con vigencia propia'], ['vencido', 'Vencidos'], ['anulado', 'Anulados'],
 ];
 
 @Component({
@@ -38,7 +39,7 @@ const FILTROS: [string, string][] = [
       <div><h1>Carnets de conductores</h1>
         <p>Genere el carnet de cada conductor, vea a quién le falta información y pídasela por la app. El carnet queda disponible en SurTrack.</p></div>
       @if (auth.tiene(P.CONFIG_GESTIONAR)) {
-        <div class="acciones"><a class="boton" routerLink="/configuracion" [queryParams]="{ tab: 'carnets' }"><app-icono nombre="ajustes" [tam]="16" />Personalizar diseño</a></div>
+        <div class="acciones"><button type="button" (click)="abrirVigencia('todos')"><app-icono nombre="reloj" [tam]="16" />Vigencia</button><a class="boton" routerLink="/configuracion" [queryParams]="{ tab: 'carnets' }"><app-icono nombre="ajustes" [tam]="16" />Personalizar diseño</a></div>
       }
     </div>
 
@@ -76,14 +77,15 @@ const FILTROS: [string, string][] = [
 
     @if (trabajo(); as t) {
       @if (!t.fin) {
-        <div class="mensaje marca aviso" role="status">{{ t.tipo === 'diseno' ? 'Actualizando los carnets con el diseño nuevo' : 'Generando carnets' }}: {{ t.hechos }} de {{ t.total }}
+        <div class="mensaje marca aviso" role="status">{{ t.tipo === 'diseno' ? 'Actualizando los carnets con el diseño nuevo' : t.tipo === 'vigencia' ? 'Cambiando la vigencia' : 'Generando carnets' }}: {{ t.hechos }} de {{ t.total }}
           <progress [value]="t.hechos" [max]="t.total"></progress></div>
       } @else if (verFin() === t.id) {
         <div class="mensaje aviso" [class.ok]="!t.errores.length" [class.alerta]="t.errores.length" role="status">
-          {{ t.generados }} {{ t.generados === 1 ? 'carnet generado' : 'carnets generados' }}.
+          @if (t.tipo === 'vigencia') { Vigencia cambiada{{ t.total ? (t.generados === 1 ? ' a 1 conductor' : ' a ' + t.generados + ' conductores') : '. Vale para los carnets que genere desde ahora' }}. }
+          @else { {{ t.generados }} {{ t.generados === 1 ? 'carnet generado' : 'carnets generados' }}. }
           @if (t.pedidos) { A {{ t.pedidos }} {{ t.pedidos === 1 ? 'conductor se le pidió' : 'conductores se les pidieron' }} los datos por la app. }
           @if (t.sinApp) { {{ t.sinApp }} sin datos completos y sin la app: hay que llenarlos aquí. }
-          @if (t.errores.length) { {{ t.errores.length }} no se pudieron generar: {{ t.errores[0].error }}. }
+          @if (t.errores.length) { {{ t.errores.length }} no se {{ t.errores.length === 1 ? 'pudo' : 'pudieron' }} {{ t.tipo === 'vigencia' ? 'cambiar' : 'generar' }}: {{ t.errores[0].error }}. }
           <button type="button" class="texto" (click)="verFin.set('')">Cerrar</button></div>
       }
     }
@@ -95,6 +97,7 @@ const FILTROS: [string, string][] = [
         <button type="button" class="texto" (click)="elegidos.set(nada)">Quitar selección</button>
         <span class="empuja"></span>
         <button type="button" (click)="solicitar([...elegidos()])" [disabled]="ocupado() || !conApp()"><app-icono nombre="enviar" [tam]="16" />Pedir datos</button>
+        <button type="button" (click)="abrirVigencia('elegidos')" [disabled]="ocupado() || (trabajo() && !trabajo()!.fin)"><app-icono nombre="reloj" [tam]="16" />Vigencia</button>
         <button type="button" (click)="descargarVarios('tarjeta')" [disabled]="ocupado() || elegidos().size > 100" [title]="elegidos().size > 100 ? 'Hasta 100 a la vez' : ''"><app-icono nombre="descargar" [tam]="16" />PDF tarjeta</button>
         <button type="button" (click)="descargarVarios('hoja')" [disabled]="ocupado() || elegidos().size > 100" [title]="elegidos().size > 100 ? 'Hasta 100 a la vez' : 'Varios por hoja carta, para recortar'"><app-icono nombre="imprimir" [tam]="16" />Hoja carta</button>
         <button type="button" class="primario" (click)="generar([...elegidos()])" [disabled]="ocupado() || (trabajo() && !trabajo()!.fin)">Generar carnets</button>
@@ -120,7 +123,7 @@ const FILTROS: [string, string][] = [
                 @if (f.propuesta) { <small class="nota">Cambios por revisar</small> }</td>
               <td>{{ app[f.app] || f.app }}</td>
               <td>@if (f.faltan.length) { <span class="falta" [title]="f.faltan.join(', ')">{{ resumenFalta(f.faltan) }}</span> @if (f.solicitadoEn && !f.version) { <small class="nota">Pedido {{ f.solicitadoEn | fechaHora }}</small> } } @else { <span class="sutil">Nada</span> }</td>
-              <td>{{ f.vence | dia }}</td>
+              <td>{{ f.vence | dia }}@if (f.vigenciaPropia; as v) { <small class="propia">{{ v.tipo === 'fecha' ? 'Fecha propia' : 'Propia: ' + textoVigencia(v) }}</small> }</td>
               <td class="celda-acciones" (click)="$event.stopPropagation()"><div class="acciones">
                 @if (f.version) { <button type="button" class="pequeno" (click)="abrir(f.id)">Ver</button> }
                 @else if (!f.faltan.length) { <button type="button" class="pequeno primario" (click)="generar([f.id])" [disabled]="ocupado()">Generar</button> }
@@ -154,6 +157,7 @@ const FILTROS: [string, string][] = [
             } @else {
               <div class="sin-carnet"><strong>Todavía no tiene carnet</strong><span>{{ c.faltan.length ? 'Falta: ' + c.faltan.join(', ') + '.' : 'Ya está todo: puede generarlo.' }}</span></div>
             }
+            <div class="vigencia"><span class="sutil">Vigencia {{ c.vigenciaPropia ? 'propia' : 'de la empresa' }}: {{ textoVigencia(c.vigenciaPropia || c.vigenciaGeneral) }}</span><button type="button" class="texto" (click)="abrirVigencia('uno')" [disabled]="ocupado()">Cambiar vigencia</button></div>
             <div class="estado-app"><span class="chip {{ tono(c) }}">{{ textoEstado(c) }}</span><span class="sutil">{{ app[c.app] || c.app }}</span></div>
             @if (c.anulado) { <div class="mensaje error">Anulado por {{ c.anulado.por }} el {{ c.anulado.en | fechaHora }} · Motivo: {{ c.anulado.motivo }}</div> }
             @if (c.desactualizado && !c.anulado) { <div class="mensaje alerta">Hay datos que cambiaron después de generar el carnet. Regenérelo para que los muestre.</div> }
@@ -213,6 +217,32 @@ const FILTROS: [string, string][] = [
           @if (!c.anulado) { <button type="button" class="primario" (click)="generarDetalle()" [disabled]="ocupado()">{{ ocupado() ? 'Un momento…' : c.version ? 'Regenerar carnet' : 'Generar carnet' }}</button> }
         }
       </div>
+    </app-modal>
+
+    <app-modal [titulo]="tituloVigencia()" [abierto]="!!vig()" (cerrar)="vig.set('')">
+      @if (vig(); as para) {
+        <form id="formVigencia" class="form-vigencia" (ngSubmit)="guardarVigencia()">
+          <div class="opciones" role="radiogroup" aria-labelledby="tv"><h3 id="tv">¿Hasta cuándo vale el carnet?</h3>
+            <label class="opcion"><input type="radio" name="vt" value="meses" [(ngModel)]="v.tipo" /><span><strong>Un tiempo desde que se expide</strong><small>Cada carnet vence según su propia fecha de expedición.</small></span></label>
+            @if (v.tipo === 'meses') {
+              <div class="detalle-opcion"><div class="campo"><label for="vm">Meses</label><input id="vm" name="vm" type="number" min="1" max="120" step="1" [(ngModel)]="v.meses" /></div>
+                <div class="rapidas">@for (m of [6, 12, 24, 36]; track m) { <button type="button" class="pequeno" [class.activo]="v.meses === m" (click)="v.meses = m">{{ m === 6 ? '6 meses' : m === 12 ? '1 año' : m / 12 + ' años' }}</button> }</div></div>
+            }
+            <label class="opcion"><input type="radio" name="vt" value="fecha" [(ngModel)]="v.tipo" /><span><strong>Hasta una fecha fija</strong><small>Vale hasta el final de ese día.</small></span></label>
+            @if (v.tipo === 'fecha') { <div class="detalle-opcion"><div class="campo"><label for="vh">Último día</label><input id="vh" name="vh" type="date" [min]="hoy" [(ngModel)]="v.hasta" /></div></div> }
+            @if (para !== 'todos' && general(); as g) {
+              <label class="opcion"><input type="radio" name="vt" value="general" [(ngModel)]="v.tipo" /><span><strong>La de la empresa</strong><small>Hoy es {{ textoVigencia(g) }}. Si esa cambia, también cambia aquí.</small></span></label>
+            }
+          </div>
+          @if (para === 'todos' && propias()) {
+            <label class="casilla"><input type="checkbox" name="vr" [(ngModel)]="v.respetar" />No tocar a {{ propias() === 1 ? 'el conductor que tiene' : 'los ' + propias() + ' conductores que tienen' }} una vigencia propia</label>
+          }
+          <div class="mensaje info">{{ para === 'todos' ? 'Vale para los carnets nuevos y para los que ya están hechos.' : 'Solo cambia para ' + (para === 'uno' ? 'este conductor' : cuantos() === 1 ? 'el conductor elegido' : 'los ' + cuantos() + ' conductores elegidos') + ' y se conserva al regenerar el carnet.' }}
+            Los carnets hechos conservan el número y la fecha de expedición, y se actualizan en SurTrack. Si ya los imprimió, hay que imprimirlos de nuevo.</div>
+        </form>
+      }
+      <div pie class="acciones"><button type="button" (click)="vig.set('')">Cancelar</button>
+        <button type="submit" form="formVigencia" class="primario" [disabled]="ocupado()">{{ ocupado() ? 'Un momento…' : 'Guardar vigencia' }}</button></div>
     </app-modal>`,
   styles: [`
     .resumen { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0 0 14px; border: 1px solid var(--gris-2); border-radius: var(--radio-l); background: var(--gris-0); overflow: hidden; }
@@ -227,6 +257,11 @@ const FILTROS: [string, string][] = [
     .empuja { flex: 1; }
     th.marca, td.marca { width: 44px; } tbody tr { cursor: pointer; }
     .nota { display: block; font-size: 12px; color: var(--ambar-texto); margin-top: 3px; } td .nota { white-space: nowrap; }
+    .propia { display: block; font-size: 12px; color: var(--gris-5); margin-top: 3px; white-space: nowrap; }
+    .vigencia { display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; } .vigencia .texto { min-height: 0; padding: 0 4px; }
+    .form-vigencia { display: grid; gap: 18px; } .opciones { display: grid; gap: 14px; } .opciones h3 { margin: 0; font-size: 16px; }
+    .opcion { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; } .opcion input { margin: 3px 0 0; flex: none; } .opcion small { display: block; color: var(--gris-5); font-weight: 500; margin-top: 2px; }
+    .detalle-opcion { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding-left: 30px; } .detalle-opcion .campo { width: 190px; } .rapidas { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 5px; } .rapidas .activo { border-color: var(--primario-borde); background: var(--primario-claro); }
     span.falta { display: inline-block; max-width: 240px; }
     .detalle { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; align-items: start; }
     .lado { display: grid; gap: 12px; justify-items: start; }
@@ -252,6 +287,10 @@ export class Carnets implements OnDestroy {
   readonly resumen = signal<Record<string, number> | null>(null); readonly conApp = signal(true); readonly trabajo = signal<Trabajo | null>(null); readonly verFin = signal('');
   readonly error = signal(''); readonly ocupado = signal(false); readonly elegidos = signal<Set<string>>(new Set());
   readonly abierto = signal(''); readonly d = signal<any>(null); readonly frente = signal(''); readonly reverso = signal(''); readonly foto = signal('');
+  readonly general = signal<Vigencia | null>(null); readonly propias = signal(0); readonly vig = signal<'' | 'todos' | 'elegidos' | 'uno'>(''); readonly hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+  v: { tipo: 'meses' | 'fecha' | 'general'; meses: number | null; hasta: string; respetar: boolean } = { tipo: 'meses', meses: 12, hasta: '', respetar: true };
+  readonly cuantos = computed(() => this.vig() === 'uno' ? 1 : this.elegidos().size);
+  readonly tituloVigencia = computed(() => this.vig() === 'elegidos' ? `Vigencia de ${this.cuantos() === 1 ? '1 conductor' : this.cuantos() + ' conductores'}` : this.vig() === 'uno' ? `Vigencia de ${this.d()?.nombre || 'este conductor'}` : 'Vigencia para toda la empresa');
   readonly anulando = signal(false); motivo = '';
   form = this.vacio();
   private imagenes = ''; private sinGuardar = '';
@@ -260,7 +299,7 @@ export class Carnets implements OnDestroy {
     porPagina: 25,
     pedir: (p) => this.api.get<Lista>('/carnets', { ...this.filtro(), pagina: p.pagina, limite: p.limite }),
     alCargar: (r) => {
-      this.error.set(''); this.resumen.set(r.resumen); this.conApp.set(r.conApp);
+      this.error.set(''); this.resumen.set(r.resumen); this.conApp.set(r.conApp); this.general.set(r.vigencia); this.propias.set(r.vigencia.propias);
       const antes = this.trabajo();
       if (antes && !antes.fin && r.trabajo?.id === antes.id && r.trabajo.fin) this.verFin.set(r.trabajo.id);
       this.trabajo.set(r.trabajo);
@@ -327,6 +366,30 @@ export class Carnets implements OnDestroy {
     return this.hacer(async () => this.guardarBlob(await this.api.archivoPost('/carnets/descargar', { conductores: [...this.elegidos()], modo }), modo === 'hoja' ? 'Carnets-para-recortar.pdf' : 'Carnets.pdf'));
   }
   private guardarBlob(b: Blob, nombre: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = nombre; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+
+  // ── Vigencia: toda la empresa, los elegidos o uno ──
+  textoVigencia(v: Vigencia | null) { return !v ? '' : v.tipo === 'fecha' ? `hasta el ${v.hasta!.split('-').reverse().join('/')}` : v.meses === 1 ? '1 mes' : v.meses! % 12 ? `${v.meses} meses` : v.meses === 12 ? '1 año' : `${v.meses! / 12} años`; }
+  abrirVigencia(para: 'todos' | 'elegidos' | 'uno') {
+    const elegido = para === 'elegidos' && this.elegidos().size === 1 ? this.lista.items().find(f => this.elegidos().has(f.id))?.vigenciaPropia : null;
+    const propia: Vigencia | null = para === 'uno' ? this.d()?.vigenciaPropia : elegido || null; const base = propia || this.general();
+    const una = para === 'uno' || (para === 'elegidos' && this.elegidos().size === 1);
+    this.v = { tipo: una && !propia ? 'general' : base?.tipo || 'meses', meses: base?.meses || 12, hasta: base?.hasta || '', respetar: true }; this.vig.set(para);
+  }
+  guardarVigencia() {
+    const { tipo, meses, hasta, respetar } = this.v; const para = this.vig();
+    if (tipo === 'meses' && !(Number.isInteger(meses) && meses! >= 1 && meses! <= 120)) { this.avisos.mostrar('Escriba los meses, entre 1 y 120', 'error'); return; }
+    if (tipo === 'fecha' && !(hasta >= this.hoy)) { this.avisos.mostrar('Elija una fecha de hoy en adelante', 'error'); return; }
+    const vigencia = tipo === 'meses' ? { tipo, meses } : tipo === 'fecha' ? { tipo, hasta } : { tipo };
+    this.hacer(async () => {
+      const r = para === 'todos' ? await this.api.post<any>('/carnets/vigencia/general', { vigencia, respetar })
+        : await this.api.post<any>('/carnets/vigencia', { conductores: para === 'uno' ? [this.abierto()] : [...this.elegidos()], vigencia });
+      this.vig.set('');
+      if (para === 'elegidos') this.elegidos.set(new Set());
+      if (r.trabajo) { this.trabajo.set(r.trabajo); return; }
+      if (para === 'uno') this.poner(r.detalle, this.cambios());
+      this.avisos.ok(r.detalle.version ? `Vigencia guardada: vale hasta el ${r.detalle.vence.split('-').reverse().join('/')}` : 'Vigencia guardada');
+    });
+  }
 
   // ── Ventana del conductor ──
   async abrir(id: string) {

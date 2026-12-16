@@ -218,6 +218,50 @@ test('cambiar la plantilla actualiza los carnets ya hechos y la app recibe la mi
   assert.equal((await s.a.post('/api/carnets/generar', { conductores: [s.t1] })).body.detalle.desactualizado, false);
 });
 
+test('vigencia: de toda la empresa, de varios o de uno; el carnet hecho cambia de fecha con el mismo número y llega a la app', async () => {
+  const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+  const mas = (n) => { const [a, ...r] = hoy.split('-'); return [Number(a) + n, ...r].join('-').replace('-02-29', '-02-28'); };
+  const antes = await estado(s.t1);
+  // Uno, hasta una fecha fija: vale ese día completo en Colombia
+  const uno = await s.a.post('/api/carnets/vigencia', { conductores: [s.t1], vigencia: { tipo: 'fecha', hasta: mas(3) } });
+  assert.equal(uno.status, 200, JSON.stringify(uno.body)); const d = uno.body.detalle;
+  assert.deepEqual([d.vence, d.numero, d.expedido, d.version], [mas(3), antes.numero, antes.expedido, antes.version + 1]);
+  assert.equal(ap.estados.get(s.t1).vence, new Date(`${mas(3)}T23:59:59-05:00`).toISOString());
+  assert.deepEqual(d.vigenciaPropia, { tipo: 'fecha', meses: null, hasta: mas(3) });
+  // Ponerle lo mismo no vuelve a dibujar; regenerar conserva la propia
+  assert.equal((await s.a.post('/api/carnets/vigencia', { conductores: [s.t1], vigencia: { tipo: 'fecha', hasta: mas(3) } })).body.detalle.version, d.version);
+  assert.equal((await s.a.post('/api/carnets/generar', { conductores: [s.t1] })).body.detalle.vence, mas(3));
+  // Toda la empresa, respetando la propia
+  const otros = await K.CarnetConductor.find({ empresa: s.empresaA, version: { $gt: 0 }, tercero: { $ne: s.t1 } }).lean(); assert.ok(otros.length >= 2);
+  const g = await s.a.post('/api/carnets/vigencia/general', { vigencia: { tipo: 'meses', meses: 36 } });
+  assert.equal(g.status, 202, JSON.stringify(g.body)); assert.equal(g.body.trabajo.total, otros.length); await C.esperarCola(s.empresaA);
+  assert.equal((await estado(s.t1)).vence, mas(3));
+  for (const o of otros) { const x = await estado(String(o.tercero)); assert.deepEqual([x.vence.slice(0, 4), x.numero, x.vigenciaPropia], [String(Number(x.expedido.slice(0, 4)) + 3), o.numero, null]); }
+  const l = (await s.a.get('/api/carnets?grupo=todos&estado=vigencia_propia')).body;
+  assert.deepEqual([l.total, l.items[0].id, l.vigencia], [1, s.t1, { tipo: 'meses', meses: 36, hasta: null, propias: 1 }]);
+  // Varios elegidos, con y sin carnet; luego vuelven a la de la empresa
+  const sinCarnet = String((await conductor(s.empresaA, '1999'))._id); const varios = [String(otros[0].tercero), sinCarnet];
+  assert.equal((await s.a.post('/api/carnets/vigencia', { conductores: varios, vigencia: { tipo: 'meses', meses: 6 } })).status, 202); await C.esperarCola(s.empresaA);
+  assert.equal((await estado(varios[0])).vigenciaPropia.meses, 6); assert.deepEqual([(await estado(sinCarnet)).vigenciaPropia.meses, (await estado(sinCarnet)).version], [6, 0]);
+  assert.equal((await s.a.post('/api/carnets/vigencia', { conductores: [varios[0]], vigencia: { tipo: 'general' } })).body.detalle.vigenciaPropia, null);
+  // Todos, también los que tenían una propia
+  await s.a.post('/api/carnets/vigencia/general', { vigencia: { tipo: 'fecha', hasta: mas(2) }, respetar: false }); await C.esperarCola(s.empresaA);
+  assert.equal((await s.a.get('/api/carnets?grupo=todos')).body.vigencia.propias, 0); assert.equal((await estado(s.t1)).vence, mas(2));
+  // Nunca deja un carnet vencido sin avisar, ni genera uno ya vencido
+  await K.CarnetConductor.updateOne({ empresa: s.empresaA, tercero: s.t1 }, { $set: { expedido: new Date(Date.now() - 100 * 86400000) } });
+  assert.equal((await s.a.post('/api/carnets/vigencia', { conductores: [s.t1], vigencia: { tipo: 'meses', meses: 1 } })).status, 409); assert.equal((await estado(s.t1)).vence, mas(2));
+  await K.CarnetConductor.updateOne({ empresa: s.empresaA, tercero: s.t1 }, { $set: { vigencia: { tipo: 'fecha', meses: null, hasta: new Date('2020-01-01') } } });
+  assert.equal((await s.a.post('/api/carnets/generar', { conductores: [s.t1] })).status, 409);
+  assert.equal((await s.a.post('/api/carnets/vigencia', { conductores: [s.t1], vigencia: { tipo: 'general' } })).status, 200);
+  // Validación, permisos y otra empresa
+  for (const v of [{ tipo: 'meses', meses: 0 }, { tipo: 'meses', meses: 1.5 }, { tipo: 'meses' }, { tipo: 'fecha', hasta: '2020-01-01' }, { tipo: 'fecha', hasta: '2030-02-31' }, { tipo: 'x' }]) assert.equal((await s.a.post('/api/carnets/vigencia', { conductores: [s.t1], vigencia: v })).status, 400, JSON.stringify(v));
+  assert.equal((await s.a.post('/api/carnets/vigencia/general', { vigencia: { tipo: 'general' } })).status, 400);
+  assert.equal((await s.manifiestos.post('/api/carnets/vigencia/general', { vigencia: { tipo: 'meses', meses: 12 } })).status, 403);
+  assert.equal((await s.consulta.post('/api/carnets/vigencia', { conductores: [s.t1], vigencia: { tipo: 'meses', meses: 12 } })).status, 403);
+  assert.equal((await s.b.post('/api/carnets/vigencia', { conductores: [s.t1], vigencia: { tipo: 'meses', meses: 12 } })).status, 404);
+  assert.equal((await s.b.get('/api/carnets?grupo=todos')).body.vigencia.meses, 12);
+});
+
 test('validación pública del QR: lo mínimo, sin cédula completa, y cambia al anular', async () => {
   const { token } = await K.CarnetConductor.findOne({ empresa: s.empresaA, tercero: s.t1 }).lean(); assert.match(token, /^[a-f0-9]{32}$/);
   const v = await request(app).get(`/api/publico/carnets/${token}`); assert.equal(v.body.estado, 'vigente'); assert.equal(v.body.cedula, '•••• 1001');

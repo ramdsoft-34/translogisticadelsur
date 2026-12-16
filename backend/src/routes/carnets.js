@@ -39,6 +39,19 @@ r.post('/generar', operar, limite(30), async (req, res) => {
   await auditar(req, 'generar_carnets', { entidad: conductores.length === 1 ? 'Tercero' : '', entidadId: conductores.length === 1 ? conductores[0] : '', detalle: { cantidad: conductores.length } });
   res.status(s.trabajo ? 202 : 200).json(s);
 });
+// Vigencia propia para los elegidos; la de toda la empresa la cambia quien administra la configuración
+r.post('/vigencia', operar, limite(30), async (req, res) => {
+  const { conductores, vigencia } = ids(C.MAX_LOTE).extend({ vigencia: C.vigenciaSchema }).parse(req.body);
+  const s = await C.cambiarVigencia(req.empresaId, conductores, vigencia, req.usuario);
+  await auditar(req, 'vigencia_carnets', { entidad: conductores.length === 1 ? 'Tercero' : '', entidadId: conductores.length === 1 ? conductores[0] : '', detalle: { cantidad: conductores.length, vigencia } });
+  res.status(s.trabajo ? 202 : 200).json(s);
+});
+r.post('/vigencia/general', configurar, limite(10), async (req, res) => {
+  const { vigencia, respetar } = z.object({ vigencia: C.vigenciaGeneralSchema, respetar: z.boolean().default(true) }).parse(req.body);
+  const s = await C.cambiarVigenciaGeneral(req.empresaId, vigencia, respetar, req.usuario);
+  await auditar(req, 'vigencia_general_carnets', { detalle: { vigencia, respetar, carnets: s.trabajo.total } });
+  res.status(202).json(s);
+});
 r.post('/solicitar', operar, limite(20), async (req, res) => {
   const { conductores } = ids(C.MAX_LOTE).parse(req.body);
   const s = await C.solicitar(req.empresaId, conductores, req.usuario);
