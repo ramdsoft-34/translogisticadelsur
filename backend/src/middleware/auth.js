@@ -7,7 +7,7 @@
 // (tokenVersion) o su empresa fue desactivada, el token deja de servir.
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
-import { Usuario, Empresa } from '../models/index.js';
+import { Usuario, Empresa, SesionApp } from '../models/index.js';
 import { tienePermiso, permisosDe } from '../config/permisos.js';
 import { auditar } from '../services/auditoria.js';
 
@@ -16,9 +16,12 @@ export class ErrorHttp extends Error {
 }
 
 export function firmarToken(usuario) {
-  return jwt.sign({ sub: String(usuario._id), v: usuario.tokenVersion }, env.jwtSecret,
+  return jwt.sign({ sub: String(usuario._id), v: usuario.tokenVersion, w: usuario.versionWeb || 0 }, env.jwtSecret,
     { expiresIn: env.jwtExpires, algorithm: 'HS256' });
 }
+// App Sur Track: token corto atado a la sesión del celular (services/sesionesApp.js)
+export const firmarTokenApp = (usuario, sesion) => jwt.sign({ sub: String(usuario._id), v: usuario.tokenVersion, sa: String(sesion._id), g: sesion.generacion },
+  env.jwtSecret, { expiresIn: '30m', algorithm: 'HS256' });
 
 export const COOKIE_SESION = 'tls_sesion';
 const opcionesCookie = () => ({ httpOnly: true, secure: env.nodeEnv === 'production', sameSite: 'strict', path: '/api' });
@@ -52,6 +55,13 @@ export async function autenticar(req, _res, next) {
   }
   const usuario = await Usuario.findById(datos.sub).lean();
   if (!usuario || !usuario.activo || usuario.tokenVersion !== datos.v) throw new ErrorHttp(401, 'La sesión ya no es válida');
+  if (datos.sa) {
+    const sesion = await SesionApp.findById(datos.sa).select('usuario revocada generacion confirmada').lean();
+    if (!sesion || sesion.revocada || String(sesion.usuario) !== datos.sub) throw new ErrorHttp(401, 'La sesión ya no es válida');
+    // La app ya tiene los tokens nuevos: desde aquí el de renovación anterior no sirve
+    if (!sesion.confirmada && datos.g === sesion.generacion) await SesionApp.updateOne({ _id: sesion._id, generacion: datos.g }, { $set: { confirmada: true } });
+    req.sesionApp = sesion._id;
+  } else if ((usuario.versionWeb || 0) !== (datos.w || 0)) throw new ErrorHttp(401, 'La sesión ya no es válida');
   if (usuario.rol !== 'superadmin') {
     const empresa = await Empresa.findById(usuario.empresa).select('activa nombre').lean();
     if (!empresa?.activa) throw new ErrorHttp(403, 'La empresa está inactiva');

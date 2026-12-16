@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { EnVivo } from '../core/en-vivo.service';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../core/api.service';
 import { Auth } from '../core/auth.service';
@@ -292,7 +292,7 @@ export class Terceros {
   private rastreo = inject(Rastreo);
   readonly appConductores = computed(() => !!this.rastreo.estado()?.appConductores);
 
-  constructor() { this.cargar(); if (this.auth.tiene(P.VIAJES_VER)) this.rastreo.cargar(); }
+  constructor() { this.q = inject(ActivatedRoute).snapshot.queryParamMap.get('q') || ''; this.cargar(); if (this.auth.tiene(P.VIAJES_VER)) this.rastreo.cargar(); }
 
 
   // ── Paginación con carga progresiva ──

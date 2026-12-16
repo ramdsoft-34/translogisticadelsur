@@ -14,6 +14,8 @@ export const env = {
   jwtExpires: process.env.JWT_EXPIRES || '8h',
   // Dirección pública de la plataforma (enlace del QR de los soportes internos)
   urlPublica: (process.env.URL_PUBLICA || 'https://translogisticadelsur.com').replace(/\/$/, ''),
+  // Números personales o de pruebas: nunca se guardan como teléfono de un conductor
+  telefonosReservados: (process.env.TELEFONOS_RESERVADOS || '').split(',').map((s) => s.replace(/\D/g, '').slice(-10)).filter((s) => s.length === 10),
   corsOrigins: (process.env.CORS_ORIGINS || 'http://localhost:4200').split(',').map(s => s.trim()).filter(Boolean),
   // Puerta de integración del servidor de Cooespatrans (Sur Track); vacío = sin rastreo
   surTrack: {

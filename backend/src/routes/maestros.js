@@ -17,6 +17,7 @@ import { reglasDe, pesoPorTamano } from '../services/gestion/reglas.js';
 import { sincronizarDestinoViajes } from '../services/gestion/sincronizarDestino.js';
 import { nombreCompleto } from '../utils/nombres.js';
 import { alCambiarTercero, alCambiarVehiculo } from '../services/sincronizarMaestros.js';
+import { alUnirTerceros } from '../services/carnets/carnets.js';
 import { buscarDuplicados, unirTerceros, corregirNombres } from '../services/duplicados.js';
 
 const r = Router();
@@ -280,6 +281,7 @@ const unionTerceros = z.object({ conservar: z.string().refine(v => mongoose.isVa
 r.post('/duplicados/unir', permitir(P.CONFIG_GESTIONAR), async (req, res) => {
   const d = unionTerceros.parse(req.body);
   const x = await unirTerceros(req.empresaId, d.conservar, d.quitar, req.usuario._id);
+  await alUnirTerceros(req.empresaId, d.conservar, d.quitar, req.usuario.nombre).catch((e) => console.error('[carnets]', e));
   await auditar(req, 'unir_terceros', { entidad: 'Tercero', entidadId: x.conservado._id, detalle: x });
   res.json(x);
 });

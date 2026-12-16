@@ -6,6 +6,7 @@ const pagina = (permisos: string[], cargar: () => Promise<any>) => ({ canActivat
 
 export const routes: Routes = [
   // Pública: el QR del soporte interno lleva aquí
+  { path: 'c/:token', loadComponent: () => import('./pages/validar-carnet').then(m => m.ValidarCarnet) },
   { path: 'verificar/:codigo', loadComponent: () => import('./pages/verificar').then(m => m.Verificar) },
   // Fase 11: enlace de la relación de cobro que recibe la empresa (sin sesión)
   // Pública: política de privacidad que se registra en Meta (WhatsApp Business)
@@ -26,6 +27,7 @@ export const routes: Routes = [
       { path: 'whatsapp/mensajes', ...pagina([P.RNDC_OPERAR, P.CONFIG_GESTIONAR], () => import('./pages/mensajes-whatsapp').then(m => m.MensajesWhatsapp)) },
       { path: 'rndc/correos', ...pagina([P.RNDC_OPERAR], () => import('./pages/manifiestos').then(m => m.Manifiestos)), data: { permisos: [P.RNDC_OPERAR], vista: 'correos' } },
       { path: 'conductores', ...pagina([P.MAESTROS_VER], () => import('./pages/terceros').then(m => m.Terceros)) },
+      { path: 'carnets', ...pagina([P.MAESTROS_EDITAR], () => import('./pages/carnets').then(m => m.Carnets)) },
       { path: 'pago-conductores', ...pagina([P.LIQUIDACION_VER], () => import('./pages/pago-conductores').then(m => m.PagoConductores)) },
       { path: 'contabilidad', ...pagina([P.LIQUIDACION_VER], () => import('./pages/contabilidad').then(m => m.Contabilidad)) },
       { path: 'viajes-empresa', redirectTo: 'viajes' },

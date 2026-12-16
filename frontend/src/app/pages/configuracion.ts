@@ -17,17 +17,18 @@ import { Autorizaciones } from '../shared/autorizaciones';
 import { ConfigCorreo } from '../shared/config-correo';
 import { ConfigWhatsapp } from '../shared/config-whatsapp';
 import { LogoEmpresa } from '../shared/logo-empresa';
+import { DisenoCarnet } from '../shared/diseno-carnet';
 import { LogoPrincipal } from '../shared/logo-principal';
 import { PdfSeguro } from '../shared/pdf-seguro';
 import { Confirmar } from '../shared/confirmar';
 import { filtrar } from '../shared/filtro';
 import { RndcClave } from '../core/rndc-clave.service';
 
-type Pestana = 'rndc' | 'reglas' | 'correo' | 'whatsapp' | 'logo-empresa' | 'logo' | 'seguros' | 'rastreo' | 'usuarios' | 'autorizaciones' | 'importar' | 'auditoria';
+type Pestana = 'rndc' | 'reglas' | 'correo' | 'whatsapp' | 'logo-empresa' | 'logo' | 'carnets' | 'seguros' | 'rastreo' | 'usuarios' | 'autorizaciones' | 'importar' | 'auditoria';
 
 @Component({
   selector: 'app-configuracion',
-  imports: [FormsModule, Modal, Icono, SelectorMunicipio, VisorAuditoria, ConfigCorreo, ConfigWhatsapp, LogoEmpresa, LogoPrincipal, PdfSeguro, ReglasEmpresa, Autorizaciones, Confirmar, ...FORMATOS, Paginador],
+  imports: [FormsModule, Modal, Icono, SelectorMunicipio, VisorAuditoria, ConfigCorreo, ConfigWhatsapp, LogoEmpresa, LogoPrincipal, DisenoCarnet, PdfSeguro, ReglasEmpresa, Autorizaciones, Confirmar, ...FORMATOS, Paginador],
   template: `
     <div class="pagina-cab"><div><h1>Configuración</h1><p class="sutil">{{ auth.usuario()?.empresa?.nombre }}</p></div></div>
     <div class="pestanas">
@@ -36,6 +37,7 @@ type Pestana = 'rndc' | 'reglas' | 'correo' | 'whatsapp' | 'logo-empresa' | 'log
       @if (auth.tiene(P.CONFIG_GESTIONAR)) { <button [class.activa]="pestana() === 'correo'" (click)="ir('correo')">Correo</button> }
       @if (auth.tiene(P.CONFIG_GESTIONAR)) { <button [class.activa]="pestana() === 'whatsapp'" (click)="ir('whatsapp')">WhatsApp</button> }
       @if (auth.tiene(P.CONFIG_GESTIONAR)) { <button [class.activa]="pestana() === 'logo-empresa'" (click)="ir('logo-empresa')">Logo de la empresa</button> }
+      @if (auth.tiene(P.CONFIG_GESTIONAR)) { <button [class.activa]="pestana() === 'carnets'" (click)="ir('carnets')">Personalización de carnets</button> }
       @if (auth.tiene(P.CONFIG_GESTIONAR)) { <button [class.activa]="pestana() === 'logo'" (click)="ir('logo')">Soporte interno</button> }
       @if (auth.tiene(P.CONFIG_GESTIONAR)) { <button [class.activa]="pestana() === 'seguros'" (click)="ir('seguros')" title="Encabezado del soporte interno de los viajes marcados como seguro">Seguros</button> }
       @if (auth.tiene(P.CONFIG_GESTIONAR)) { <button [class.activa]="pestana() === 'rastreo'" (click)="ir('rastreo')">Rastreo GPS</button> }
@@ -253,6 +255,7 @@ type Pestana = 'rndc' | 'reglas' | 'correo' | 'whatsapp' | 'logo-empresa' | 'log
         <app-auditoria />
       }
       @case ('logo-empresa') { <app-logo-principal /> }
+      @case ('carnets') { <app-diseno-carnet /> }
       @case ('logo') { <app-logo-empresa /> }
       @case ('seguros') { <app-pdf-seguro /> }
       @case ('rastreo') {
@@ -383,7 +386,7 @@ export class Configuracion {
 
   // Pestaña inicial desde el enlace (p. ej. Importar datos → ?tab=importar)
   readonly tab = input<Pestana | ''>('');
-  ngOnInit() { this.clave.cargarEstado(true); const t = this.tab(); this.ir(t && ['rndc', 'reglas', 'correo', 'whatsapp', 'logo-empresa', 'logo', 'seguros', 'rastreo', 'usuarios', 'autorizaciones', 'importar', 'auditoria'].includes(t) ? t as Pestana : this.pestana()); }
+  ngOnInit() { this.clave.cargarEstado(true); const t = this.tab(); this.ir(t && ['rndc', 'reglas', 'correo', 'whatsapp', 'logo-empresa', 'logo', 'carnets', 'seguros', 'rastreo', 'usuarios', 'autorizaciones', 'importar', 'auditoria'].includes(t) ? t as Pestana : this.pestana()); }
 
   constructor() {
     this.api.get<any>('/rndc/catalogos').then(c => this.naturaleza.set(Object.entries(c.naturaleza))).catch(() => {});

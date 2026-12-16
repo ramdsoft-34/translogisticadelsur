@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { ZodError } from 'zod';
 import { env } from '../config/env.js';
+import { campoVisible } from '../utils/zodEspanol.js';
 
 export function noEncontrado(_req, res) {
   res.status(404).json({ error: 'Ruta no encontrada' });
@@ -11,7 +12,7 @@ export function manejarErrores(err, _req, res, _next) {
   if (err instanceof ZodError) {
     return res.status(400).json({
       error: 'Datos inválidos',
-      detalles: err.issues.map(i => `${i.path.join('.') || 'dato'}: ${i.message}`),
+      detalles: err.issues.map(i => `${campoVisible(i.path)}: ${i.message}`),
     });
   }
   if (err instanceof mongoose.Error.ValidationError) {

@@ -1,0 +1,290 @@
+// Carnets de conductores: diseño por empresa, generación, pedido de datos a la app (simulada), envíos del conductor,
+// aislamiento entre empresas, permisos, archivos falsos y validación pública del QR. Base de datos propia de prueba.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = crypto.randomBytes(32).toString('hex');
+process.env.MONGODB_URI = (process.env.MONGODB_URI_TEST || 'mongodb://127.0.0.1:27017/translogisticadelsur_test').replace(/\/[^/]+$/, '/translogisticadelsur_carnets_test');
+process.env.RNDC_PERMITIR_PRODUCCION = 'false';
+process.env.RNDC_PERMITIR_PRUEBAS = 'false';
+process.env.RNDC_LLAVE_MAESTRA = crypto.randomBytes(32).toString('base64');
+process.env.ARCHIVO_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'carnets-'));
+
+// App Sur Track simulada
+const ap = { cuentas: [['1001', 'activo'], ['1002', 'invitado']], estados: new Map(), archivos: new Map(), envios: [], foto: null, caida: false, clave: crypto.randomBytes(24).toString('hex') };
+ap.servidor = http.createServer((req, res) => {
+  const partes = [];
+  req.on('data', (c) => partes.push(c));
+  req.on('end', () => {
+    const json = (st, b) => { res.writeHead(st, { 'content-type': 'application/json' }); res.end(JSON.stringify(b)); };
+    if (ap.caida) return json(503, { error: 'caída' });
+    if (req.headers['x-integracion-clave'] !== ap.clave) return json(401, { error: 'clave' });
+    const u = new URL(req.url, 'http://x'); const p = u.pathname.replace('/api/integracion/carnets', '').split('/').filter(Boolean); const cuerpo = Buffer.concat(partes);
+    if (p[0] === 'cuentas') return json(200, ap.cuentas.map(([cedula, estado]) => ({ cedula, estado })));
+    if (p[0] === 'envios' && p[2] === 'foto') { res.writeHead(200, { 'content-type': 'image/jpeg' }); return res.end(ap.foto); }
+    if (p[0] === 'envios') return json(200, ap.envios.filter((e) => new Date(e.enviadoEn) > new Date(u.searchParams.get('desde'))));
+    if (p[1] === 'archivos') { ap.archivos.set(`${p[0]}/${p[2]}/${u.searchParams.get('version')}`, cuerpo); res.writeHead(204); return res.end(); }
+    const b = JSON.parse(cuerpo.toString()); ap.estados.set(p[0], b); (ap.avisos ||= []).push([p[0], b.aviso]); json(200, { version: b.version });
+  });
+});
+await new Promise((r) => ap.servidor.listen(0, '127.0.0.1', r));
+process.env.SURTRACK_APP_INTEGRACION_URL = `http://127.0.0.1:${ap.servidor.address().port}/api/integracion`;
+process.env.SURTRACK_APP_INTEGRACION_CLAVE = ap.clave;
+
+const { default: request } = await import('supertest');
+const mongoose = (await import('mongoose')).default;
+const bcrypt = (await import('bcryptjs')).default;
+const { default: sharp } = await import('sharp');
+const { PDFDocument } = await import('pdf-lib');
+const { conectar } = await import('../src/db.js');
+const { crearApp } = await import('../src/app.js');
+const M = await import('../src/models/index.js');
+const S = await import('../src/models/sst.js');
+const K = await import('../src/models/carnets.js');
+const C = await import('../src/services/carnets/carnets.js');
+const motor = await import('../src/services/carnets/motor.js');
+
+const app = crearApp();
+const CLAVE = `Prueba${crypto.randomInt(100000, 999999)}`;
+const s = {};
+const login = async (email) => { const r = await request(app).post('/api/auth/login').send({ email, password: CLAVE }); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.token; };
+const con = (t) => ({
+  get: (u) => request(app).get(u).set('Authorization', `Bearer ${t}`),
+  post: (u, b) => request(app).post(u).set('Authorization', `Bearer ${t}`).send(b),
+  put: (u, b) => request(app).put(u).set('Authorization', `Bearer ${t}`).send(b),
+  foto: (u, b, tipo = 'image/jpeg') => request(app).put(u).set('Authorization', `Bearer ${t}`).set('Content-Type', tipo).send(b),
+});
+const foto = (w = 900, h = 1200, color = '#8899aa') => sharp({ create: { width: w, height: h, channels: 3, background: color } }).jpeg().toBuffer();
+const conductor = (empresa, numId, extra = {}) => M.Tercero.create({ empresa, tipoId: 'C', numId, nombres: 'CARLOS ANDRES', apellido1: 'BENAVIDES', apellido2: 'ORTEGA', roles: ['conductor'], ...extra });
+const DATOS = { rh: 'O+', eps: 'Emssanar', arl: 'Positiva', emergencia: { nombre: 'María Ortega', parentesco: 'Madre', telefono: '318 765 4321' }, licenciaCategoria: 'C2', licenciaVence: '2030-05-10' };
+const estado = async (id, quien = s.a) => (await quien.get(`/api/carnets/${id}`)).body;
+
+before(async () => {
+  await conectar(process.env.MONGODB_URI);
+  await mongoose.connection.dropDatabase();
+  await Promise.all([...Object.values(M), ...Object.values(S), ...Object.values(K)].filter((x) => x?.syncIndexes).map((m) => m.syncIndexes()));
+  await M.Usuario.create({ nombre: 'Super', email: 'super@c.test', rol: 'superadmin', passwordHash: await bcrypt.hash(CLAVE, 10) });
+  const sa = con(await login('super@c.test'));
+  for (const [k, nit] of [['A', '901111222'], ['B', '901333444']]) {
+    const r = await sa.post('/api/admin/empresas', { nombre: `Transportes ${k}`, nit, dv: '1', ciudad: 'Cali', telefono: '3104567890', administrador: { nombre: `Admin ${k}`, email: `admin${k.toLowerCase()}@c.test`, password: CLAVE } });
+    assert.equal(r.status, 201, JSON.stringify(r.body)); s[`empresa${k}`] = r.body.empresa._id;
+  }
+  await M.Empresa.updateOne({ _id: s.empresaA }, { $set: { 'rastreo.surTrack': true } });
+  s.a = con(await login('admina@c.test')); s.b = con(await login('adminb@c.test')); s.super = sa;
+  for (const rol of ['consulta', 'manifiestos']) { await s.a.post('/api/usuarios', { nombre: `Usuario ${rol}`, email: `${rol}@c.test`, rol, password: CLAVE }); s[rol] = con(await login(`${rol}@c.test`)); }
+  s.t1 = String((await conductor(s.empresaA, '1001'))._id);
+  s.t2 = String((await conductor(s.empresaA, '1002', { nombres: 'LUIS' }))._id);
+  s.t3 = String((await conductor(s.empresaA, '1003', { nombres: 'ANA' }))._id);
+  s.tb = String((await conductor(s.empresaB, '1001'))._id);
+  ap.foto = await foto(700, 900, '#446688');
+});
+after(async () => { await mongoose.disconnect(); ap.servidor.close(); });
+
+test('las cuatro plantillas dibujan frente y reverso, sin nombrar a la plataforma, y con textos larguísimos', async () => {
+  const { dibujarCara } = await import('../src/services/carnets/plantillas.js');
+  for (const p of ['nocturno', 'oficial', 'cartel', 'clasico']) {
+    const d = motor.disenoBase(p); motor.disenoSchema.parse(d);
+    assert.doesNotMatch(JSON.stringify(d), /translog/i);
+    const largo = { ...motor.EJEMPLO, nombres: 'Maximiliano Alexander De Jesús', apellidos: 'Benavides-Montenegro Castellanos', eps: 'X'.repeat(60), emergencia: { nombre: 'Nombre muy largo '.repeat(5), telefono: '3001112233' } };
+    const r = await motor.dibujarCarnet(motor.prepararDatos(d, largo, { nombre: 'Empresa con un nombre bastante largo S.A.S.', nit: '1', telefono: '' }, null, motor.fotoEjemplo()), 1);
+    const m = await sharp(r.frente).metadata();
+    assert.deepEqual([m.width, m.height], p === 'oficial' ? [856, 540] : [540, 856]);
+    // Nada que escriba una persona puede meterse como código dentro del dibujo
+    const malo = dibujarCara(motor.prepararDatos(d, { ...motor.EJEMPLO, nombres: '"><script>x</script>', cargo: '<image href="file:///etc/passwd"/>' }, { nombre: '<svg onload=1>' }, null, motor.fotoEjemplo()), 'frente');
+    assert.doesNotMatch(malo, /script|passwd|onload/);
+  }
+});
+
+test('diseño: cada empresa el suyo, validado, y con vista previa sin guardar', async () => {
+  const d = (await s.a.get('/api/carnets/diseno')).body;
+  assert.equal(d.guardado, false); assert.equal(d.catalogo.plantillas.length, 4);
+  const nuevo = { ...d.catalogo.plantillas.find((p) => p.id === 'nocturno').base, vigenciaMeses: 24 };
+  nuevo.colores = { ...nuevo.colores, acento: '#FF8800' };
+  const pv = await s.a.post('/api/carnets/diseno/previa', { diseno: nuevo });
+  assert.equal(pv.status, 200, JSON.stringify(pv.body)); assert.ok(pv.body.frente.length > 5000);
+  assert.equal((await s.a.get('/api/carnets/diseno')).body.guardado, false);
+  assert.equal((await s.a.put('/api/carnets/diseno', { diseno: nuevo })).status, 200);
+  assert.equal((await s.a.get('/api/carnets/diseno')).body.diseno.colores.acento, '#ff8800');
+  assert.equal((await s.b.get('/api/carnets/diseno')).body.diseno.plantilla, 'clasico');
+  assert.equal(Object.keys((await s.a.get('/api/carnets/diseno/muestras')).body).length, 4);
+  for (const malo of [{ plantilla: '../x' }, { letra: 'Comic Sans' }, { colores: { ...nuevo.colores, principal: 'red;}' } }, { frente: ['cedula', 'rh', 'licencia', 'numero'] }, { frente: ['cedula', 'cedula'] }, { frente: ['emergencia'] },
+    { reverso: ['eps', 'arl', 'rh', 'cargo', 'placa', 'telefono', 'numero', 'emergencia'] }, { vigenciaMeses: 0 }, { textos: { ...nuevo.textos, mensaje: 'x'.repeat(500) } }]) {
+    assert.equal((await s.a.put('/api/carnets/diseno', { diseno: { ...nuevo, ...malo } })).status, 400, JSON.stringify(malo));
+  }
+  assert.equal((await s.a.post('/api/carnets/diseno/previa', { diseno: nuevo, logo: 'data:image/png;base64,AAAA' })).status, 400);
+  assert.equal((await s.a.post('/api/carnets/diseno/previa', { diseno: nuevo, logo: 'https://sitio.com/logo.png' })).status, 400);
+});
+
+test('permisos: consulta y superadmin no entran; manifiestos opera pero no cambia el diseño', async () => {
+  assert.equal((await request(app).get('/api/carnets')).status, 401);
+  assert.equal((await s.consulta.get('/api/carnets')).status, 403);
+  assert.equal((await s.super.get('/api/carnets')).status, 403);
+  assert.equal((await s.manifiestos.get('/api/carnets?grupo=todos')).status, 200);
+  assert.equal((await s.manifiestos.get('/api/carnets/diseno')).status, 403);
+  assert.equal((await s.manifiestos.put('/api/carnets/diseno', {})).status, 403);
+});
+
+test('generar sin datos: pide al conductor por la app una sola vez; el que no tiene app queda señalado', async () => {
+  ap.avisos = [];
+  const r = await s.a.post('/api/carnets/generar', { conductores: [s.t1] });
+  assert.equal(r.status, 409); assert.match(r.body.error, /Falta: .*foto.*Se lo pedimos/);
+  assert.deepEqual(ap.avisos, [[s.t1, 'solicitud']]);
+  assert.ok(ap.estados.get(s.t1).faltan.includes('rh')); assert.equal(ap.estados.get(s.t1).faltaFoto, true);
+  assert.match((await s.a.post('/api/carnets/generar', { conductores: [s.t1] })).body.error, /Ya se lo habíamos pedido/);
+  assert.equal(ap.avisos.length, 1);
+  assert.match((await s.a.post('/api/carnets/generar', { conductores: [s.t3] })).body.error, /no tiene la app/);
+  const l = (await s.a.get('/api/carnets?grupo=todos')).body;
+  assert.deepEqual([l.total, l.resumen.incompleto, l.resumen.sin_app, l.resumen.solicitado], [3, 3, 2, 1]);
+  assert.deepEqual(l.items.map((x) => [x.cedula, x.app]).sort(), [['1001', 'activo'], ['1002', 'invitado'], ['1003', 'sin_cuenta']]);
+});
+
+test('el conductor envía sus datos y su foto: llegan solos, completan lo vacío y lo distinto lo decide la oficina', async () => {
+  await M.Tercero.updateOne({ empresa: s.empresaA, _id: s.t1 }, { $set: { celular: '3001112233', 'licencia.categoria': 'C1' } });
+  ap.envios.push({ id: 'a'.repeat(24), terceroId: s.t1, enviadoEn: new Date().toISOString(), conFoto: true, datos: { ...DATOS, telefono: '3209998877', rh: 'O+' } });
+  assert.equal((await s.a.post('/api/carnets/sincronizar')).body.nuevos, 1);
+  assert.equal((await s.a.post('/api/carnets/sincronizar')).body.nuevos, 0);
+  const d = await estado(s.t1);
+  assert.equal(d.estado, 'por_generar'); assert.equal(d.foto.origen, 'app'); assert.equal(d.datos.rh, 'O+'); assert.equal(d.datos.emergencia.telefono, '3187654321');
+  assert.equal(d.datos.telefono, '3001112233'); assert.equal(d.datos.licenciaCategoria, 'C1'); assert.equal(d.datos.licenciaVence, '2030-05-10');
+  assert.equal(d.propuestas.telefono, '3209998877'); assert.equal(d.propuestas.licenciaCategoria, 'C2');
+  const r = await s.a.post(`/api/carnets/${s.t1}/propuesta`, { aceptar: true });
+  assert.equal(r.body.datos.licenciaCategoria, 'C2'); assert.equal(r.body.propuestas, null);
+  assert.equal((await M.Tercero.findOne({ empresa: s.empresaA, _id: s.t1 })).celular, '3209998877');
+});
+
+test('generar: número consecutivo, imágenes, PDF de tamaño real y entrega a la app', async () => {
+  ap.avisos = [];
+  const r = await s.a.post('/api/carnets/generar', { conductores: [s.t1] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.detalle.numero, '0001'); assert.equal(r.body.detalle.estado, 'en_app');
+  assert.equal(new Date(r.body.detalle.vence).getUTCFullYear() - new Date(r.body.detalle.expedido).getUTCFullYear(), 2);
+  for (const c of ['frente', 'reverso', 'pdf']) assert.ok(ap.archivos.get(`${s.t1}/${c}/1`).length > 5000);
+  assert.deepEqual(ap.avisos, [[s.t1, 'listo']]);
+  const pdf = await s.a.get(`/api/carnets/${s.t1}/archivo/pdf?descargar=1`).buffer(true).parse((x, cb) => { const b = []; x.on('data', (y) => b.push(y)); x.on('end', () => cb(null, Buffer.concat(b))); });
+  const doc = await PDFDocument.load(pdf.body); assert.equal(doc.getPageCount(), 2);
+  assert.ok(Math.abs(doc.getPage(0).getWidth() - 153.07) < .1); assert.match(pdf.headers['content-disposition'], /attachment; filename="Carnet-0001-Carlos-Andres-Benavides\.pdf"/);
+  const img = await s.a.get(`/api/carnets/${s.t1}/archivo/frente`); assert.equal((await sharp(img.body).metadata()).width, 1080);
+  // Regenerar conserva el número: nunca hay dos carnets de la misma persona
+  const otra = await s.a.post('/api/carnets/generar', { conductores: [s.t1] }); assert.equal(otra.body.detalle.numero, '0001');
+  assert.equal(await K.CarnetConductor.countDocuments({ empresa: s.empresaA, tercero: s.t1 }), 1);
+});
+
+test('foto y datos desde la web; un campo vacío no borra; SG-SST se actualiza si la persona ya está allá', async () => {
+  const col = await S.SstColaborador.create({ empresa: s.empresaA, tercero: s.t2, tipo: 'conductor', cargo: 'Conductor de tractomula' });
+  assert.equal((await s.a.put(`/api/carnets/${s.t2}`, { ...DATOS, telefono: '3150001122' })).status, 200);
+  const c = await S.SstColaborador.findOne({ empresa: s.empresaA, _id: col._id }).lean();
+  assert.equal(c.seguridadSocial.eps, 'Emssanar'); assert.equal(c.contactoEmergencia.nombre, 'María Ortega');
+  const d = (await s.a.put(`/api/carnets/${s.t2}`, { eps: '', rh: '', telefono: '' })).body; assert.equal(d.datos.eps, 'Emssanar'); assert.equal(d.datos.rh, 'O+');
+  assert.equal(d.datos.cargo, 'Conductor de tractomula'); assert.equal(d.estado, 'sin_foto');
+  for (const malo of [{ rh: 'X' }, { licenciaVence: '2026-02-31' }, { telefono: '12' }, { emergencia: { nombre: { $gt: '' }, telefono: '' } }]) assert.equal((await s.a.put(`/api/carnets/${s.t2}`, malo)).status, 400, JSON.stringify(malo));
+  assert.equal((await s.a.foto(`/api/carnets/${s.t2}/foto`, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).status, 400);
+  assert.equal((await s.a.foto(`/api/carnets/${s.t2}/foto`, await foto(100, 100))).status, 400);
+  assert.equal((await s.a.foto(`/api/carnets/${s.t2}/foto`, await foto(3000, 4000))).body.estado, 'por_generar');
+  const conGps = await sharp(await foto()).withExif({ IFD0: { Artist: 'secreto' } }).jpeg().toBuffer();
+  await s.a.foto(`/api/carnets/${s.t2}/foto`, conGps);
+  assert.equal((await sharp((await s.a.get(`/api/carnets/${s.t2}/foto`)).body).metadata()).exif, undefined, 'la foto guardada no lleva datos ocultos');
+});
+
+test('varios a la vez: genera los completos, informa el resto, y no repite números', async () => {
+  for (const n of [2001, 2002, 2003]) { const t = await conductor(s.empresaA, String(n)); await s.a.put(`/api/carnets/${t._id}`, DATOS); await s.a.foto(`/api/carnets/${t._id}/foto`, await foto()); }
+  const ids = (await s.a.get('/api/carnets?grupo=todos&soloIds=1')).body.ids; assert.equal(ids.length, 6);
+  const r = await s.a.post('/api/carnets/generar', { conductores: ids }); assert.equal(r.status, 202);
+  assert.equal((await s.a.post('/api/carnets/generar', { conductores: ids })).status, 409);
+  await C.esperarCola(s.empresaA); await new Promise((x) => setTimeout(x, 50));
+  const l = (await s.a.get('/api/carnets?grupo=todos')).body;
+  assert.deepEqual([l.trabajo.hechos, l.trabajo.generados, l.trabajo.sinApp, l.trabajo.errores.length, !!l.trabajo.fin], [6, 5, 1, 0, true]);
+  const nums = l.items.map((x) => x.numero).filter(Boolean); assert.equal(new Set(nums).size, 5);
+  assert.deepEqual([l.resumen.en_app, l.resumen.generado, l.resumen.con, l.resumen.sin], [1, 4, 5, 1]);
+  const h = await s.a.post('/api/carnets/descargar', { conductores: ids, modo: 'hoja' }).buffer(true).parse((x, cb) => { const b = []; x.on('data', (y) => b.push(y)); x.on('end', () => cb(null, Buffer.concat(b))); });
+  assert.equal((await PDFDocument.load(h.body)).getPageCount(), 2);
+});
+
+test('cambiar la plantilla actualiza los carnets ya hechos y la app recibe la misma, con igual número y fechas', async () => {
+  const antes = await estado(s.t1); const d = (await s.a.get('/api/carnets/diseno')).body;
+  const oficial = d.catalogo.plantillas.find((p) => p.id === 'oficial').base;
+  assert.equal((await s.a.put('/api/carnets/diseno', { diseno: oficial })).body.porActualizar, 5);
+  await C.esperarCola(s.empresaA);
+  const x = await estado(s.t1); assert.deepEqual([x.numero, x.vence, x.estado], [antes.numero, antes.vence, 'en_app']); assert.equal(x.version, antes.version + 1);
+  const m = await sharp(ap.archivos.get(`${s.t1}/frente/${x.version}`)).metadata(); assert.ok(m.width > m.height, 'la app tiene la plantilla horizontal');
+  assert.equal(ap.estados.get(s.t1).vertical, false);
+  // El dato cambió después de imprimir: se avisa, no se cambia solo
+  assert.equal((await s.a.put(`/api/carnets/${s.t1}`, { rh: 'A-' })).body.desactualizado, true);
+  assert.equal((await s.a.post('/api/carnets/generar', { conductores: [s.t1] })).body.detalle.desactualizado, false);
+});
+
+test('validación pública del QR: lo mínimo, sin cédula completa, y cambia al anular', async () => {
+  const { token } = await K.CarnetConductor.findOne({ empresa: s.empresaA, tercero: s.t1 }).lean(); assert.match(token, /^[a-f0-9]{32}$/);
+  const v = await request(app).get(`/api/publico/carnets/${token}`); assert.equal(v.body.estado, 'vigente'); assert.equal(v.body.cedula, '•••• 1001');
+  for (const k of ['rh', 'eps', 'emergencia', 'telefono']) assert.equal(v.body[k], undefined);
+  assert.equal((await request(app).get(`/api/publico/carnets/${token}/foto`)).status, 200);
+  assert.equal((await request(app).get(`/api/publico/carnets/${'0'.repeat(32)}`)).status, 404);
+  assert.equal((await request(app).get('/api/publico/carnets/%7B%22$ne%22:1%7D')).status, 404);
+  assert.equal((await s.a.post(`/api/carnets/${s.t1}/anular`, { motivo: 'Ya no trabaja aquí' })).body.estado, 'anulado');
+  assert.equal((await request(app).get(`/api/publico/carnets/${token}`)).body.estado, 'anulado');
+  assert.equal((await request(app).get(`/api/publico/carnets/${token}/foto`)).status, 404);
+  assert.equal(ap.estados.get(s.t1).estado, 'anulado');
+  assert.equal((await s.a.post('/api/carnets/generar', { conductores: [s.t1] })).status, 409);
+  assert.equal((await s.a.post(`/api/carnets/${s.t1}/reactivar`)).body.estado, 'en_app');
+});
+
+test('aislamiento: otra empresa no ve, no cambia ni descarga nada', async () => {
+  for (const u of ['', '/foto', '/archivo/frente', '/archivo/pdf']) assert.equal((await s.b.get(`/api/carnets/${s.t1}${u}`)).status, 404, u);
+  assert.equal((await s.b.put(`/api/carnets/${s.t1}`, { rh: 'B+' })).status, 404);
+  assert.equal((await s.b.foto(`/api/carnets/${s.t1}/foto`, await foto())).status, 404);
+  assert.equal((await s.b.post('/api/carnets/descargar', { conductores: [s.t1] })).status, 409);
+  assert.equal((await s.b.post('/api/carnets/generar', { conductores: [s.t1] })).status, 404);
+  assert.equal((await s.b.get('/api/carnets?grupo=todos')).body.total, 1);
+  for (const u of ['/api/carnets/xyz', '/api/carnets?limite=99999', `/api/carnets/${s.t1}/archivo/..%2F..%2Fetc`]) assert.equal((await s.a.get(u)).status, 400, u);
+});
+
+test('si la app no responde, la web sigue y lo entrega después', async () => {
+  ap.caida = true; C.olvidarCuentas();
+  const r = await s.a.post('/api/carnets/generar', { conductores: [s.t1] }); assert.equal(r.status, 200); assert.equal(r.body.detalle.estado, 'generado');
+  assert.equal((await s.a.get('/api/carnets?grupo=todos')).body.conApp, false);
+  ap.caida = false; C.olvidarCuentas(); await C.ronda();
+  assert.equal((await estado(s.t1)).estado, 'en_app');
+});
+
+test('el vencimiento de la licencia se imprime tal como está guardado', () => {
+  for (const f of ['2028-04-10T00:00:00Z', '2028-04-10T05:00:00Z', '2028-04-10T12:00:00Z']) assert.equal(motor.diaCorto(f), '10/04/2028');
+});
+
+test('varios clics seguidos en Generar: todos responden, con el mismo número', async () => {
+  const r = await Promise.all(Array(6).fill(0).map(() => s.a.post('/api/carnets/generar', { conductores: [s.t1] })));
+  assert.deepEqual([...new Set(r.map((x) => x.status))], [200]);
+  assert.equal(new Set(r.map((x) => x.body.detalle.numero)).size, 1);
+});
+
+test('un teléfono reservado no se asigna ni desde la web ni desde la app', async () => {
+  const { env } = await import('../src/config/env.js');
+  env.telefonosReservados.push('3000000001');
+  const antes = (await M.Tercero.findOne({ empresa: s.empresaA, _id: s.t3 })).celular;
+  assert.equal((await s.a.put(`/api/carnets/${s.t3}`, { telefono: '57 300 000 0001' })).status, 400);
+  ap.envios.push({ id: 'e'.repeat(24), terceroId: s.t3, enviadoEn: new Date(Date.now() + 5000).toISOString(), conFoto: false, datos: { ...DATOS, telefono: '3000000001', rh: 'A+' } });
+  await s.a.post('/api/carnets/sincronizar');
+  assert.equal((await estado(s.t3)).datos.rh, 'A+');
+  assert.equal((await M.Tercero.findOne({ empresa: s.empresaA, _id: s.t3 })).celular, antes);
+  env.telefonosReservados.pop();
+});
+
+test('al unir dos registros de la misma persona queda un solo carnet', async () => {
+  const { alUnirTerceros } = await import('../src/services/carnets/carnets.js');
+  const { CarnetConductor } = await import('../src/models/carnets.js');
+  const mongoose = (await import('mongoose')).default;
+  const [a, b] = [new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId()];
+  await CarnetConductor.create({ empresa: s.empresaA, tercero: a, rh: 'B+', numero: '9001', token: 't'.repeat(32) });
+  await alUnirTerceros(s.empresaA, b, [a], 'Prueba');
+  assert.equal((await CarnetConductor.findOne({ empresa: s.empresaA, tercero: b })).numero, '9001');
+  const c = new mongoose.Types.ObjectId();
+  await CarnetConductor.create({ empresa: s.empresaA, tercero: c, eps: 'Emssanar', numero: '9002', token: 'u'.repeat(32) });
+  await alUnirTerceros(s.empresaA, b, [c], 'Prueba');
+  assert.equal((await CarnetConductor.findOne({ empresa: s.empresaA, tercero: b })).eps, 'Emssanar');
+  assert.ok((await CarnetConductor.findOne({ empresa: s.empresaA, tercero: c })).anulado.en);
+  await CarnetConductor.deleteMany({ empresa: s.empresaA, numero: /^900/ });
+});

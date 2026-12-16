@@ -1,0 +1,46 @@
+// Carnets de conductores: un diseño por empresa y un carnet por conductor.
+// Los datos de la persona viven en Terceros y en SG-SST; aquí solo va lo que no existe allá (RH, foto y lo del carnet).
+import mongoose from 'mongoose';
+import { tenantPlugin } from './tenantPlugin.js';
+
+const { Schema } = mongoose;
+const modelo = (n, s) => mongoose.models[n] || mongoose.model(n, s);
+const str = (o = {}) => ({ type: String, trim: true, default: '', ...o });
+const fecha = { type: Date, default: null };
+
+const disenoSchema = new Schema({
+  diseno: { type: Schema.Types.Mixed, default: null },            // ver disenoSchema en services/carnets/motor.js
+  logo: { type: String, default: '', select: false },             // logo solo para el carnet; vacío = el de la empresa
+  version: { type: Number, default: 1 },                          // sube con cada cambio: los carnets viejos se redibujan
+  consecutivo: { type: Number, default: 0 },
+  enviosHasta: fecha,                                             // último envío traído de la app
+  actualizadoPor: { type: Schema.Types.ObjectId, ref: 'Usuario', default: null },
+}, { timestamps: true, minimize: false });
+disenoSchema.plugin(tenantPlugin);
+
+const carnetSchema = new Schema({
+  tercero: { type: Schema.Types.ObjectId, ref: 'Tercero', required: true },
+  numero: str(),                                                  // se asigna al generar y no cambia
+  token: str(),                                                   // código del QR: aleatorio, no dice nada de la persona
+  rh: str(),
+  // Solo si la persona no tiene perfil de SG-SST (si lo tiene, estos datos se leen y se guardan allá)
+  eps: str(), arl: str(), cargo: str(), emergencia: { nombre: str(), parentesco: str(), telefono: str() },
+  foto: { archivo: str(), fecha, origen: str(), por: str() },
+  autorizoEn: fecha,                                              // el conductor autorizó el uso de su foto y sus datos en la app
+  expedido: fecha, vence: fecha, generadoPor: str(),
+  impreso: { type: Schema.Types.Mixed, default: null },           // datos con los que se hizo el carnet
+  huella: str(), version: { type: Number, default: 0 }, disenoVersion: { type: Number, default: 0 },
+  anulado: { en: fecha, por: str(), motivo: str() },
+  app: { solicitadoEn: fecha, version: { type: Number, default: 0 }, entregadoEn: fecha },
+  // Lo que el conductor envió distinto a lo que ya hay en su registro: lo decide la oficina
+  propuesta: { licenciaCategoria: str(), licenciaVence: fecha, telefono: str(), en: fecha },
+  recibidoEn: fecha, ultimoEnvio: str(),
+  historial: [{ _id: false, en: Date, por: String, que: String, detalle: Schema.Types.Mixed }],
+}, { timestamps: true, minimize: false });
+carnetSchema.plugin(tenantPlugin);
+carnetSchema.index({ empresa: 1, tercero: 1 }, { unique: true });
+carnetSchema.index({ empresa: 1, numero: 1 }, { unique: true, partialFilterExpression: { numero: { $gt: '' } } });
+carnetSchema.index({ token: 1 }, { unique: true, partialFilterExpression: { token: { $gt: '' } } });
+
+export const DisenoCarnet = modelo('DisenoCarnet', disenoSchema);
+export const CarnetConductor = modelo('CarnetConductor', carnetSchema);

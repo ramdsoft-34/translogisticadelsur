@@ -1,5 +1,6 @@
 // Módulos de gestión de la plantilla de Excel: liquidación del conductor, préstamos,
 // contabilidad, cierre de mes, relaciones, soporte interno MC/RC y remesas de Dulces & Dulces.
+import { alCambiarEmpresa } from '../services/carnets/carnets.js';
 import { Router } from 'express';
 import { paginacion, pagina, listarPagina } from '../utils/paginacion.js';
 import mongoose from 'mongoose';
@@ -725,12 +726,12 @@ r.get('/empresa/logo-principal', permitir(P.VIAJES_VER), async (req, res) => {
 r.put('/empresa/logo-principal', permitir(P.CONFIG_GESTIONAR), express.json({ limit: '1mb' }), async (req, res) => {
   const { imagen } = z.object({ imagen: imagenLogo }).parse(req.body || {});
   await Empresa.updateOne({ _id: req.empresaId }, { $set: { logoEmpresa: imagen } });
-  await auditar(req, 'logo_empresa_principal', { detalle: { accion: 'cambiar', bytes: imagen.length } });
+  await auditar(req, 'logo_empresa_principal', { detalle: { accion: 'cambiar', bytes: imagen.length } }); await alCambiarEmpresa(req.empresaId);
   res.json({ ok: true });
 });
 r.delete('/empresa/logo-principal', permitir(P.CONFIG_GESTIONAR), async (req, res) => {
   await Empresa.updateOne({ _id: req.empresaId }, { $set: { logoEmpresa: '' } });
-  await auditar(req, 'logo_empresa_principal', { detalle: { accion: 'quitar' } });
+  await auditar(req, 'logo_empresa_principal', { detalle: { accion: 'quitar' } }); await alCambiarEmpresa(req.empresaId);
   res.json({ ok: true });
 });
 

@@ -146,7 +146,8 @@ const usuarioSchema = new Schema({
   rol: { type: String, enum: Object.keys(ROLES), required: true },
   empresa: { type: Schema.Types.ObjectId, ref: 'Empresa', default: null, index: true },
   activo: { type: Boolean, default: true },
-  tokenVersion: { type: Number, default: 0 },
+  tokenVersion: { type: Number, default: 0 },        // sube por seguridad: cierra todo (web y app)
+  versionWeb: { type: Number, default: 0 },          // sube al salir de la web: la app del celular sigue abierta
   intentosFallidos: { type: Number, default: 0 },
   bloqueadoHasta: fecha,
   ultimoAcceso: fecha,
@@ -163,6 +164,20 @@ usuarioSchema.pre('validate', function () {
   if (this.rol === 'superadmin' && this.empresa) this.invalidate('empresa', 'El SuperAdmin no pertenece a una empresa');
   if (this.rol !== 'superadmin' && !this.empresa) this.invalidate('empresa', 'El usuario debe pertenecer a una empresa');
 });
+
+// Sesión de la app Sur Track (oficina), una por celular. Es de la persona, no de la empresa (igual que Usuario).
+const sesionAppSchema = new Schema({
+  usuario: { type: Schema.Types.ObjectId, ref: 'Usuario', required: true, index: true },
+  dispositivo: { id: str(), modelo: str(), android: str(), appVersion: str() },
+  tokenVersion: { type: Number, default: 0 },
+  renovacionHash: { type: String, required: true, unique: true },
+  anteriorHash: { type: String, index: true },
+  generacion: { type: Number, default: 0 },
+  confirmada: { type: Boolean, default: true },      // la app ya usó los últimos tokens entregados
+  revocada: { type: Boolean, default: false },
+  motivo: str(),
+  ultimoUso: fecha,
+}, { timestamps: true });
 
 // ── Municipios DIVIPOLA (catálogo oficial, global) ─────────────────────────
 const municipioSchema = new Schema({
@@ -725,6 +740,7 @@ remesaDulcesSchema.index({ empresa: 1, remesaNum: 1 });
 
 export const Empresa = modelo('Empresa', empresaSchema);
 export const Usuario = modelo('Usuario', usuarioSchema);
+export const SesionApp = modelo('SesionApp', sesionAppSchema);
 export const Municipio = modelo('Municipio', municipioSchema);
 export const Cliente = modelo('Cliente', clienteSchema);
 export const Tarifa = modelo('Tarifa', tarifaSchema);

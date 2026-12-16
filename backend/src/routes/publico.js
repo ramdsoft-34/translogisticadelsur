@@ -7,6 +7,8 @@ import { ErrorHttp } from '../middleware/auth.js';
 import * as REL from '../services/gestion/relaciones.js';
 import { ultimoGuardado } from '../services/documentos/guardados.js';
 
+import * as carnets from '../services/carnets/carnets.js';
+
 const r = Router();
 r.use(rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false }));
 
@@ -41,6 +43,19 @@ r.get('/relaciones/:token/archivo', async (req, res) => {
   res.setHeader('Content-Disposition', `${pdf && req.query.descargar !== '1' ? 'inline' : 'attachment'}; filename="${String(nombre).replace(/[^\w.-]/g, '_')}"`);
   res.setHeader('Cache-Control', 'no-store');
   res.send(buffer);
+});
+
+// Validación de un carnet desde su código QR
+r.get('/carnets/:token', async (req, res) => {
+  const d = await carnets.validar(req.params.token);
+  if (!d) throw new ErrorHttp(404, 'Este código no corresponde a ningún carnet');
+  res.json(d);
+});
+r.get('/carnets/:token/foto', async (req, res) => {
+  const f = await carnets.fotoPublica(req.params.token);
+  if (!f) throw new ErrorHttp(404, 'Sin foto');
+  res.set('Cross-Origin-Resource-Policy', 'same-site');
+  res.type('image/jpeg').send(f);
 });
 
 export default r;

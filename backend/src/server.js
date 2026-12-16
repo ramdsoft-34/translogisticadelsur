@@ -3,6 +3,7 @@ import { conectar } from './db.js';
 import { crearApp } from './app.js';
 import { iniciarAgrupador } from './services/correo.js';
 import { iniciarProgramadorBodega } from './services/bodega.js';
+import { iniciarCarnets } from './services/carnets/carnets.js';
 import { retirarIndicesViejos } from './services/indices.js';
 import { sincronizarNombresGuardados } from './services/sincronizarMaestros.js';
 import { Empresa } from './models/index.js';
@@ -12,6 +13,7 @@ await conectar();
 const app = crearApp();
 iniciarAgrupador();   // envía los manifiestos pendientes agrupados por cliente
 iniciarProgramadorBodega();   // solicitud automática de cargues a los jefes de bodega
+iniciarCarnets();   // datos que envían los conductores desde la app y carnets por entregar
 retirarIndicesViejos().catch(() => {});   // en segundo plano: no retrasa el arranque
 // Nombres de conductor guardados en viajes, préstamos y liquidaciones: iguales al registro actual (en segundo plano)
 (async () => {

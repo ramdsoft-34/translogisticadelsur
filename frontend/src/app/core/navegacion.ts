@@ -41,6 +41,7 @@ export const MODULOS: Modulo[] = [
   { id: 'datos', nombre: 'Datos', icono: 'edificio', paginas: [
     { ruta: '/clientes', texto: 'Clientes y tarifas', icono: 'edificio', permisos: [P.MAESTROS_VER], descripcion: 'Clientes (remitentes), sus sedes y destinos con tarifa', claves: 'destino tarifa sede remitente destinatario' },
     { ruta: '/conductores', texto: 'Conductores y terceros', icono: 'personas', permisos: [P.MAESTROS_VER], descripcion: 'Conductores, titulares, tenedores y empresas', claves: 'cedula licencia tercero' },
+    { ruta: '/carnets', texto: 'Carnets de conductores', icono: 'usuario', permisos: [P.MAESTROS_EDITAR], descripcion: 'Generar, descargar y enviar a SurTrack el carnet de cada conductor', claves: 'carnet carne identificacion foto credencial' },
     { ruta: '/vehiculos', texto: 'Vehículos', icono: 'camion', permisos: [P.MAESTROS_VER], descripcion: 'Placas, SOAT, tecnomecánica y propietarios', claves: 'placa soat tecnomecanica' },
     { ruta: '/revision', texto: 'Revisión de datos', icono: 'alerta', permisos: [P.MAESTROS_VER], descripcion: 'Datos por corregir antes de expedir' },
     { ruta: '/importar', texto: 'Importar datos', icono: 'descargar', permisos: [P.MAESTROS_EDITAR, P.TARIFAS_EDITAR, P.CONFIG_GESTIONAR], descripcion: 'Cargas desde Excel: terceros, vehículos, tarifas y plantilla de viajes', claves: 'excel plantilla cargar' },

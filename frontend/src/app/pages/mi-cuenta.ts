@@ -26,7 +26,7 @@ const PERMISOS: Record<string, string> = {
   'reportes.ver': 'Descargar reportes',
 };
 const ACCIONES: Record<string, string> = {
-  login: 'Inicio de sesión', logout: 'Cierre de sesión', login_fallido: 'Intento de ingreso fallido', cambiar_clave: 'Cambio de contraseña',
+  login: 'Inicio de sesión', logout: 'Cierre de sesión', cerrar_sesion_celular: 'Cerró la sesión de un celular', login_fallido: 'Intento de ingreso fallido', cambiar_clave: 'Cambio de contraseña',
   editar_mi_cuenta: 'Actualizó su perfil', crear_viaje: 'Registró un viaje', editar_viaje: 'Editó un viaje', eliminar_viaje: 'Eliminó un viaje',
   rndc_despachar: 'Envió remesa y manifiesto', rndc_cumplir: 'Registró cumplido', rndc_anular: 'Anuló en el RNDC', descarga: 'Descargó un reporte',
   acceso_denegado: 'Acceso denegado', reporte_whatsapp: 'Reportó vehículos por WhatsApp', importar_excel: 'Importó desde Excel',
@@ -119,6 +119,19 @@ const ACCIONES: Record<string, string> = {
               <button (click)="iniciar2fa()">Activar doble factor</button>
             }
           </section>
+
+          @if (d.celulares?.length) {
+            <section class="tarjeta">
+              <h2>Sur Track en sus celulares</h2>
+              <p class="sutil">La app queda abierta hasta que cierre sesión en el celular. Si lo perdió o ya no es suyo, ciérrela desde aquí.</p>
+              <ul class="actividad">
+                @for (c of d.celulares; track c.id) {
+                  <li><span>{{ c.modelo }}<small style="display:block">Último uso: {{ c.ultimoUso | fechaHora }}</small></span>
+                    <button class="pequeno" (click)="cerrarCelular(c)" [attr.aria-label]="'Cerrar la sesión en ' + c.modelo">Cerrar sesión</button></li>
+                }
+              </ul>
+            </section>
+          }
 
           <section class="tarjeta">
             <h2>Cambiar contraseña</h2>
@@ -219,6 +232,11 @@ export class MiCuenta {
       this.avisos.ok('Nombre actualizado');
       this.cargar();
     } catch (e) { this.avisos.error(e); }
+  }
+
+  async cerrarCelular(c: { id: string; modelo: string }) {
+    try { await this.api.delete(`/auth/celulares/${c.id}`); this.avisos.ok(`Sesión cerrada en ${c.modelo}`); } catch (e) { this.avisos.error(e); }
+    this.cargar();
   }
 
   async iniciar2fa() {

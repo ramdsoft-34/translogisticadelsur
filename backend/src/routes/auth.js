@@ -2,14 +2,16 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { Usuario, Empresa, Auditoria } from '../models/index.js';
+import crypto from 'node:crypto';
+import { Usuario, Empresa, Auditoria, SesionApp } from '../models/index.js';
 import { env } from '../config/env.js';
-import { autenticar, firmarToken, ponerSesion, quitarSesion, ErrorHttp } from '../middleware/auth.js';
+import { autenticar, firmarToken, firmarTokenApp, ponerSesion, quitarSesion, ErrorHttp } from '../middleware/auth.js';
 import { ROLES, permisosDe } from '../config/permisos.js';
 import { auditar } from '../services/auditoria.js';
 import QRCode from 'qrcode';
 import { nuevoSecreto, verificarTotp, urlOtpauth } from '../services/totp.js';
 import { cifrar, descifrar } from '../utils/cifrado.js';
+import * as sesionesApp from '../services/sesionesApp.js';
 
 const r = Router();
 const MAX_INTENTOS = 5;
@@ -34,8 +36,11 @@ export async function perfil(usuario) {
 }
 
 r.post('/login', limiteLogin, async (req, res) => {
-  const { email, password, codigo } = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1).max(100),
-    codigo: z.string().max(10).optional() }).parse(req.body);
+  const { email, password, codigo, dispositivo } = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1).max(100),
+    codigo: z.string().max(10).optional(),
+    // Solo la app Sur Track: pide una sesión que queda abierta en ese celular
+    dispositivo: z.object({ id: z.string().trim().min(8).max(100), modelo: z.string().trim().max(100).optional(),
+      android: z.string().trim().max(20).optional(), appVersion: z.string().trim().max(20).optional() }).optional() }).parse(req.body);
   const u = await Usuario.findOne({ email }).select('+passwordHash +totp.secreto +totp.ultimoPaso');
   const ok = await bcrypt.compare(password, u?.passwordHash || HASH_FALSO);
   const generico = new ErrorHttp(401, 'Correo o contraseña incorrectos');
@@ -80,8 +85,30 @@ r.post('/login', limiteLogin, async (req, res) => {
   u.ultimoAcceso = new Date();
   await u.save();
   req.usuario = u; req.empresaId = u.empresa;
-  await auditar(req, 'login');
+  await auditar(req, 'login', dispositivo ? { detalle: { app: dispositivo.modelo || 'celular' } } : {});
+  if (dispositivo) return res.json({ ...(await sesionesApp.abrir(u, dispositivo)), usuario: await perfil(u) });
   res.json({ token: ponerSesion(res, firmarToken(u)), usuario: await perfil(u) });
+});
+
+// La app cambia su token de renovación por uno nuevo (va por token y no por IP: muchos celulares comparten la IP del operador)
+const limiteRenovar = rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: (req) => crypto.createHash('sha256').update(String(req.body?.renovacion ?? '')).digest('hex'),
+  message: { error: 'Demasiados intentos. Espere unos minutos.' } });
+r.post('/renovar', limiteRenovar, async (req, res) => {
+  const { renovacion } = z.object({ renovacion: z.string().min(20).max(200) }).parse(req.body);
+  try { res.json(await sesionesApp.renovar(renovacion)); } catch (e) {
+    if (e.codigo !== 'sesion_vencida') throw e;
+    res.status(401).json({ error: e.message, codigo: e.codigo });
+  }
+});
+
+// Cierra desde la web la sesión de un celular (perdido, vendido…)
+r.delete('/celulares/:id', autenticar, async (req, res) => {
+  const id = z.string().regex(/^[a-f\d]{24}$/i).parse(req.params.id);
+  const { modifiedCount } = await sesionesApp.cerrar(req.usuario._id, id, 'cerrada_desde_la_web');
+  if (!modifiedCount) throw new ErrorHttp(404, 'Esa sesión ya está cerrada');
+  await auditar(req, 'cerrar_sesion_celular');
+  res.json({ ok: true });
 });
 
 r.get('/yo', autenticar, async (req, res) => {
@@ -97,6 +124,10 @@ r.post('/cambiar-clave', autenticar, async (req, res) => {
   u.debeCambiarClave = false;
   await u.save();
   await auditar(req, 'cambiar_clave');
+  if (req.sesionApp) { // cambió la clave desde la app: este celular sigue abierto
+    const s = await SesionApp.findByIdAndUpdate(req.sesionApp, { $set: { tokenVersion: u.tokenVersion } }, { returnDocument: 'after' });
+    return res.json({ token: firmarTokenApp(u, s), usuario: await perfil(u) });
+  }
   res.json({ token: ponerSesion(res, firmarToken(u)), usuario: await perfil(u) });
 });
 
@@ -112,6 +143,7 @@ r.get('/mi-cuenta', autenticar, async (req, res) => {
     Auditoria.countDocuments({ ...filtro, accion: 'login_fallido', createdAt: { $gte: new Date(Date.now() - 30 * 86400000) } }),
   ]);
   res.json({
+    celulares: await sesionesApp.abiertas(req.usuario),
     usuario: { ...u, rolNombre: ROLES[u.rol], permisos: permisosDe(u.rol) },
     empresa: empresa ? { nombre: empresa.nombre, nit: empresa.nit, dv: empresa.dv, ciudad: empresa.ciudad, direccion: empresa.direccion,
       telefono: empresa.telefono, correo: empresa.correo, ambienteRndc: empresa.rndc?.ambiente, usuarioRndc: empresa.rndc?.usuario } : null,
@@ -165,7 +197,9 @@ r.post('/doble-factor/desactivar', autenticar, async (req, res) => {
 });
 
 r.post('/salir', autenticar, async (req, res) => {
-  await Usuario.updateOne({ _id: req.usuario._id }, { $inc: { tokenVersion: 1 } });
+  // Salir de la web no cierra la app del celular, ni al revés
+  if (req.sesionApp) await sesionesApp.cerrar(req.usuario._id, req.sesionApp, 'salir');
+  else await Usuario.updateOne({ _id: req.usuario._id }, { $inc: { versionWeb: 1 } });
   await auditar(req, 'logout');
   quitarSesion(res);
   res.json({ ok: true });
