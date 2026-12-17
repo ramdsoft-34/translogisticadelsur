@@ -1,6 +1,6 @@
 import { Component, OnDestroy, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Api } from '../core/api.service';
 import { Auth } from '../core/auth.service';
 import { Avisos } from '../core/avisos.service';
@@ -13,10 +13,11 @@ import { ListaBuscable, OpcionBuscable } from '../shared/lista-buscable';
 import { ListaServidor, conPausa } from '../shared/lista-servidor';
 import { Modal } from '../shared/modal';
 import { Paginador } from '../shared/paginador';
+import { DecidirCambioCarnet, PedirDatosCarnet, Solicitud, SolicitudesCarnet } from '../shared/solicitudes-carnet';
 
 interface Fila {
   id: string; nombre: string; cedula: string; placa: string; cliente: string; numero: string; estado: string; app: string; faltan: string[]; conFoto: boolean; version: number;
-  vigenciaPropia: Vigencia | null; expedido: string | null; vence: string | null; vencido: boolean; desactualizado: boolean; solicitadoEn: string | null; recibidoEn: string | null; propuesta: boolean;
+  vigenciaPropia: Vigencia | null; expedido: string | null; vence: string | null; vencido: boolean; desactualizado: boolean; solicitadoEn: string | null; recibidoEn: string | null; propuesta: boolean; solicitud: string;
 }
 interface Vigencia { tipo: 'meses' | 'fecha'; meses: number | null; hasta: string | null }
 interface Trabajo { id: string; tipo: string; total: number; hechos: number; generados: number; pedidos: number; sinApp: number; errores: { id: string; error: string }[]; fin: string | null }
@@ -29,12 +30,12 @@ const ESTADOS: Record<string, [string, string]> = {
 const APP: Record<string, string> = { activo: 'Con la app', invitado: 'Invitado, sin activar', bloqueado: 'Cuenta bloqueada', inactivo: 'Cuenta inactiva', sin_cuenta: 'No registrado en la app', desconocido: 'Sin información' };
 const FILTROS: [string, string][] = [
   ['', 'Todos'], ['sin', 'Sin carnet'], ['con', 'Con carnet'], ['incompleto', 'Información incompleta'], ['sin_foto', 'Fotografía pendiente'], ['por_generar', 'Pendientes de generar'],
-  ['en_app', 'Disponibles en SurTrack'], ['generado', 'Generados, sin llegar a la app'], ['solicitado', 'Esperando al conductor'], ['propuesta', 'Cambios por revisar'], ['desactualizado', 'Con datos viejos'], ['sin_cliente', 'Sin empresa asignada'], ['vigencia_propia', 'Con vigencia propia'], ['vencido', 'Vencidos'], ['anulado', 'Anulados'],
+  ['en_app', 'Disponibles en SurTrack'], ['generado', 'Generados, sin llegar a la app'], ['permiso', 'Piden cambiar sus datos'], ['solicitado', 'Esperando al conductor'], ['propuesta', 'Cambios por revisar'], ['desactualizado', 'Con datos viejos'], ['sin_cliente', 'Sin empresa asignada'], ['vigencia_propia', 'Con vigencia propia'], ['vencido', 'Vencidos'], ['anulado', 'Anulados'],
 ];
 
 @Component({
   selector: 'app-carnets',
-  imports: [FormsModule, RouterLink, Modal, Icono, ListaBuscable, Paginador, Confirmar, DiaPipe, FechaHoraPipe],
+  imports: [FormsModule, RouterLink, Modal, Icono, ListaBuscable, Paginador, Confirmar, DiaPipe, FechaHoraPipe, SolicitudesCarnet, PedirDatosCarnet, DecidirCambioCarnet],
   template: `
     <div class="pagina-cab">
       <div><h1>Carnets de conductores</h1>
@@ -44,6 +45,12 @@ const FILTROS: [string, string][] = [
       }
     </div>
 
+    <div class="pestanas" role="tablist">
+      <button type="button" role="tab" [attr.aria-selected]="vistaPagina() === 'conductores'" [class.activa]="vistaPagina() === 'conductores'" (click)="vistaPagina.set('conductores')">Conductores</button>
+      <button type="button" role="tab" [attr.aria-selected]="vistaPagina() === 'solicitudes'" [class.activa]="vistaPagina() === 'solicitudes'" (click)="vistaPagina.set('solicitudes')">Solicitudes@if (porResolver()) { <span class="chip alerta">{{ porResolver() }} por resolver</span> }</button>
+    </div>
+
+    @if (vistaPagina() === 'solicitudes') { <app-solicitudes-carnet (abrir)="abrir($event)" (cambio)="contarSolicitudes()" /> } @else {
     <div class="barra">
       <div class="campo crece"><label for="cq">Buscar</label>
         <input id="cq" type="search" placeholder="Nombre, cédula, placa, empresa o número de carnet" [ngModel]="q()" (ngModelChange)="q.set($event); buscar()" autocomplete="off" /></div>
@@ -97,7 +104,7 @@ const FILTROS: [string, string][] = [
         @if (lista.total() > lista.items().length && elegidos().size < lista.total() && elegidos().size < 500) { <button type="button" class="texto" (click)="elegirTodos()">Elegir {{ lista.total() > 500 ? 'los primeros 500' : 'los ' + lista.total() }}</button> }
         <button type="button" class="texto" (click)="elegidos.set(nada)">Quitar selección</button>
         <span class="empuja"></span>
-        <button type="button" (click)="solicitar([...elegidos()])" [disabled]="ocupado() || !conApp()"><app-icono nombre="enviar" [tam]="16" />Pedir datos</button>
+        <button type="button" (click)="pedir([...elegidos()])" [disabled]="ocupado() || !conApp()"><app-icono nombre="enviar" [tam]="16" />Pedir información</button>
         <button type="button" (click)="abrirEmpresa()" [disabled]="ocupado()"><app-icono nombre="edificio" [tam]="16" />Empresa</button>
         <button type="button" (click)="abrirVigencia('elegidos')" [disabled]="ocupado() || (trabajo() && !trabajo()!.fin)"><app-icono nombre="reloj" [tam]="16" />Vigencia</button>
         <button type="button" (click)="descargarVarios('tarjeta')" [disabled]="ocupado() || elegidos().size > 100" [title]="elegidos().size > 100 ? 'Hasta 100 a la vez' : ''"><app-icono nombre="descargar" [tam]="16" />PDF tarjeta</button>
@@ -123,6 +130,8 @@ const FILTROS: [string, string][] = [
               <td>{{ f.cliente }}@if (!f.cliente) { <span class="sutil">Sin asignar</span> }</td>
               <td><span class="chip {{ tono(f) }}">{{ textoEstado(f) }}</span>
                 @if (f.desactualizado && f.estado !== 'anulado') { <small class="nota">Datos viejos</small> }
+                @if (f.solicitud === 'pendiente') { <small class="nota">Pide cambiar datos</small> }
+                @if (f.solicitud === 'abierta') { <small class="propia">Esperando su respuesta</small> }
                 @if (f.propuesta) { <small class="nota">Cambios por revisar</small> }</td>
               <td>{{ app[f.app] || f.app }}</td>
               <td>@if (f.faltan.length) { <span class="falta" [title]="f.faltan.join(', ')">{{ resumenFalta(f.faltan) }}</span> @if (f.solicitadoEn && !f.version) { <small class="nota">Pedido {{ f.solicitadoEn | fechaHora }}</small> } } @else { <span class="sutil">Nada</span> }</td>
@@ -141,6 +150,7 @@ const FILTROS: [string, string][] = [
       </table>
       <app-paginador [total]="lista.total()" [pagina]="lista.pagina()" [porPagina]="lista.porPagina()" [cargando]="lista.cambiando()" unidad="conductores" (cambio)="lista.ir($event)" />
     </div>
+    }
 
     <app-modal [titulo]="d()?.nombre || 'Conductor'" [abierto]="!!abierto()" [ancho]="true" (cerrar)="cerrar()">
       @if (d(); as c) {
@@ -164,6 +174,12 @@ const FILTROS: [string, string][] = [
             <div class="estado-app"><span class="chip {{ tono(c) }}">{{ textoEstado(c) }}</span><span class="sutil">{{ app[c.app] || c.app }}</span></div>
             @if (c.anulado) { <div class="mensaje error">Anulado por {{ c.anulado.por }} el {{ c.anulado.en | fechaHora }} · Motivo: {{ c.anulado.motivo }}</div> }
             @if (c.desactualizado && !c.anulado) { <div class="mensaje alerta">Hay datos que cambiaron después de generar el carnet. Regenérelo para que los muestre.</div> }
+            @for (s of activas(); track s.id) {
+              <div class="mensaje" [class.alerta]="s.estado === 'pendiente'" [class.info]="s.estado === 'abierta'">
+                <strong>{{ s.estado === 'pendiente' ? 'Pide permiso para cambiar' : 'Esperando al conductor' }}: {{ s.nombres.join(', ') }}{{ s.pregunta ? (s.nombres.length ? ' y ' : '') + '«' + s.pregunta + '»' : '' }}</strong>
+                @if (s.motivo) { <div>{{ s.motivo }}</div> }
+                <div class="acciones">@if (s.estado === 'pendiente') { <button type="button" class="pequeno primario" (click)="decidiendo.set(s)">Revisar</button> } @else { <button type="button" class="pequeno" confirmar="Clic otra vez para cerrarla" (confirmado)="cerrarSolicitud(s)" [disabled]="ocupado()">Cerrar solicitud</button> }</div></div>
+            }
             @if (c.propuestas; as p) {
               <div class="mensaje marca"><strong>El conductor envió datos distintos</strong>
                 <ul>@if (p.telefono) { <li>Celular: {{ c.datos.telefono }} → <strong>{{ p.telefono }}</strong></li> }
@@ -181,7 +197,8 @@ const FILTROS: [string, string][] = [
               <div class="retrato">@if (foto()) { <img [src]="foto()" alt="Foto del conductor" /> } @else { <app-icono nombre="usuario" [tam]="44" /> }</div>
               <div><h3>Foto</h3>
                 <p class="sutil">{{ c.foto ? (c.foto.origen === 'app' ? 'La envió el conductor el ' : 'Subida el ') + fecha(c.foto.fecha) : 'De frente, sin gorra ni gafas oscuras y con fondo claro.' }}</p>
-                <label class="boton" [class.inactivo]="ocupado()"><app-icono nombre="subir" [tam]="16" />{{ c.foto ? 'Cambiar foto' : 'Subir foto' }}<input type="file" accept="image/jpeg,image/png,image/webp" (change)="subirFoto($event)" hidden [disabled]="ocupado()" /></label></div>
+                <label class="boton" [class.inactivo]="ocupado()"><app-icono nombre="subir" [tam]="16" />{{ c.foto ? 'Cambiar foto' : 'Subir foto' }}<input type="file" accept="image/jpeg,image/png,image/webp" (change)="subirFoto($event)" hidden [disabled]="ocupado()" /></label>
+                @if (c.foto && c.app === 'activo') { <button type="button" class="texto" (click)="pedirFoto()">Pedirle otra foto</button> }</div>
             </div>
             <h3>Empresa donde trabaja</h3>
             <div class="campo" [class.falta]="falta('cliente')"><label for="f-emp">Cliente</label>
@@ -190,6 +207,7 @@ const FILTROS: [string, string][] = [
               <p class="sutil sugerida">{{ c.clienteSugerido.viajes }} de sus {{ c.clienteSugerido.total }} viajes recientes son de {{ c.clienteSugerido.nombre }}. <button type="button" class="texto" (click)="form.cliente = c.clienteSugerido.id">Usar {{ c.clienteSugerido.nombre }}</button></p>
             }
             <h3>Datos del carnet</h3>
+            @if (c.version && c.app === 'activo') { <p class="sutil">El conductor no puede cambiar estos datos en la app. Para que actualice alguno, use «Pedir información».</p> }
             <p class="sutil">El nombre, la cédula y la placa se cambian en <a [routerLink]="['/conductores']" [queryParams]="{ q: c.cedula }">Conductores y terceros</a>. Un campo vacío no borra lo que ya estaba.</p>
             <div class="formulario">
               <div class="campo" [class.falta]="falta('rh')"><label for="f-rh">Grupo sanguíneo y RH</label><select id="f-rh" name="rh" [(ngModel)]="form.rh"><option value="">Sin dato</option>@for (r of c.rhs; track r) { <option [value]="r">{{ r }}</option> }</select></div>
@@ -221,12 +239,15 @@ const FILTROS: [string, string][] = [
       <div pie class="acciones">
         @if (d(); as c) {
           <button type="button" (click)="cerrar()">Cerrar</button>
-          @if (c.faltan.length && c.app === 'activo') { <button type="button" (click)="solicitar([c.id])" [disabled]="ocupado()"><app-icono nombre="enviar" [tam]="16" />Pedir por la app</button> }
+          @if (c.app === 'activo') { <button type="button" (click)="pedir([c.id], c.nombre)" [disabled]="ocupado()"><app-icono nombre="enviar" [tam]="16" />Pedir información</button> }
           <button type="submit" form="datosCarnet" [disabled]="ocupado()">Guardar datos</button>
           @if (!c.anulado) { <button type="button" class="primario" (click)="generarDetalle()" [disabled]="ocupado()">{{ ocupado() ? 'Un momento…' : c.version ? 'Regenerar carnet' : 'Generar carnet' }}</button> }
         }
       </div>
     </app-modal>
+
+    <app-pedir-datos-carnet [conductores]="pidiendo()" [para]="pidiendoA()" [permiteFaltantes]="pidiendoFaltantes()" [inicial]="pidiendoInicial()" (cerrar)="pidiendo.set([])" (hecho)="pedido()" />
+    <app-decidir-cambio-carnet [solicitud]="decidiendo()" [nombre]="d()?.nombre || ''" (cerrar)="decidiendo.set(null)" (hecho)="decidiendo.set(null); trasSolicitud()" />
 
     <app-modal [titulo]="'Empresa de ' + (elegidos().size === 1 ? '1 conductor' : elegidos().size + ' conductores')" [abierto]="eligiendoEmpresa()" (cerrar)="eligiendoEmpresa.set(false)">
       @if (eligiendoEmpresa()) {
@@ -319,6 +340,10 @@ export class Carnets implements OnDestroy {
   readonly clientes = signal<{ id: string; nombre: string; nit: string }[]>([]); readonly eligiendoEmpresa = signal(false); emp: { modo: 'una' | 'sugerido'; cliente: string } = { modo: 'una', cliente: '' };
   readonly opcionesEmpresa = computed<OpcionBuscable[]>(() => [{ valor: '', texto: 'Sin empresa' }, ...this.clientes().map(k => ({ valor: k.id, texto: k.nit ? `${k.nombre} · NIT ${k.nit}` : k.nombre }))]);
   readonly anulando = signal(false); motivo = '';
+  readonly vistaPagina = signal<'conductores' | 'solicitudes'>(inject(ActivatedRoute).snapshot.queryParamMap.get('ver') === 'solicitudes' ? 'solicitudes' : 'conductores');
+  readonly porResolver = signal(0); readonly decidiendo = signal<Solicitud | null>(null); readonly pidiendo = signal<string[]>([]); readonly pidiendoA = signal(''); readonly pidiendoFaltantes = signal(false);
+  readonly pidiendoInicial = signal<{ campos: string[]; mensaje: string } | null>(null);
+  readonly activas = computed<Solicitud[]>(() => (this.d()?.solicitudes || []).filter((x: Solicitud) => x.estado === 'pendiente' || x.estado === 'abierta'));
   form = this.vacio();
   private imagenes = ''; private sinGuardar = '';
 
@@ -338,8 +363,8 @@ export class Carnets implements OnDestroy {
 
   constructor() {
     this.lista.recargar().then(() => this.api.post<{ nuevos: number }>('/carnets/sincronizar').then(r => { if (r.nuevos) this.lista.refrescar(); }).catch(() => {}));
-    this.traerClientes();
-    inject(EnVivo).al(['carnets'], () => { if (this.ocupado()) return; this.lista.refrescar(); if (this.abierto()) this.refrescarDetalle(); });
+    this.traerClientes(); this.contarSolicitudes();
+    inject(EnVivo).al(['carnets'], () => { if (this.ocupado()) return; this.lista.refrescar(); this.contarSolicitudes(); if (this.abierto()) this.refrescarDetalle(); });
   }
   ngOnDestroy() { this.buscar.cancelar(); this.soltar(); }
 
@@ -383,14 +408,17 @@ export class Carnets implements OnDestroy {
       catch (e) { await this.refrescarDetalle(); throw e; }
     });
   }
-  solicitar(ids: string[]) {
-    return this.hacer(async () => {
-      const r = await this.api.post<{ pedidos: number; recientes: number; sinApp: number; completos: number }>('/carnets/solicitar', { conductores: ids });
-      const l = [r.pedidos && `Pedido enviado a ${r.pedidos}`, r.recientes && `${r.recientes} ya lo tenían hace un momento`, r.sinApp && `${r.sinApp} sin la app`, r.completos && `${r.completos} ya están completos`].filter(Boolean);
-      this.avisos.mostrar(`${l.join('. ')}.`, r.pedidos ? 'ok' : 'info', 7000);
-      if (this.abierto()) await this.refrescarDetalle();
-    });
+  // ── Pedir información y resolver lo que piden los conductores ──
+  async contarSolicitudes() { try { this.porResolver.set((await this.api.get<any>('/carnets/solicitudes', { limite: 1 })).resumen.resolver); } catch { /* la siguiente actualización lo trae */ } }
+  // «Lo que le falte» solo se ofrece si a alguno le falta algo
+  pedir(ids: string[], nombre = '') {
+    this.pidiendoInicial.set(null); this.pidiendoA.set(nombre);
+    this.pidiendoFaltantes.set(nombre ? this.d()?.faltan.length > 0 : this.lista.items().some(f => ids.includes(f.id) && f.faltan.length > 0) || ids.length > this.lista.items().length); this.pidiendo.set(ids);
   }
+  pedirFoto() { const c = this.d(); this.pidiendoInicial.set({ campos: ['foto'], mensaje: 'La foto debe ser de frente, sin gorra ni gafas, y con una pared clara detrás.' }); this.pidiendoA.set(c.nombre); this.pidiendoFaltantes.set(false); this.pidiendo.set([c.id]); }
+  pedido() { this.pidiendo.set([]); this.elegidos.set(new Set()); this.trasSolicitud(); }
+  trasSolicitud() { this.lista.refrescar(); this.contarSolicitudes(); if (this.abierto()) this.refrescarDetalle(); }
+  cerrarSolicitud(s: Solicitud) { this.hacer(async () => { await this.api.post(`/carnets/solicitudes/${s.id}/cancelar`); this.avisos.ok('Solicitud cerrada'); await this.refrescarDetalle(); }); }
   descargarVarios(modo: 'tarjeta' | 'hoja') {
     return this.hacer(async () => this.guardarBlob(await this.api.archivoPost('/carnets/descargar', { conductores: [...this.elegidos()], modo }), modo === 'hoja' ? 'Carnets-para-recortar.pdf' : 'Carnets.pdf'));
   }

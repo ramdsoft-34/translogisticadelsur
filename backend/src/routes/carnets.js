@@ -66,6 +66,27 @@ r.post('/solicitar', operar, limite(20), async (req, res) => {
   await auditar(req, 'pedir_datos_carnet', { detalle: { cantidad: conductores.length, ...s } });
   res.json(s);
 });
+// ── Solicitudes: pedir un dato al conductor y decidir si puede cambiar los suyos ──
+r.get('/solicitudes', operar, async (req, res) => res.json(await C.listarSolicitudes(req.empresaId, req.query)));
+r.get('/solicitudes/campos', operar, (req, res) => res.json(C.camposSolicitud()));
+r.post('/solicitudes', operar, limite(20), async (req, res) => {
+  const { conductores } = ids(C.MAX_LOTE).parse(req.body); const d = C.solicitudSchema.parse(req.body);
+  const s = await C.pedirDatos(req.empresaId, conductores, d, req.usuario);
+  await auditar(req, 'pedir_datos_carnet', { entidad: conductores.length === 1 ? 'Tercero' : '', entidadId: conductores.length === 1 ? conductores[0] : '', detalle: { cantidad: conductores.length, campos: d.campos, pregunta: d.pregunta, ...s } });
+  res.json(s);
+});
+r.post('/solicitudes/:id/decidir', operar, async (req, res) => {
+  const s = await C.decidirSolicitud(req.empresaId, id.parse(req.params.id), req.body, req.usuario);
+  await auditar(req, 'decidir_cambio_carnet', { entidad: 'Tercero', entidadId: s.conductor, detalle: { aprobar: req.body.aprobar, campos: s.campos } });
+  res.json(s);
+});
+r.post('/solicitudes/:id/cancelar', operar, async (req, res) => {
+  const s = await C.cancelarSolicitud(req.empresaId, id.parse(req.params.id), req.usuario);
+  await auditar(req, 'cerrar_solicitud_carnet', { entidad: 'Tercero', entidadId: s.conductor });
+  res.json(s);
+});
+r.post('/solicitudes/:id/recordar', operar, limite(30), async (req, res) => res.json(await C.recordarSolicitud(req.empresaId, id.parse(req.params.id))));
+
 r.post('/descargar', operar, limite(10), async (req, res) => {
   const { conductores, modo } = ids(100).extend({ modo: z.enum(['tarjeta', 'hoja']).default('tarjeta') }).parse(req.body);
   const a = await C.pdfVarios(req.empresaId, conductores, modo);

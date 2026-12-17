@@ -292,6 +292,60 @@ test('empresa donde trabaja: se asigna a uno o a varios, se propone por sus viaj
   await s.a.put('/api/carnets/diseno', { diseno: d }); await C.esperarCola(s.empresaA);
 });
 
+test('con el carnet hecho los datos quedan cerrados: la oficina pide o aprueba, y queda el registro', async () => {
+  const app1 = () => ap.estados.get(s.t1); let reloj = Date.now() - 60000; let n = 0;
+  const envio = (x) => { const id = (++n).toString(16).padStart(24, 'd'); reloj = Math.max(reloj + 10, Date.now()); ap.envios.push({ id, terceroId: s.t1, enviadoEn: new Date(reloj).toISOString(), tipo: 'datos', solicitud: '', campos: [], motivo: '', respuesta: '', datos: {}, conFoto: false, ...x }); return id; };
+  const traer = () => s.a.post('/api/carnets/sincronizar'); const lista = async (v, quien = s.a) => (await quien.get(`/api/carnets/solicitudes?vista=${v}`)).body;
+  await s.a.put(`/api/carnets/${s.t1}`, { eps: 'Emssanar', rh: 'A-' }); assert.equal(app1().bloqueado, true); assert.equal(app1().abierto, null);
+  // Sin permiso no entra nada, aunque llegue
+  envio({ datos: { eps: 'Pirata' }, conFoto: true }); await traer(); let d = await estado(s.t1); assert.equal(d.datos.eps, 'Emssanar'); const fotoAntes = d.foto.fecha;
+
+  // El conductor pide permiso: la oficina no aprueba, y tiene que decir por qué
+  envio({ tipo: 'permiso', campos: ['eps', 'foto', 'cedula'], motivo: 'Me cambié de EPS' }); await traer();
+  let l = await lista('resolver'); assert.deepEqual([l.total, l.resumen.resolver, l.items[0].campos, l.items[0].motivo], [1, 1, ['eps', 'foto'], 'Me cambié de EPS']);
+  assert.equal(app1().permiso.estado, 'pendiente'); assert.equal((await estado(s.t1)).solicitudes[0].estado, 'pendiente');
+  assert.equal((await s.a.get('/api/carnets?grupo=todos&estado=permiso')).body.total, 1);
+  const u = `/api/carnets/solicitudes/${l.items[0].id}`;
+  assert.equal((await s.a.post(`${u}/decidir`, { aprobar: false })).status, 400);
+  for (const [quien, st] of [[s.b, 404], [s.consulta, 403]]) assert.equal((await quien.post(`${u}/decidir`, { aprobar: true })).status, st);
+  ap.avisos = []; assert.equal((await s.a.post(`${u}/decidir`, { aprobar: false, respuesta: 'Falta el certificado' })).status, 200);
+  assert.deepEqual(ap.avisos, [[s.t1, 'rechazado']]); assert.deepEqual([app1().permiso.estado, app1().permiso.respuesta, app1().abierto], ['rechazada', 'Falta el certificado', null]);
+  assert.equal((await s.a.post(`${u}/decidir`, { aprobar: true })).status, 409);
+
+  // Aprueba solo uno de los dos datos: lo demás sigue cerrado
+  envio({ tipo: 'permiso', campos: ['eps', 'foto'], motivo: 'Ya tengo el certificado' }); await traer(); const p2 = (await lista('resolver')).items[0].id;
+  assert.equal((await s.a.post(`/api/carnets/solicitudes/${p2}/decidir`, { aprobar: true, campos: ['rh'] })).status, 400);
+  assert.equal((await s.a.post(`/api/carnets/solicitudes/${p2}/decidir`, { aprobar: true, campos: ['eps'] })).status, 200);
+  assert.deepEqual([app1().abierto.id, app1().abierto.campos, app1().abierto.foto, app1().abierto.origen], [p2, ['eps'], false, 'conductor']);
+  envio({ solicitud: p2, datos: { eps: 'Sura', rh: 'B+' }, conFoto: true }); await traer(); d = await estado(s.t1);
+  assert.deepEqual([d.datos.eps, d.datos.rh, d.foto.fecha, d.desactualizado], ['Sura', 'A-', fotoAntes, true]); assert.equal(app1().abierto, null);
+  l = await lista('respondidas'); assert.deepEqual(l.items[0].cambios, [{ dato: 'EPS', antes: 'Emssanar', despues: 'Sura' }]);
+
+  // La oficina pide varios datos y hace una pregunta; una segunda solicitud conserva lo que faltaba
+  assert.equal((await s.a.post('/api/carnets/solicitudes', { conductores: [s.t1] })).status, 400);
+  assert.equal((await s.a.post('/api/carnets/solicitudes', { conductores: [s.t1], campos: ['cedula'] })).status, 400);
+  assert.equal((await s.b.post('/api/carnets/solicitudes', { conductores: [s.t1], campos: ['eps'] })).status, 503);
+  ap.avisos = []; const r = await s.a.post('/api/carnets/solicitudes', { conductores: [s.t1, s.t2], campos: ['telefono'], mensaje: 'Cambió de número' }); assert.deepEqual(r.body, { pedidos: 1, sinApp: 1 });
+  await s.a.post('/api/carnets/solicitudes', { conductores: [s.t1], campos: ['foto', 'direccion', 'correo'], pregunta: '¿Talla de camisa?' });
+  assert.deepEqual(ap.avisos, [[s.t1, 'pedido'], [s.t1, 'pedido']]); const a = app1().abierto;
+  assert.deepEqual([a.campos, a.foto, a.pregunta, a.mensaje], [['telefono', 'direccion', 'correo'], true, '¿Talla de camisa?', 'Cambió de número']); assert.equal((await lista('esperando')).total, 1);
+  assert.ok((await s.a.get('/api/carnets?grupo=todos&estado=solicitado')).body.items.some((x) => x.id === s.t1));
+  envio({ solicitud: a.id, datos: { telefono: '3112223344', direccion: 'Calle 5 # 1-2', correo: 'Juan@Correo.com' }, respuesta: 'Talla <M>', conFoto: true }); await traer();
+  const t = await M.Tercero.findOne({ empresa: s.empresaA, _id: s.t1 }); assert.deepEqual([t.celular, t.direccion, t.correo], ['3112223344', 'CALLE 5 # 1-2', 'juan@correo.com']);
+  l = await lista('respondidas'); assert.equal(l.items[0].respuesta, 'Talla M'); assert.ok(l.items[0].cambios.some((c) => c.dato === 'foto')); assert.equal((await estado(s.t1)).propuestas, null);
+
+  // Cerrar, recordar sin insistir, y si la app no responde no queda una solicitud fantasma
+  await s.a.post('/api/carnets/solicitudes', { conductores: [s.t1], campos: ['rh'] }); const ab = app1().abierto.id;
+  assert.equal((await s.a.post(`/api/carnets/solicitudes/${ab}/recordar`)).status, 409);
+  assert.equal((await s.b.post(`/api/carnets/solicitudes/${ab}/cancelar`)).status, 404);
+  assert.equal((await s.a.post(`/api/carnets/solicitudes/${ab}/cancelar`)).status, 200); assert.equal(app1().abierto, null);
+  envio({ tipo: 'permiso', campos: ['rh'], motivo: 'Está mal escrito' }); await traer(); const p3 = (await lista('resolver')).items[0].id;
+  ap.caida = true; assert.ok((await s.a.post('/api/carnets/solicitudes', { conductores: [s.t1], campos: ['rh'] })).status >= 500); assert.equal((await lista('esperando')).total, 0);
+  assert.equal((await s.a.post(`/api/carnets/solicitudes/${p3}/decidir`, { aprobar: true })).body.avisado, false);
+  ap.caida = false; C.olvidarCuentas(); await C.ronda(); assert.equal(app1().abierto.id, p3); await s.a.post(`/api/carnets/solicitudes/${p3}/cancelar`);
+  assert.equal((await s.a.post('/api/carnets/generar', { conductores: [s.t1] })).body.detalle.desactualizado, false); ap.envios.length = 0;
+});
+
 test('validación pública del QR: lo mínimo, sin cédula completa, y cambia al anular', async () => {
   const { token } = await K.CarnetConductor.findOne({ empresa: s.empresaA, tercero: s.t1 }).lean(); assert.match(token, /^[a-f0-9]{32}$/);
   const v = await request(app).get(`/api/publico/carnets/${token}`); assert.equal(v.body.estado, 'vigente'); assert.equal(v.body.cedula, '•••• 1001');

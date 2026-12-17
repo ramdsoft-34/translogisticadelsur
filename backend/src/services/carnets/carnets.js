@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { Cliente, Empresa, Tercero, Viaje } from '../../models/index.js';
 import { SstColaborador, SstEmpresa } from '../../models/sst.js';
-import { CarnetConductor, DisenoCarnet } from '../../models/carnets.js';
+import { CarnetConductor, DisenoCarnet, SolicitudCarnet } from '../../models/carnets.js';
 import { ErrorHttp } from '../../middleware/auth.js';
 import { nombresSinApellidos } from '../../utils/nombres.js';
 import { carpetaBase } from '../documentos/carpeta.js';
@@ -19,9 +19,10 @@ import * as M from './motor.js';
 export const RH = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
 export const CATEGORIAS = ['A1', 'A2', 'B1', 'B2', 'B3', 'C1', 'C2', 'C3'];
 const DATOS = { rh: 'grupo y RH', eps: 'EPS', arl: 'ARL', emergencia: 'contacto de emergencia', licenciaCategoria: 'categoría de la licencia',
-  licenciaVence: 'vencimiento de la licencia', telefono: 'celular', placa: 'placa', cliente: 'empresa donde trabaja', nombres: 'nombres', cedula: 'cédula' };
+  licenciaVence: 'vencimiento de la licencia', telefono: 'celular', licenciaNumero: 'número de la licencia', nacimiento: 'fecha de nacimiento',
+  direccion: 'dirección', correo: 'correo', foto: 'foto', placa: 'placa', cliente: 'empresa donde trabaja', nombres: 'nombres', cedula: 'cédula' };
 // Lo que el conductor puede llenar en la app (nombre, cédula y placa solo los cambia la oficina)
-const DEL_CONDUCTOR = ['rh', 'eps', 'arl', 'emergencia', 'licenciaCategoria', 'licenciaVence', 'telefono'];
+const DEL_CONDUCTOR = ['rh', 'eps', 'arl', 'emergencia', 'licenciaCategoria', 'licenciaVence', 'telefono', 'licenciaNumero', 'nacimiento', 'direccion', 'correo'];
 const ESPERA_AVISO = 12 * 3600000;      // no se le insiste al conductor más de una vez cada 12 horas
 export const MAX_LOTE = 500;
 
@@ -50,6 +51,8 @@ export const datosSchema = z.object({
   rh: z.enum(['', ...RH]), eps: corto(60), arl: corto(60), cargo: corto(40),
   emergencia: z.object({ nombre: corto(80), parentesco: corto(40).default(''), telefono: celular }),
   licenciaCategoria: z.enum(['', ...CATEGORIAS]), licenciaVence: z.union([z.literal(''), diaValido]), telefono: celular,
+  licenciaNumero: corto(20), direccion: corto(100), correo: z.union([z.literal(''), z.string().trim().max(100).email('Escriba un correo válido')]),
+  nacimiento: z.union([z.literal(''), z.string().regex(/^(19|20)\d{2}-\d{2}-\d{2}$/, 'Fecha no válida').refine((s) => { const d = new Date(`${s}T12:00:00Z`); return !Number.isNaN(+d) && diaIso(d) === s && d < new Date(); }, 'Fecha no válida')]),
 }).partial();
 
 // ── Archivos privados: carpeta de la empresa, nunca pública ──
@@ -175,7 +178,7 @@ function estadoDe(c, faltan) {
   if (c?.version > 0) return c.anulado?.en ? 'anulado' : c.app?.version === c.version ? 'en_app' : 'generado';
   return faltan.length ? 'incompleto' : c?.foto?.archivo ? 'por_generar' : 'sin_foto';
 }
-function fila(t, c, s, ctx, pide, cuentas) {
+function fila(t, c, s, ctx, pide, cuentas, solicitud = '') {
   const x = unir(t, c, s, ctx);
   const faltan = faltantes(x, pide);
   const hecho = c?.version > 0;
@@ -184,7 +187,7 @@ function fila(t, c, s, ctx, pide, cuentas) {
     estado: estadoDe(c, faltan), app: cuentas ? cuentas.get(digitos(t.numId)) || 'sin_cuenta' : 'desconocido',
     faltan: [...faltan.map((k) => DATOS[k]), ...(c?.foto?.archivo ? [] : ['foto'])], conFoto: !!c?.foto?.archivo, version: c?.version || 0,
     vigenciaPropia: verVigencia(c?.vigencia), expedido: diaLocal(c?.expedido), vence: diaLocal(c?.vence), vencido: !!(hecho && new Date(c.vence) < new Date()),
-    desactualizado: !!(hecho && cambioDesde(x, c, ctx)), cliente: x.cliente?.nombre || '', solicitadoEn: c?.app?.solicitadoEn || null, recibidoEn: c?.recibidoEn || null, propuesta: !!c?.propuesta?.en,
+    desactualizado: !!(hecho && cambioDesde(x, c, ctx)), cliente: x.cliente?.nombre || '', solicitadoEn: c?.app?.solicitadoEn || null, recibidoEn: c?.recibidoEn || null, propuesta: !!c?.propuesta?.en, solicitud,
   };
 }
 
@@ -215,21 +218,25 @@ async function conViajes(empresaId) {
 async function todas(empresaId) {
   const ctx = await contexto(empresaId);
   const pide = M.pideDiseno(ctx.diseno);
-  const [ts, cs, ss, cuentas, rec] = await Promise.all([
+  const [ts, cs, ss, cuentas, rec, sols] = await Promise.all([
     Tercero.find({ empresa: empresaId, roles: 'conductor', tipoId: { $ne: 'N' }, unidoA: null, activo: { $ne: false } }).select(CAMPOS_T).lean(),
     CarnetConductor.find({ empresa: empresaId }).select('-historial').lean(),
     SstColaborador.find({ empresa: empresaId }).select('tercero cargo ingreso seguridadSocial contactoEmergencia').lean(),
-    cuentasApp(ctx), conViajes(empresaId)]);
+    cuentasApp(ctx), conViajes(empresaId),
+    SolicitudCarnet.find({ empresa: empresaId, estado: { $in: ['pendiente', 'abierta'] } }).select('tercero estado').lean()]);
+  // Si un conductor tiene de las dos, manda la que espera a la oficina
+  const sol = new Map(sols.sort((a, b) => (a.estado === 'pendiente') - (b.estado === 'pendiente')).map((x) => [String(x.tercero), x.estado]));
   const c = new Map(cs.map((x) => [String(x.tercero), x]));
   const s = new Map(ss.map((x) => [String(x.tercero), x]));
-  return { cuentas, vigencia: ctx.vigencia, filas: ts.map((t) => { const k = String(t._id); return { ...fila(t, c.get(k), s.get(k), ctx, pide, cuentas), reciente: rec.has(k) }; }) };
+  return { cuentas, vigencia: ctx.vigencia, filas: ts.map((t) => { const k = String(t._id); return { ...fila(t, c.get(k), s.get(k), ctx, pide, cuentas, sol.get(k)), reciente: rec.has(k) }; }) };
 }
 const plano = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const ESTADOS = ['incompleto', 'sin_foto', 'por_generar', 'generado', 'en_app', 'anulado'];
 const MARCAS = {
   con: (f) => f.version > 0, sin: (f) => !f.version,
   desactualizado: (f) => f.desactualizado && f.estado !== 'anulado', vencido: (f) => f.vencido && f.estado !== 'anulado',
-  propuesta: (f) => f.propuesta, vigencia_propia: (f) => !!f.vigenciaPropia, sin_cliente: (f) => !f.cliente, solicitado: (f) => !!f.solicitadoEn && !f.version && f.faltan.length > 0,
+  propuesta: (f) => f.propuesta, vigencia_propia: (f) => !!f.vigenciaPropia, sin_cliente: (f) => !f.cliente, 
+  permiso: (f) => f.solicitud === 'pendiente', solicitado: (f) => f.solicitud === 'abierta' || (!!f.solicitadoEn && !f.version && f.faltan.length > 0),
 };
 const filtroSchema = z.object({
   q: z.string().trim().max(80).default(''), grupo: z.enum(['recientes', 'app', 'sin_app', 'todos']).default('recientes'),
@@ -277,7 +284,7 @@ export async function detalle(empresaId, terceroId) {
   const pide = M.pideDiseno(ctx.diseno);
   const x = unir(t, c, s, ctx);
   return {
-    ...fila(t, c, s, ctx, pide, await cuentasApp(ctx)), datos: { ...x, licenciaVence: diaIso(x.licenciaVence) }, pide, vertical: ctx.diseno.plantilla !== 'oficial', vigenciaGeneral: verVigencia(ctx.vigencia),
+    ...fila(t, c, s, ctx, pide, await cuentasApp(ctx)), solicitudes: await solicitudesDe(empresaId, t._id), datos: { ...x, licenciaVence: diaIso(x.licenciaVence) }, pide, vertical: ctx.diseno.plantilla !== 'oficial', vigenciaGeneral: verVigencia(ctx.vigencia),
     clienteId: c?.cliente ? String(c.cliente) : '', clienteSugerido: c?.cliente ? null : (await sugeridos(empresaId, [t._id], ctx)).get(String(t._id)) || null,
     foto: c?.foto?.archivo ? { fecha: c.foto.fecha, origen: c.foto.origen, por: c.foto.por } : null, generadoPor: c?.generadoPor || '', autorizoEn: c?.autorizoEn || null,
     anulado: c?.anulado?.en ? { en: c.anulado.en, por: c.anulado.por, motivo: c.anulado.motivo } : null,
@@ -288,10 +295,10 @@ export async function detalle(empresaId, terceroId) {
 
 // Guarda datos sin borrar nunca lo que ya hay: un campo vacío no reemplaza a uno lleno, y el valor anterior queda en el historial.
 // `proponer`: viene del conductor; si la licencia o el celular ya estaban y son distintos, lo decide la oficina.
-async function aplicar(empresaId, { t, c, s }, d, por, { proponer = false } = {}) {
+async function aplicar(empresaId, { t, c, s }, d, por, { proponer = false, deLaApp = proponer, registro = {}, que = '' } = {}) {
   // El número reservado nunca se asigna a un conductor: en la oficina se avisa y de la app simplemente no se toma
   if (reservado(d.telefono) || reservado(d.emergencia?.telefono)) {
-    if (!proponer) throw new ErrorHttp(400, 'Ese teléfono está reservado para pruebas: escriba el del conductor');
+    if (!deLaApp) throw new ErrorHttp(400, 'Ese teléfono está reservado para pruebas: escriba el del conductor');
     d = { ...d, telefono: reservado(d.telefono) ? '' : d.telefono, emergencia: reservado(d.emergencia?.telefono) ? undefined : d.emergencia };
   }
   const cambios = {};
@@ -316,14 +323,19 @@ async function aplicar(empresaId, { t, c, s }, d, por, { proponer = false } = {}
   for (const [k, viejo, poner] of [
     ['licenciaCategoria', limpio(t.licencia?.categoria).toUpperCase(), (v) => t.set('licencia.categoria', v)],
     ['licenciaVence', diaIso(t.licencia?.vence), (v) => t.set('licencia.vence', deDia(v))],
-    ['telefono', digitos(t.celular || t.telefono), (v) => { t.celular = v; }]]) {
-    if (!d[k] || d[k] === viejo) continue;
-    if (proponer && viejo) { propuesta[k] = d[k]; continue; }
+    ['telefono', digitos(t.celular || t.telefono), (v) => { t.celular = v; }],
+    ['licenciaNumero', limpio(t.licencia?.numero), (v) => t.set('licencia.numero', v)],
+    ['nacimiento', diaIso(t.fechaNacimiento), (v) => { t.fechaNacimiento = deDia(v); }],
+    ['direccion', limpio(t.direccion), (v) => { t.direccion = v.toUpperCase(); }],
+    ['correo', limpio(t.correo), (v) => { t.correo = v; }]]) {
+    if (!d[k] || String(d[k]).toLowerCase() === viejo.toLowerCase()) continue;
+    if (proponer && viejo) { if (['licenciaCategoria', 'licenciaVence', 'telefono'].includes(k)) propuesta[k] = d[k]; continue; }
     nota(k, d[k], viejo); poner(d[k]); guardarT = true;
   }
   if (guardarT) await t.save();
   if (Object.keys(propuesta).length) c.propuesta = { licenciaCategoria: propuesta.licenciaCategoria || '', licenciaVence: deDia(propuesta.licenciaVence), telefono: propuesta.telefono || '', en: new Date() };
-  if (Object.keys(cambios).length) anotar(c, por, proponer ? 'Datos recibidos de la app' : 'Datos actualizados', cambios);
+  if (Object.keys(cambios).length) anotar(c, por, que || (proponer ? 'Datos recibidos de la app' : 'Datos actualizados'), cambios);
+  Object.assign(registro, cambios);
   return Object.keys(cambios);
 }
 export async function guardarDatos(empresaId, terceroId, cuerpo, usuario) {
@@ -410,6 +422,7 @@ export async function verFoto(empresaId, terceroId) {
 
 // Dos registros de la misma persona se unieron: queda un solo carnet y no se pierde nada.
 export async function alUnirTerceros(empresaId, conservarId, quitarIds, por) {
+  await SolicitudCarnet.updateMany({ empresa: empresaId, tercero: { $in: quitarIds } }, { $set: { tercero: conservarId } });
   for (const id of quitarIds) {
     const viejo = await CarnetConductor.findOne({ empresa: empresaId, tercero: id });
     if (!viejo) continue;
@@ -667,13 +680,19 @@ async function estadoApp(empresaId, terceroId, ctx) {
   const pide = M.pideDiseno(ctx.diseno);
   const x = unir(t, c, s, ctx);
   const faltan = faltantes(x, pide);
+  const [abierta, pedida] = await Promise.all([SolicitudCarnet.findOne({ empresa: empresaId, tercero: t._id, estado: 'abierta' }).sort({ createdAt: -1 }).lean(),
+    SolicitudCarnet.findOne({ empresa: empresaId, tercero: t._id, origen: 'conductor' }).sort({ createdAt: -1 }).lean()]);
   return {
     c, cedula: digitos(t.numId),
     cuerpo: {
       empresaId: String(empresaId), cedula: digitos(t.numId), estado: c?.version > 0 ? (c.anulado?.en ? 'anulado' : 'generado') : estadoDe(c, faltan),
       numero: c?.numero || '', expedido: c?.expedido || null, vence: c?.vence || null, vertical: ctx.diseno.plantilla !== 'oficial',
       pide: pide.filter((k) => DEL_CONDUCTOR.includes(k)), faltan: faltan.filter((k) => DEL_CONDUCTOR.includes(k)), faltaFoto: !c?.foto?.archivo, version: c?.app?.version || 0,
-      datos: { rh: x.rh, eps: x.eps, arl: x.arl, emergencia: x.emergencia, licenciaCategoria: x.licenciaCategoria, licenciaVence: diaIso(x.licenciaVence), telefono: digitos(x.telefono) },
+      datos: { rh: x.rh, eps: x.eps, arl: x.arl, emergencia: x.emergencia, licenciaCategoria: x.licenciaCategoria, licenciaVence: diaIso(x.licenciaVence), telefono: digitos(x.telefono), licenciaNumero: x.licenciaNumero, nacimiento: x.nacimiento, direccion: x.direccion, correo: x.correo },
+      // Con el carnet hecho, la app no deja cambiar nada que no esté abierto aquí
+      bloqueado: c?.version > 0,
+      abierto: abierta ? { id: String(abierta._id), origen: abierta.origen, campos: abierta.campos.filter((k) => k !== 'foto'), foto: abierta.campos.includes('foto'), pregunta: abierta.pregunta, mensaje: abierta.mensaje || abierta.respuestaOficina } : null,
+      permiso: pedida ? { envio: pedida.envio, estado: { pendiente: 'pendiente', rechazada: 'rechazada' }[pedida.estado] || 'aprobada', campos: pedida.campos, respuesta: pedida.respuestaOficina, en: new Date(pedida.decididoEn || pedida.createdAt).toISOString() } : null,
     },
   };
 }
@@ -714,6 +733,12 @@ export async function solicitar(empresaId, ids, usuario, { automatico = false } 
     const { c, cedula, cuerpo } = await estadoApp(empresaId, id, ctx);
     if (cuentas?.get(cedula) !== 'activo') { r.sinApp += 1; continue; }
     if (!cuerpo.faltan.length && !cuerpo.faltaFoto) { r.completos += 1; continue; }
+    // Con el carnet hecho los datos están cerrados: se le abre justo lo que falta
+    if (c?.version > 0) {
+      if (cuerpo.abierto) { r.recientes += 1; continue; }
+      await abrirSolicitud(empresaId, id, { campos: [...cuerpo.faltan, ...(cuerpo.faltaFoto ? ['foto'] : [])] }, usuario.nombre);
+      r.pedidos += 1; continue;
+    }
     if (c?.app?.solicitadoEn && Date.now() - new Date(c.app.solicitadoEn) < (automatico ? ESPERA_AVISO : 60000)) { r.recientes += 1; continue; }
     try { await llamarApp(`/carnets/${id}`, { metodo: 'PUT', cuerpo: { ...cuerpo, aviso: 'solicitud' } }); }
     catch (e) { if (e.codigo === 'sin_conductor') { r.sinApp += 1; continue; } throw e; }
@@ -727,6 +752,118 @@ export async function solicitar(empresaId, ids, usuario, { automatico = false } 
   return r;
 }
 
+// ── Solicitudes: la oficina pide un dato o le aprueba al conductor cambiarlo ──
+const CAMPOS_SOLICITUD = [...DEL_CONDUCTOR, 'foto'];
+export const camposSolicitud = () => CAMPOS_SOLICITUD.map((k) => ({ k, nombre: DATOS[k] }));
+const camposOk = z.array(z.enum(CAMPOS_SOLICITUD)).max(CAMPOS_SOLICITUD.length).transform((l) => [...new Set(l)]);
+export const solicitudSchema = z.object({ campos: camposOk.default([]), pregunta: corto(200).default(''), mensaje: corto(300).default('') })
+  .refine((s) => s.campos.length || s.pregunta, 'Elija qué dato necesita o escriba una pregunta');
+export const decisionSchema = z.object({ aprobar: z.boolean(), campos: camposOk.optional(), respuesta: corto(300).default('') })
+  .refine((s) => s.aprobar || s.respuesta.length >= 5, 'Escríbale al conductor por qué no');
+const verSolicitud = (s) => ({ id: String(s._id), conductor: String(s.tercero), origen: s.origen, estado: s.estado, campos: s.campos, nombres: s.campos.map((k) => DATOS[k] || k), pregunta: s.pregunta, mensaje: s.mensaje,
+  motivo: s.motivo, en: s.createdAt, por: s.por, decidioPor: s.decidioPor, decididoEn: s.decididoEn, respuestaOficina: s.respuestaOficina, respondidaEn: s.respondidaEn, respuesta: s.respuesta, avisadoEn: s.avisadoEn,
+  cambios: Object.entries(s.cambios || {}).map(([k, v]) => ({ dato: DATOS[k.split('_')[0]] + (k.includes('_') ? ` (${k.split('_')[1]})` : ''), antes: v.antes, despues: v.despues })) });
+const solicitudesDe = async (empresaId, terceroId) => (await SolicitudCarnet.find({ empresa: empresaId, tercero: terceroId, estado: { $ne: 'reemplazada' } }).sort({ createdAt: -1 }).limit(10).lean()).map(verSolicitud);
+async function avisarApp(empresaId, terceroId, aviso) {
+  const { cuerpo } = await estadoApp(empresaId, terceroId, await contexto(empresaId));
+  await llamarApp(`/carnets/${terceroId}`, { metodo: 'PUT', cuerpo: { ...cuerpo, aviso } });
+}
+// Una sola abierta por conductor: si ya tenía otra sin responder, la nueva la reemplaza y conserva lo que faltaba por enviar
+async function abrirSolicitud(empresaId, terceroId, { campos, pregunta = '', mensaje = '' }, por) {
+  await enTurno(terceroId, async () => {
+    const antes = await SolicitudCarnet.findOne({ empresa: empresaId, tercero: terceroId, estado: 'abierta' }).sort({ createdAt: -1 });
+    const nueva = await SolicitudCarnet.create({ empresa: empresaId, tercero: terceroId, origen: 'oficina', estado: 'abierta', campos: [...new Set([...(antes?.campos || []), ...campos])],
+      pregunta: pregunta || antes?.pregunta || '', mensaje: mensaje || antes?.mensaje || '', por, avisadoEn: new Date() });
+    if (antes) await SolicitudCarnet.updateOne({ empresa: empresaId, _id: antes._id }, { $set: { estado: 'reemplazada' } });
+    try { await avisarApp(empresaId, terceroId, 'pedido'); } catch (e) {
+      // No llegó a la app: queda como estaba, para que nadie crea que el conductor ya fue avisado
+      await SolicitudCarnet.deleteOne({ empresa: empresaId, _id: nueva._id });
+      if (antes) await SolicitudCarnet.updateOne({ empresa: empresaId, _id: antes._id }, { $set: { estado: 'abierta' } });
+      throw e;
+    }
+    const { c } = await cargar(empresaId, terceroId, { crear: true });
+    anotar(c, por, `Se le pidió al conductor: ${[...campos.map((k) => DATOS[k]), pregunta && `«${pregunta}»`].filter(Boolean).join(', ')}`);
+    await c.save();
+  });
+}
+export async function pedirDatos(empresaId, ids, cuerpo, usuario) {
+  const d = solicitudSchema.parse(cuerpo);
+  const ctx = await contexto(empresaId);
+  await sincronizar(empresaId).catch(() => {});
+  const cuentas = await cuentasApp(ctx, { fresco: true });
+  if (!cuentas) throw new ErrorHttp(503, 'Por ahora no hay conexión con SurTrack. Intente en unos minutos.');
+  const r = { pedidos: 0, sinApp: 0 };
+  for (const id of new Set(ids)) {
+    const { t } = await cargar(empresaId, id);
+    if (cuentas.get(digitos(t.numId)) !== 'activo') { r.sinApp += 1; continue; }
+    try { await abrirSolicitud(empresaId, id, d, usuario.nombre); } catch (e) { if (e.codigo === 'sin_conductor') { r.sinApp += 1; continue; } throw e; }
+    r.pedidos += 1;
+  }
+  avisar(empresaId);
+  return r;
+}
+async function laSolicitud(empresaId, id, estado, mensaje) {
+  const s = esId(id) ? await SolicitudCarnet.findOne({ empresa: empresaId, _id: id }) : null;
+  if (!s) throw new ErrorHttp(404, 'Solicitud no encontrada');
+  if (s.estado !== estado) throw new ErrorHttp(409, mensaje);
+  return s;
+}
+// La decisión ya está guardada: si la app no responde ahora, la ronda de cada minuto la vuelve a llevar
+async function llevarDecision(empresaId, s) {
+  const llego = await avisarApp(empresaId, String(s.tercero), s.estado === 'abierta' ? 'aprobado' : 'rechazado').then(() => true, (e) => e.codigo === 'sin_conductor');
+  if (llego) await SolicitudCarnet.updateOne({ empresa: empresaId, _id: s._id }, { $set: { avisadoEn: new Date() } });
+  return llego;
+}
+export async function decidirSolicitud(empresaId, id, cuerpo, usuario) {
+  const d = decisionSchema.parse(cuerpo);
+  const YA = 'Esta solicitud ya fue respondida';
+  const tercero = String((await laSolicitud(empresaId, id, 'pendiente', YA)).tercero);
+  const s = await enTurno(tercero, async () => {
+    const x = await laSolicitud(empresaId, id, 'pendiente', YA);
+    const elegidos = d.campos ? x.campos.filter((k) => d.campos.includes(k)) : [...x.campos];
+    if (d.aprobar && !elegidos.length) throw new ErrorHttp(400, 'Elija al menos un dato para aprobar');
+    const { c } = await cargar(empresaId, tercero, { crear: true });
+    const otra = d.aprobar ? await SolicitudCarnet.findOne({ empresa: empresaId, tercero, estado: 'abierta' }) : null;
+    Object.assign(x, { estado: d.aprobar ? 'abierta' : 'rechazada', decidioPor: usuario.nombre, decididoEn: new Date(), respuestaOficina: d.respuesta });
+    if (d.aprobar) x.campos = [...new Set([...elegidos, ...(otra?.campos || [])])];
+    if (otra) { x.pregunta = otra.pregunta; x.mensaje = otra.mensaje; otra.estado = 'reemplazada'; await otra.save(); }
+    await x.save();
+    anotar(c, usuario.nombre, d.aprobar ? `Aprobó cambiar: ${elegidos.map((k) => DATOS[k]).join(', ')}` : 'No aprobó el cambio que pidió el conductor', { motivo: x.motivo, respuesta: d.respuesta });
+    await c.save();
+    return x;
+  });
+  const avisado = await llevarDecision(empresaId, s);
+  avisar(empresaId);
+  return { conductor: tercero, campos: s.campos, avisado };
+}
+export async function cancelarSolicitud(empresaId, id, usuario) {
+  const s = await laSolicitud(empresaId, id, 'abierta', 'Esta solicitud ya no está abierta');
+  s.estado = 'cancelada'; s.decidioPor = usuario.nombre; s.decididoEn = new Date(); await s.save();
+  const { c } = await cargar(empresaId, String(s.tercero), { crear: true });
+  anotar(c, usuario.nombre, 'Cerró la solicitud: el conductor ya no puede cambiar esos datos'); await c.save();
+  await ponerAlDia(empresaId, String(s.tercero)); avisar(empresaId);
+  return { conductor: String(s.tercero) };
+}
+export async function recordarSolicitud(empresaId, id) {
+  const s = await laSolicitud(empresaId, id, 'abierta', 'Esta solicitud ya no está abierta');
+  if (s.avisadoEn && Date.now() - new Date(s.avisadoEn) < 3600000) throw new ErrorHttp(409, 'Ya se le avisó hace menos de una hora');
+  await avisarApp(empresaId, String(s.tercero), s.origen === 'conductor' ? 'aprobado' : 'pedido');
+  s.avisadoEn = new Date(); await s.save();
+  return { ok: true };
+}
+const VISTAS = { resolver: ['pendiente'], esperando: ['abierta'], respondidas: ['respondida'], todas: ['pendiente', 'abierta', 'respondida', 'rechazada', 'cancelada'] };
+const filtroSolicitudes = z.object({ vista: z.enum(Object.keys(VISTAS)).default('resolver'), q: z.string().trim().max(80).default(''), pagina: z.coerce.number().int().min(1).default(1), limite: z.coerce.number().int().min(1).max(100).default(25) });
+export async function listarSolicitudes(empresaId, consulta) {
+  const q = filtroSolicitudes.parse(consulta);
+  const todas = await SolicitudCarnet.find({ empresa: empresaId, estado: { $in: VISTAS[q.vista] } }).sort(q.vista === 'resolver' ? { createdAt: 1 } : { updatedAt: -1 }).limit(2000).lean();
+  const ts = new Map((await Tercero.find({ empresa: empresaId, _id: { $in: todas.map((s) => s.tercero) } }).select('nombres apellido1 apellido2 numId').lean()).map((t) => [String(t._id), t]));
+  const palabras = plano(q.q).split(/\s+/).filter(Boolean);
+  const l = todas.map((s) => { const t = ts.get(String(s.tercero)); return { ...verSolicitud(s), nombre: t ? M.titulo([nombresSinApellidos(t.nombres, t.apellido1, t.apellido2), t.apellido1, t.apellido2].filter(Boolean).join(' ')) : 'Conductor', cedula: t?.numId || '' }; })
+    .filter((s) => palabras.every((p) => plano(`${s.nombre} ${s.cedula}`).includes(p)));
+  const cuenta = Object.fromEntries((await SolicitudCarnet.aggregate([{ $match: { empresa: new mongoose.Types.ObjectId(String(empresaId)) } }, { $group: { _id: '$estado', n: { $sum: 1 } } }])).map((x) => [x._id, x.n]));
+  return { items: l.slice((q.pagina - 1) * q.limite, q.pagina * q.limite), total: l.length, pagina: q.pagina, limite: q.limite, resumen: { resolver: cuenta.pendiente || 0, esperando: cuenta.abierta || 0, respondidas: cuenta.respondida || 0 } };
+}
+
 // ── Desde la app: trae lo que enviaron los conductores ──
 const sincronizando = new Map();
 export function sincronizar(empresaId) {
@@ -735,15 +872,39 @@ export function sincronizar(empresaId) {
   return sincronizando.get(k);
 }
 async function recibir(empresaId, v) {
+  if (v.tipo === 'permiso') return recibirPermiso(empresaId, v);
   const p = await cargar(empresaId, v.terceroId, { crear: true });
   if (p.c.ultimoEnvio === v.id) return false;
+  // Lo que la oficina pidió o aprobó entra directo. Lo demás, sin carnet hecho, completa lo vacío y lo distinto lo decide la oficina
+  const sol = esId(v.solicitud) ? await SolicitudCarnet.findOne({ empresa: empresaId, _id: v.solicitud, tercero: p.t._id }) : null;
+  const pedido = (k) => !!sol?.campos.includes(k); const cerrado = p.c.version > 0;
   const datos = {};
-  for (const k of DEL_CONDUCTOR) { const r = datosSchema.safeParse({ [k]: v.datos?.[k] }); if (v.datos?.[k] && r.success) datos[k] = r.data[k]; }
+  for (const k of DEL_CONDUCTOR) { if (cerrado && !pedido(k)) continue; const r = datosSchema.safeParse({ [k]: v.datos?.[k] }); if (v.datos?.[k] && r.success) datos[k] = r.data[k]; }
   const por = M.titulo([p.t.nombres, p.t.apellido1].filter(Boolean).join(' ')) || 'Conductor';
-  if (v.conFoto) await ponerFoto(empresaId, p.c, (await llamarApp(`/carnets/envios/${v.id}/foto?empresaId=${empresaId}`, { binario: true })).datos, 'app', por);
-  await aplicar(empresaId, p, datos, por, { proponer: true });
+  const conFoto = v.conFoto && (!cerrado || pedido('foto'));
+  if (conFoto) await ponerFoto(empresaId, p.c, (await llamarApp(`/carnets/envios/${v.id}/foto?empresaId=${empresaId}`, { binario: true })).datos, 'app', por);
+  const registro = {}; const parte = (si) => Object.fromEntries(Object.entries(datos).filter(([k]) => pedido(k) === si));
+  if (sol) await aplicar(empresaId, p, parte(true), por, { deLaApp: true, registro, que: sol.origen === 'oficina' ? 'Respondió lo que pidió la oficina' : 'Cambió los datos que la oficina le aprobó' });
+  await aplicar(empresaId, p, parte(false), por, { proponer: true });
   p.c.ultimoEnvio = v.id; p.c.recibidoEn = new Date(v.enviadoEn); p.c.autorizoEn = new Date(v.enviadoEn);
   await p.c.save();
+  if (sol) {
+    await SolicitudCarnet.updateOne({ empresa: empresaId, _id: sol._id }, { $set: { respondidaEn: new Date(v.enviadoEn), respuesta: corto(500).catch('').parse(v.respuesta || '').trim(),
+      cambios: { ...registro, ...(conFoto ? { foto: { antes: '', despues: 'Foto nueva' } } : {}) }, ...(['abierta', 'cancelada'].includes(sol.estado) ? { estado: 'respondida' } : {}) } });
+  }
+  await ponerAlDia(empresaId, v.terceroId);
+  return true;
+}
+// El conductor pide que le dejen cambiar algo del carnet ya hecho
+async function recibirPermiso(empresaId, v) {
+  if (await SolicitudCarnet.exists({ empresa: empresaId, envio: v.id })) return false;
+  const { t, c } = await cargar(empresaId, v.terceroId, { crear: true });
+  const campos = [...new Set(v.campos)].filter((k) => k === 'foto' || DEL_CONDUCTOR.includes(k));
+  if (!campos.length) return false;
+  const por = M.titulo([t.nombres, t.apellido1].filter(Boolean).join(' ')) || 'Conductor';
+  await SolicitudCarnet.create({ empresa: empresaId, tercero: t._id, origen: 'conductor', estado: 'pendiente', campos, motivo: corto(300).catch('').parse(v.motivo || ''), envio: v.id, por, createdAt: new Date(v.enviadoEn) });
+  anotar(c, por, `Pidió permiso para cambiar: ${campos.map((k) => DATOS[k]).join(', ')}`);
+  await c.save();
   await ponerAlDia(empresaId, v.terceroId);
   return true;
 }
@@ -772,6 +933,7 @@ export async function ronda() {
       if (d && !ocupada && await CarnetConductor.exists({ empresa: e._id, version: { $gt: 0 }, disenoVersion: { $ne: d.version } })) { redibujar(e._id); continue; }
       if (!e.rastreo?.surTrack || !configuradoServidor('app')) continue;
       await sincronizar(e._id);
+      for (const s of await SolicitudCarnet.find({ empresa: e._id, avisadoEn: null, origen: 'conductor', estado: { $in: ['abierta', 'rechazada'] } }).limit(100).lean()) await llevarDecision(e._id, s);
       if (ocupada) continue;
       for (const c of await CarnetConductor.find({ empresa: e._id, version: { $gt: 0 }, $expr: { $ne: ['$app.version', '$version'] } }).limit(500)) await entregar(e._id, c, { conAviso: !c.app?.version }).catch(() => {});
     } catch (err) { console.warn('[carnets] sincronizar:', err.message); }

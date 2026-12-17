@@ -48,5 +48,23 @@ carnetSchema.index({ empresa: 1, tercero: 1 }, { unique: true });
 carnetSchema.index({ empresa: 1, numero: 1 }, { unique: true, partialFilterExpression: { numero: { $gt: '' } } });
 carnetSchema.index({ token: 1 }, { unique: true, partialFilterExpression: { token: { $gt: '' } } });
 
+// Con el carnet hecho, el conductor solo cambia lo que aquí se le abre. No se borra: queda quién pidió, quién aprobó y qué cambió.
+// pendiente: el conductor pidió y la oficina no ha decidido · abierta: el conductor puede enviar · las demás ya están cerradas
+const solicitudSchema = new Schema({
+  tercero: { type: Schema.Types.ObjectId, ref: 'Tercero', required: true },
+  origen: str({ enum: ['oficina', 'conductor'] }),
+  estado: str({ enum: ['pendiente', 'abierta', 'respondida', 'rechazada', 'cancelada', 'reemplazada'] }),
+  campos: { type: [String], default: [] },                        // claves de los datos, y 'foto'
+  pregunta: str(), mensaje: str(),                                // lo que escribe la oficina
+  motivo: str(), envio: str(),                                    // lo que escribe el conductor y su envío en la app
+  por: str(), decidioPor: str(), decididoEn: fecha, respuestaOficina: str(),
+  respondidaEn: fecha, respuesta: str(), cambios: { type: Schema.Types.Mixed, default: null }, avisadoEn: fecha,
+}, { timestamps: true, minimize: false });
+solicitudSchema.plugin(tenantPlugin);
+solicitudSchema.index({ empresa: 1, estado: 1, createdAt: -1 });
+solicitudSchema.index({ empresa: 1, tercero: 1, createdAt: -1 });
+solicitudSchema.index({ empresa: 1, envio: 1 }, { unique: true, partialFilterExpression: { envio: { $gt: '' } } });
+
+export const SolicitudCarnet = modelo('SolicitudCarnet', solicitudSchema);
 export const DisenoCarnet = modelo('DisenoCarnet', disenoSchema);
 export const CarnetConductor = modelo('CarnetConductor', carnetSchema);
