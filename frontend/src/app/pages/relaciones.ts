@@ -21,7 +21,13 @@ import { RelacionGenerar } from '../shared/relacion-generar';
 import { RelacionesGeneradas } from '../shared/relaciones-generadas';
 
 type Periodo = 'hoy' | 'semana' | 'quincena' | 'mes' | 'otro';
-const finQuincena = () => rangoPeriodo('quincena')!.hasta;
+type PeriodoM = 'semana' | 'quincena' | 'mes';
+// Como rangoPeriodo, pero la semana va hasta el domingo: aquí se registran todos los días del periodo
+const periodoCompleto = (p: PeriodoM, dia = new Date()) => {
+  const r = rangoPeriodo(p, dia)!;
+  if (p === 'semana') { const d = new Date(`${r.desde}T12:00:00`); d.setDate(d.getDate() + 6); r.hasta = rangoPeriodo('hoy', d)!.hasta; }
+  return r;
+};
 const hoy = () => rangoPeriodo('hoy')!.desde;
 
 // Relaciones (como la hoja de la plantilla): viajes de una empresa y placa en el periodo, copiar o eliminar,
@@ -156,8 +162,15 @@ const hoy = () => rangoPeriodo('hoy')!.desde;
         <div class="campo"><label for="m-placa">Placa</label>
           <input id="m-placa" maxlength="7" [(ngModel)]="m.placa" (ngModelChange)="m.placa = ($event || '').toUpperCase(); previa.set(null)" list="m-placas" />
           <datalist id="m-placas">@for (p of placasConductor(); track p) { <option [value]="p"></option> }</datalist></div>
-        <div class="campo"><label for="m-d">Desde</label><input id="m-d" type="date" [(ngModel)]="m.desde" (change)="previa.set(null)" /></div>
-        <div class="campo"><label for="m-h">Hasta</label><input id="m-h" type="date" [(ngModel)]="m.hasta" (change)="previa.set(null)" /></div>
+        <div class="campo periodo-m"><span class="etiqueta" id="m-per">Periodo a registrar</span>
+          <div class="linea"><div class="segmentos" role="group" aria-labelledby="m-per">
+            @for (o of PERIODOS_M; track o.v) { <button type="button" [class.activo]="mPeriodo() === o.v" [attr.aria-pressed]="mPeriodo() === o.v" (click)="elegirPeriodoM(o.v)">{{ o.t }}</button> }</div>
+            @if (mPeriodo() !== 'otro') { <div class="mover">
+              <button type="button" (click)="moverPeriodoM(-1)" aria-label="Periodo anterior" title="Anterior">‹</button>
+              <strong aria-live="polite">{{ textoPeriodoM() }}</strong>
+              <button type="button" (click)="moverPeriodoM(1)" aria-label="Periodo siguiente" title="Siguiente">›</button></div> }</div></div>
+        <div class="campo"><label for="m-d">Desde</label><input id="m-d" type="date" [(ngModel)]="m.desde" (change)="mPeriodo.set('otro'); previa.set(null)" /></div>
+        <div class="campo"><label for="m-h">Hasta</label><input id="m-h" type="date" [(ngModel)]="m.hasta" (change)="mPeriodo.set('otro'); previa.set(null)" /></div>
         <div class="campo"><label for="m-cant">Cantidad por día</label><input id="m-cant" type="number" min="0" [(ngModel)]="m.cantidad" /></div>
         <div class="campo"><label for="m-pl">N° de planilla</label><input id="m-pl" maxlength="30" placeholder="Opcional" [(ngModel)]="m.planilla" /></div>
         <div class="campo"><span class="etiqueta">Opciones</span>
@@ -221,6 +234,8 @@ const hoy = () => rangoPeriodo('hoy')!.desde;
     .acciones-fila { white-space: nowrap; text-align: right; }
     .copiar { display: inline-flex; gap: 6px; align-items: center; } .copiar input { width: 150px; }
     .rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+    .periodo-m { grid-column: 1 / -1; } .periodo-m .linea { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
+    .mover { display: flex; gap: 8px; align-items: center; } .mover strong { min-width: 170px; text-align: center; font-size: 14px; } .mover button { min-width: 40px; padding: 0 10px; font-size: 18px; }
     .sub { font-size: 14px; margin: 18px 0 8px; }
     .acciones-dias { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0 8px; } .acciones-dias .crece { flex: 1; }
     .acciones-dias .todos { display: flex; gap: 8px; align-items: center; font-size: 13px; font-weight: 600; } .acciones-dias select { min-width: 200px; }
@@ -348,9 +363,25 @@ export class Relaciones {
   readonly tarifasCliente = computed(() => this.tarifas().filter(t => (t.cliente?._id || t.cliente) === this.mCliente() && t.activo !== false));
   readonly mCliente = signal('');
 
+  // Periodo completo (semana de lunes a domingo, quincena o mes), y con ‹ › el anterior o el siguiente
+  readonly PERIODOS_M: { v: PeriodoM; t: string }[] = [{ v: 'semana', t: 'Semana' }, { v: 'quincena', t: 'Quincena' }, { v: 'mes', t: 'Mes' }];
+  readonly mPeriodo = signal<PeriodoM | 'otro'>('quincena');
+  elegirPeriodoM(p: PeriodoM, dia = new Date()) { this.mPeriodo.set(p); Object.assign(this.m, periodoCompleto(p, dia)); this.previa.set(null); }
+  moverPeriodoM(n: 1 | -1) {
+    const p = this.mPeriodo(); if (p === 'otro') return;
+    // El día antes de empezar o el día después de terminar cae en el periodo vecino
+    const d = new Date(`${n < 0 ? this.m.desde : this.m.hasta}T12:00:00`); d.setDate(d.getDate() + n);
+    this.elegirPeriodoM(p, d);
+  }
+  textoPeriodoM() {
+    const a = new Date(`${this.m.desde}T12:00:00`); const b = new Date(`${this.m.hasta}T12:00:00`);
+    const mes = (x: Date) => x.toLocaleDateString('es-CO', { month: 'long' });
+    return `${a.getDate()}${a.getMonth() === b.getMonth() ? '' : ` de ${mes(a)}`} al ${b.getDate()} de ${mes(b)}`;
+  }
   abrirMasivo() {
-    this.m = { cliente: this.f.cliente, tarifaRef: '', destino: '', conductor: '', placa: this.f.placa.toUpperCase(), desde: hoy(), hasta: finQuincena(),
+    this.m = { cliente: this.f.cliente, tarifaRef: '', destino: '', conductor: '', placa: this.f.placa.toUpperCase(), ...periodoCompleto('quincena'),
       cantidad: 1, planilla: '', incluirSabados: false, conAuxiliar: false, diasAuxiliar: null, requiereManifiesto: false };
+    this.mPeriodo.set('quincena');
     this.destinosDia.set({}); this.marcadosDestino.set(new Set()); this.destinoMarcados = '';
     this.mCliente.set(this.m.cliente);
     this.previa.set(null); this.placasConductor.set([]);
