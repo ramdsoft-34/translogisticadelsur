@@ -45,7 +45,7 @@ const ENVIADO = ['enviado', 'entregado', 'leido'];
           @if (x.viaje) { <dt>Viaje</dt><dd>N° {{ x.viaje.numero }} · {{ x.viaje.placa }} · {{ x.envio.tipo === 'soporte' ? 'Soporte' : 'Manifiesto' }} {{ x.envio.documento }}</dd> }
           @if (x.cliente; as k) {
             <dt>Para</dt><dd>{{ k.nombre }} · {{ k.destinatario || 'número del cliente' }} ({{ k.telefono }})</dd>
-            @if (k.documentos.length > 1) { <dt>También fallaron</dt><dd>{{ k.documentos.length }} manifiestos de la misma tanda: {{ k.documentos.join(', ') }}</dd> }
+            @if (k.documentos.length > 1) { <dt>También fallaron</dt><dd>{{ k.documentos.length }} documentos de la misma tanda: {{ k.documentos.join(', ') }}</dd> }
           }
           @if (x.conductor; as t) {
             <dt>Conductor</dt><dd>{{ t.nombre }} ({{ t.documento }})</dd>
@@ -80,7 +80,7 @@ const ENVIADO = ['enviado', 'entregado', 'leido'];
               @else { <p class="sutil">Esto lo corrige el administrador de la empresa: avísele con el detalle de abajo.</p> }
             }
             @if (puedeEnviar()) {
-              <button type="button" class="primario" [disabled]="trabajando() || !listoParaEnviar()" (click)="corregir()">{{ x.cliente && (x.cliente.documentos.length || 0) > 1 ? 'Reintentar los ' + x.cliente.documentos.length + ' manifiestos' : textoBoton() }}</button>
+              <button type="button" class="primario" [disabled]="trabajando() || !listoParaEnviar()" (click)="corregir()">{{ x.cliente && (x.cliente.documentos.length || 0) > 1 ? 'Reintentar los ' + x.cliente.documentos.length + ' documentos' : textoBoton() }}</button>
             }
           </div>
         }

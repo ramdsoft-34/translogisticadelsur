@@ -79,6 +79,9 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
             <button type="button" confirmar="Clic otra vez para descartar" (confirmado)="descartarWhatsapp([...seleccion()])" [disabled]="trabajando()">Descartar WhatsApp</button>
             <button type="button" confirmar="Clic otra vez para enviar" (confirmado)="aprobarWhatsapp([...seleccion()])" [disabled]="trabajando()">
               <app-icono nombre="enviar" />Aprobar WhatsApp ({{ seleccion().size }})</button>
+            <button type="button" confirmar="Clic otra vez para enviar" (confirmado)="enviarVariosCliente([...seleccion()])" [disabled]="trabajando()"
+              title="Envía al WhatsApp del cliente los soportes elegidos, cada uno con su PDF (1 de N, 2 de N…)">
+              <app-icono nombre="enviar" />Enviar al cliente ({{ seleccion().size }})</button>
           }
         }
         @if (puedeCrear && !vista()) { <button class="primario" (click)="nuevoManifiesto()"><app-icono nombre="mas" />Nuevo manifiesto</button> }
@@ -159,7 +162,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
     }
     @if (pestana() === 'soporte') {
       <div class="filtros soporte-filtros">
-        <p class="sutil">Viajes que no van al RNDC. Cada uno lleva su soporte interno (MC/RC) con un código QR que cualquiera puede escanear para comprobar que es válido. Se cumplen, se anulan y se envían por correo igual que los manifiestos.</p>
+        <p class="sutil">Viajes que no van al RNDC. Cada uno lleva su soporte interno (MC/RC) con un código QR que cualquiera puede escanear para comprobar que es válido. Se cumplen, se anulan y se envían por correo y WhatsApp igual que los manifiestos.</p>
       </div>
     }
     @if (pestana() === 'anulados') {
@@ -320,15 +323,20 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                             </div>
                             @if (whatsappActivo()) {
                               @let w = whatsappDe(v._id);
+                              @let wc = whatsappClienteDe(v._id);
                               @if (!conductorListo(v)) {
-                                <button class="pequeno alerta-boton" (click)="abrirDatosWa(v, w?.estado === 'por_aprobar' ? 'aprobar' : 'enviar')" [disabled]="filaOcupada(v._id)"
+                                <button class="pequeno alerta-boton" (click)="abrirDatosWa(v, porAprobarWhatsapp(v._id) ? 'aprobar' : 'enviar')" [disabled]="filaOcupada(v._id)"
                                   [title]="'No se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="enviar" [tam]="15" />Completar WhatsApp</button>
-                              } @else if (w?.estado === 'por_aprobar') {
+                              } @else if (porAprobarWhatsapp(v._id)) {
                                 <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarWhatsapp([v._id])" [disabled]="filaOcupada(v._id)"
-                                  title="Envía el PDF del soporte interno al WhatsApp del conductor"><app-icono nombre="enviar" [tam]="15" />Aprobar WhatsApp</button>
+                                  [title]="wc?.estado === 'por_aprobar' ? 'Envía el soporte al conductor y a los números del cliente (cada soporte en su PDF)' : 'Envía el PDF del soporte interno al WhatsApp del conductor'"><app-icono nombre="enviar" [tam]="15" />Aprobar WhatsApp</button>
                               } @else {
                                 <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsapp(v)" [disabled]="filaOcupada(v._id)"
                                   title="Envía el PDF del soporte interno al WhatsApp del conductor"><app-icono nombre="enviar" [tam]="15" />{{ w ? 'Reenviar WhatsApp' : 'Enviar WhatsApp' }}</button>
+                              }
+                              @if (wc?.estado !== 'error' && (!porAprobarWhatsapp(v._id) || !conductorListo(v))) {
+                                <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsappCliente(v)" [disabled]="filaOcupada(v._id)"
+                                  [title]="'Envía el PDF del soporte a los números de WhatsApp activos del cliente' + (wc ? ' · ' + wc.titulo : '')"><app-icono nombre="enviar" [tam]="15" />{{ wc && wc.estado !== 'por_aprobar' ? 'Reenviar al cliente' : 'Enviar al cliente' }}</button>
                               }
                             }
                             <div class="fila-acciones">
@@ -936,7 +944,7 @@ export class Manifiestos {
       const notas = [ya ? `${ya} ya se habían enviado (no se repiten)` : '', sinNumeros ? `${sinNumeros} sin números activos del cliente` : ''].filter(Boolean).join(' · ');
       if (!r.envios.length) this.avisos.mostrar(notas || 'Los viajes elegidos no tienen números de WhatsApp activos del cliente', 'info', 7000);
       else if (fallos.length) { this.avisos.mostrar(`${fallos.length} de ${r.envios.length} con error`, 'error'); this.verErrorWhatsapp([fallos[0]._id]); }
-      else this.avisos.mostrar(`${r.envios.length} manifiesto(s) enviados al WhatsApp del cliente${notas ? ` · ${notas}` : ''}`, notas ? 'info' : 'ok', notas ? 7000 : 4500);
+      else this.avisos.mostrar(`${r.envios.length} ${this.pestana() === 'soporte' ? 'soporte' : 'manifiesto'}(s) enviados al WhatsApp del cliente${notas ? ` · ${notas}` : ''}`, notas ? 'info' : 'ok', notas ? 7000 : 4500);
     }, viajes);
   }
   enviarWhatsappCliente(v: Viaje) {
@@ -944,7 +952,7 @@ export class Manifiestos {
       const r = await this.api.post<any[]>(`/whatsapp/viajes/${v._id}/enviar-cliente`, {});
       const fallos = r.filter(x => x.estado === 'error');
       if (fallos.length) this.verErrorWhatsapp([fallos[0]._id]);
-      else this.avisos.ok(`Manifiesto enviado a ${r.length} número(s) del cliente`);
+      else this.avisos.ok(`${this.pestana() === 'soporte' ? 'Soporte' : 'Manifiesto'} enviado a ${r.length} número(s) del cliente`);
     }, [v._id]);
   }
   textoWhatsapp(e: string) { return ({ por_aprobar: 'por aprobar', pendiente: 'enviando', enviando: 'enviando', enviado: 'enviado', entregado: 'entregado', leido: 'leído', error: 'error' } as Record<string, string>)[e] || e; }

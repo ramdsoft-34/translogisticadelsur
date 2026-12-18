@@ -155,9 +155,13 @@ export async function procesarEnvio(empresaId, envioId, { forzar = false } = {})
   }
 }
 
-// ── Manifiesto al cliente (números de WhatsApp de Clientes → WhatsApp de manifiestos) ──
-// Solo el manifiesto aceptado por el RNDC (el soporte interno no va al cliente) y solo con la plantilla del cliente
-// configurada: mientras Meta no la apruebe, el campo queda vacío y no se crea ningún envío al cliente.
+// ── Manifiesto o soporte interno al cliente (números de WhatsApp de Clientes → WhatsApp de manifiestos) ──
+// Va el manifiesto aceptado por el RNDC o, en los viajes sin RNDC, el soporte interno vigente; y solo con la plantilla
+// del cliente configurada: mientras el campo esté vacío no se crea ningún envío al cliente.
+// El soporte tiene su propia plantilla (la del manifiesto dice «expedidos en el RNDC»). Mientras Meta no la apruebe,
+// sale con la del manifiesto; cuando la apruebe se usa sola, sin configurar nada.
+export const PLANTILLA_SOPORTE = 'soporte_cliente';
+const SIN_PLANTILLA = [132001, 132015, 132016];   // no existe o sin aprobar · pausada · desactivada
 export async function plantillaClienteDe(empresaId) {
   const e = await Empresa.findById(empresaId).select('whatsapp.activo whatsapp.modo whatsapp.plantillaCliente').lean();
   if (!e?.whatsapp?.activo) return '';
@@ -172,17 +176,17 @@ export function numerosActivos(cliente) {
 }
 
 // «el manifiesto de carga» o, en una tanda de varios, «el manifiesto de carga 2 de 5» ({{2}} de la plantilla)
-export const cualManifiesto = (i, n) => (n > 1 ? `el manifiesto de carga ${i} de ${n}` : 'el manifiesto de carga');
+export const cualManifiesto = (i, n, tipo = 'manifiesto') => `el ${tipo === 'soporte' ? 'soporte' : 'manifiesto'} de carga${n > 1 ? ` ${i} de ${n}` : ''}`;
 export const manifiestoConPlaca = (d) => `${txt(d.numero)}${d.placa ? ` (${txt(d.placa)})` : ''}`;
 
-function mensajePlantillaCliente(plantilla, idioma, para, mediaId, nombre, empresa, d, i, n) {
+function mensajePlantillaCliente(plantilla, idioma, para, mediaId, nombre, empresa, d, cual) {
   const parametro = (t, max) => ({ type: 'text', text: txt(t).replace(/\s+/g, ' ').trim().slice(0, max) || '-' });
   return { messaging_product: 'whatsapp', to: para, type: 'template', template: {
     name: plantilla, language: { code: idioma },
     components: [
       { type: 'header', parameters: [{ type: 'document', document: { id: mediaId, filename: nombre } }] },
       // {{1}} empresa · {{2}} cuál («el manifiesto de carga 2 de 5») · {{3}} número y placa (plantilla «manifiesto_cliente»)
-      { type: 'body', parameters: [parametro(empresa.nombre, 100), parametro(cualManifiesto(i, n), 60), parametro(manifiestoConPlaca(d), 120)] },
+      { type: 'body', parameters: [parametro(empresa.nombre, 100), parametro(cual, 60), parametro(manifiestoConPlaca(d), 120)] },
     ] } };
 }
 
@@ -205,9 +209,9 @@ export async function enviarGrupoWhatsappCliente(empresaId, clienteId, telefono)
   const vigentes = []; const vencidos = [];
   for (const e of envios) {
     const doc = documentoVigente(viajes.get(String(e.viaje)));
-    (doc?.tipo === 'manifiesto' && doc.documento === e.documento ? vigentes : vencidos).push(e);
+    (doc && doc.tipo === (e.tipo || 'manifiesto') && doc.documento === e.documento ? vigentes : vencidos).push(e);
   }
-  if (vencidos.length) await marcar(vencidos.map((e) => e._id), { estado: 'descartado', causa: 'no_vigente', error: 'El manifiesto ya no está vigente: no se envió' });
+  if (vencidos.length) await marcar(vencidos.map((e) => e._id), { estado: 'descartado', causa: 'no_vigente', error: 'El documento ya no está vigente: no se envió' });
   if (!vigentes.length) return { grupo, cantidad: 0, estado: 'descartado' };
   const ids = vigentes.map((e) => e._id);
   const fallo = (e) => ({ causa: e.causa || (e.codigoMeta ? causaDeCodigo(e.codigoMeta) : 'meta'), error: String(e.message).slice(0, 500) });
@@ -228,15 +232,35 @@ export async function enviarGrupoWhatsappCliente(empresaId, clienteId, telefono)
     return { grupo, cantidad: ids.length, enviados: 0, estado: 'error', ...f };
   }
   const { empresa, cuenta, token, tipo } = cuentaW;
-  let enviados = 0; let ultimoError = null;
+  let enviados = 0; let ultimoError = null; let sinPlantillaSoporte = false;
+  // En una tanda con manifiestos y soportes, cada clase lleva su propia cuenta («1 de 2»)
+  const total = (t) => vigentes.filter((x) => (x.tipo || 'manifiesto') === t).length; const van = { manifiesto: 0, soporte: 0 };
   for (let i = 0; i < vigentes.length; i++) {
     const e = vigentes[i];
     try {
-      const d = await datosManifiesto(empresa, e.viaje);
-      const nombre = nombreArchivo(d);
-      const mediaId = await subirPdf(cuenta, token, await manifiestoPdf(d), nombre);
-      const res = await llamarMeta(`${cuenta.phoneNumberId}/messages`, token, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mensajePlantillaCliente(plantilla, cuenta.idioma || 'es', telefono, mediaId, nombre, empresa, d, i + 1, vigentes.length)) });
+      const clase = e.tipo === 'soporte' ? 'soporte' : 'manifiesto';
+      const cual = cualManifiesto(++van[clase], total(clase), clase);
+      let d; let nombre; let pdf;
+      if (clase === 'soporte') {
+        d = await soporteInterno(empresa, e.viaje, { asignar: false });
+        const s = await soporteExpedido(empresa, e.viaje);
+        nombre = s.nombre; pdf = s.buffer;
+      } else {
+        d = await datosManifiesto(empresa, e.viaje);
+        nombre = nombreArchivo(d); pdf = await manifiestoPdf(d);
+      }
+      const mediaId = await subirPdf(cuenta, token, pdf, nombre);
+      const enviar = (p) => llamarMeta(`${cuenta.phoneNumberId}/messages`, token, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(mensajePlantillaCliente(p, cuenta.idioma || 'es', telefono, mediaId, nombre, empresa, d, cual)) });
+      let res;
+      if (clase === 'soporte' && !sinPlantillaSoporte) {
+        // Meta rechaza sin enviar nada si la plantilla del soporte aún no está aprobada: ahí sale con la del manifiesto
+        res = await enviar(PLANTILLA_SOPORTE).catch((x) => {
+          if (!SIN_PLANTILLA.includes(Number(x.codigoMeta))) throw x;
+          sinPlantillaSoporte = true; return null;
+        });
+      }
+      if (!res) res = await enviar(plantilla);
       await marcar([e._id], { estado: 'enviado', cuenta: tipo, idMensaje: res.messages?.[0]?.id || '', enviadoEn: new Date(), error: '', causa: '' });
       enviados++;
     } catch (x) {
@@ -289,8 +313,8 @@ export async function prepararEnviosCliente(empresaId, viajeId, { origen = 'auto
   const v = await Viaje.findOne({ empresa: empresaId, _id: viajeId }).select('cliente manifiesto soporteInterno').lean();
   const doc = documentoVigente(v);
   const falla = (m, st = 409) => { const err = new Error(m); err.status = st; throw err; };
-  if (!plantilla) { if (origen === 'automatico') return []; falla('El envío del manifiesto al cliente aún no está activo: falta la plantilla de WhatsApp para clientes (Configuración → WhatsApp)', 400); }
-  if (doc?.tipo !== 'manifiesto') { if (origen === 'automatico') return []; falla('Al cliente solo se envía el manifiesto aceptado por el RNDC'); }
+  if (!plantilla) { if (origen === 'automatico') return []; falla('El envío al cliente aún no está activo: falta la plantilla de WhatsApp para clientes (Configuración → WhatsApp)', 400); }
+  if (!doc) { if (origen === 'automatico') return []; falla('Al cliente solo se envía el manifiesto aceptado por el RNDC o el soporte interno vigente'); }
   const c = v.cliente && await Cliente.findOne({ empresa: empresaId, _id: v.cliente }).select('whatsappManifiestos').lean();
   const numeros = numerosActivos(c);
   if (!numeros.length) { if (origen === 'automatico') return []; falla('Este cliente no tiene números de WhatsApp activos para manifiestos (Clientes → WhatsApp de manifiestos)'); }
@@ -303,7 +327,7 @@ export async function prepararEnviosCliente(empresaId, viajeId, { origen = 'auto
     if (saltarEnviados && await EnvioWhatsapp.exists({ empresa: empresaId, viaje: viajeId, documento: doc.documento, para: 'cliente', telefono: n.telefono,
       estado: { $in: ['pendiente', 'enviando', 'enviado', 'entregado', 'leido'] } })) continue;
     creados.push(await EnvioWhatsapp.create({ empresa: empresaId, viaje: viajeId, para: 'cliente', cliente: v.cliente, destinatario: n.nombre, telefono: n.telefono,
-      tipo: 'manifiesto', documento: doc.documento, origen, usuario, cuenta: e?.whatsapp?.modo || 'plataforma', estado: origen === 'automatico' ? 'por_aprobar' : 'pendiente' }));
+      tipo: doc.tipo, documento: doc.documento, origen, usuario, cuenta: e?.whatsapp?.modo || 'plataforma', estado: origen === 'automatico' ? 'por_aprobar' : 'pendiente' }));
   }
   if (origen === 'automatico' || !enviar) return creados.map((x) => x.toObject());
   for (const n of numeros) await enviarGrupoWhatsappCliente(empresaId, v.cliente, n.telefono);
@@ -311,7 +335,7 @@ export async function prepararEnviosCliente(empresaId, viajeId, { origen = 'auto
 }
 
 // Al aceptarse el manifiesto (o numerarse el soporte interno) queda por aprobar; un envío manual sale de una vez.
-// Lo automático también deja por aprobar el manifiesto a los números del cliente; el envío manual es solo al conductor.
+// Lo automático también deja por aprobar el documento a los números del cliente; el envío manual es solo al conductor.
 export async function prepararEnvio(empresaId, viajeId, { origen = 'automatico', usuario = null } = {}) {
   const e = await Empresa.findById(empresaId).select('whatsapp.activo whatsapp.modo').lean();
   if (!e?.whatsapp?.activo) {

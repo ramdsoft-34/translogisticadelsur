@@ -20,6 +20,11 @@ export const CUERPO_PLANTILLA_CLIENTE = `Hola, {{1}} le envía {{2}}: {{3}}.
 
 Los documentos están en el PDF adjunto, expedidos en el RNDC. Este número solo envía documentos; para cualquier novedad, comuníquese con la transportadora. Gracias.`;
 
+// Soporte interno al cliente (viajes sin RNDC): mismos valores. Mientras Meta no la apruebe sale con la del manifiesto.
+export const CUERPO_PLANTILLA_SOPORTE = `Hola, {{1}} le envía {{2}}: {{3}}.
+
+El documento está en el PDF adjunto. Este número solo envía documentos; para cualquier novedad, comuníquese con la transportadora. Gracias.`;
+
 // WhatsApp de la empresa: sale del número de Translogística o de una cuenta propia en Meta.
 @Component({
   selector: 'app-config-whatsapp',
@@ -86,6 +91,10 @@ Los documentos están en el PDF adjunto, expedidos en el RNDC. Este número solo
           <p class="sutil">Nombre sugerido <strong>manifiesto_cliente</strong>, categoría <strong>Utilidad</strong>, encabezado <strong>Documento</strong> y este cuerpo.
             Cada manifiesto sale en su propio mensaje con su PDF («le envía el manifiesto de carga 2 de 5: …»).</p>
           <pre class="plantilla">{{ cuerpoCliente }}</pre>
+          <h3>Plantilla del soporte interno para clientes</h3>
+          <p class="sutil">Nombre exacto <strong>soporte_cliente</strong>, categoría <strong>Utilidad</strong>, encabezado <strong>Documento</strong> y este cuerpo.
+            Se usa sola cuando Meta la apruebe; mientras tanto, el soporte sale con la plantilla del manifiesto.</p>
+          <pre class="plantilla">{{ cuerpoSoporte }}</pre>
         </div>
       }
       <p class="sutil" style="margin-top:12px">Antes de enviar: cada conductor debe tener su celular y la casilla de autorización marcada en Conductores y terceros.</p>
@@ -98,6 +107,7 @@ export class ConfigWhatsapp {
   private avisos = inject(Avisos);
   readonly cuerpo = CUERPO_PLANTILLA;
   readonly cuerpoCliente = CUERPO_PLANTILLA_CLIENTE;
+  readonly cuerpoSoporte = CUERPO_PLANTILLA_SOPORTE;
   readonly cfg = signal<any>(null);
   readonly trabajando = signal(false);
   readonly prueba = signal<any>(null);

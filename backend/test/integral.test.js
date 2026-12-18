@@ -1060,11 +1060,25 @@ test('Correo: cuenta SMTP cifrada, envío por cliente al aceptar el RNDC, trazab
   assert.equal(perm.estado, 'error');
   assert.match(perm.error, /contraseña de la cuenta de correo/);
   assert.equal((await s.manif.post(`/api/correo/envios/${perm._id}/reintentar`, {})).body.estado, 'enviado');
+  // Viaje sin RNDC: el soporte interno y su carta de salida quedan por aprobar y salen igual que los del manifiesto
+  const vSop = await s.manif.post('/api/viajes', { fecha: '2026-11-05', cliente: s.cliente, tarifaRef: s.tarifa, destino: 'Pasto urbano', placa: 'ABC123', conductor: s.conductor, requiereManifiesto: false });
+  assert.equal(vSop.status, 201, JSON.stringify(vSop.body));
+  const mc = (await M.Viaje.findOne({ empresa: s.empresaA, _id: vSop.body._id }).lean()).soporteInterno.mc;
+  const correosSop = () => M.EnvioCorreo.find({ empresa: s.empresaA, viaje: vSop.body._id }).lean();
+  assert.deepEqual((await correosSop()).map(x => [x.tipo, x.estado]).sort(), [['manifiesto', 'por_aprobar'], ['salida', 'por_aprobar']]);
+  buzonPruebas.length = 0;
+  assert.equal((await s.manif.post('/api/correo/aprobar', { viajes: [vSop.body._id] })).body.aprobados, 2);
+  assert.ok((await correosSop()).every(x => x.estado === 'enviado'));
+  assert.equal(buzonPruebas.length, 2, 'el soporte y la carta de salida');
+  const conPdf = buzonPruebas.find(m => m.attachments?.length);
+  assert.match(conPdf.subject, /soporte/i);
+  assert.match(conPdf.attachments[0].filename, new RegExp(`^Soporte.*${mc}`));
   delete process.env.CORREO_TRANSPORTE;
 });
 
 test('WhatsApp Business: manifiesto al conductor con aprobación, firma de Meta y estados', async () => {
   const llamadas = [];
+  let soporteAprobada = false;   // ¿Meta ya aprobó la plantilla «soporte_cliente»?
   const meta = http.createServer((req, res) => {
     const partes = [];
     req.on('data', c => partes.push(c));
@@ -1073,6 +1087,10 @@ test('WhatsApp Business: manifiesto al conductor con aprobación, firma de Meta 
       llamadas.push({ metodo: req.method, ruta: req.url, auth: req.headers.authorization, cuerpo });
       res.setHeader('Content-Type', 'application/json');
       if (req.url.endsWith('/media')) return res.end(JSON.stringify({ id: 'media-1' }));
+      if (req.url.endsWith('/messages') && !soporteAprobada && cuerpo.includes('"soporte_cliente"')) {
+        res.statusCode = 404;
+        return res.end(JSON.stringify({ error: { code: 132001, message: 'Template name does not exist in the translation' } }));
+      }
       if (req.url.endsWith('/messages')) return res.end(JSON.stringify({ messages: [{ id: `wamid.prueba${llamadas.filter(x => x.ruta.endsWith('/messages')).length}` }] }));
       res.end(JSON.stringify({ display_phone_number: '57 300 000 0000', verified_name: 'Transportes Prueba', quality_rating: 'GREEN' }));
     });
@@ -1367,6 +1385,43 @@ test('WhatsApp Business: manifiesto al conductor con aprobación, firma de Meta 
     assert.ok(trasInc.length && trasInc.every(e => e.estado === 'por_aprobar' && !e.error), JSON.stringify(trasInc.map(e => [e.para, e.estado, e.error])));
     await M.Tercero.updateOne({ empresa: s.empresaA, _id: s.conductor }, { $set: { whatsappAutorizado: true } });
     await s.manif.post('/api/whatsapp/descartar', { viajes: [incompleto.id] });
+    // ── Soporte interno (viaje sin RNDC) al WhatsApp del cliente ──
+    const conSoporte = async (fecha) => {
+      const x = await s.manif.post('/api/viajes', { fecha, cliente: s.cliente, tarifaRef: s.tarifa, destino: 'Pasto urbano', placa: 'ABC123', conductor: s.conductor, requiereManifiesto: false });
+      assert.equal(x.status, 201, JSON.stringify(x.body));
+      const v = (await M.Viaje.findOne({ empresa: s.empresaA, _id: x.body._id }).lean());
+      return { id: x.body._id, mc: v.soporteInterno.mc };
+    };
+    const mensajesDesde = (n) => llamadas.filter(x => x.ruta.endsWith('/messages')).slice(n).map(x => JSON.parse(x.cuerpo.toString())).filter(x => x.to === '573105556677');
+    const cuantos = () => llamadas.filter(x => x.ruta.endsWith('/messages')).length;
+    const sop = await conSoporte('2026-06-27');
+    const sopCli = await clienteDe(sop.id);
+    assert.deepEqual(sopCli.map(e => [e.tipo, e.estado, e.documento, e.telefono]), [['soporte', 'por_aprobar', sop.mc, '573105556677']], 'queda por aprobar al número activo');
+    // Meta aún no aprueba la plantilla del soporte: sale con la del manifiesto
+    let n0 = cuantos();
+    await s.manif.post('/api/whatsapp/aprobar', { viajes: [sop.id] });
+    assert.deepEqual(mensajesDesde(n0).map(x => x.template.name), ['soporte_cliente', 'manifiesto_cliente']);
+    const mSop = mensajesDesde(n0).at(-1).template.components;
+    assert.equal(mSop[0].parameters[0].document.filename, `Soporte_${sop.mc}.pdf`);
+    assert.equal(mSop[1].parameters[1].text, 'el soporte de carga');
+    assert.equal(mSop[1].parameters[2].text, `${sop.mc} (ABC123)`);
+    assert.equal((await clienteDe(sop.id))[0].estado, 'enviado');
+    assert.equal((await s.manif.post('/api/whatsapp/enviar-cliente', { viajes: [sop.id] })).body.omitidos[0].yaEnviado, true, 'no se repite');
+    // Aprobada: se usa sola. Tanda con dos soportes y un manifiesto: cada clase con su cuenta
+    soporteAprobada = true;
+    const mezcla = [await conSoporte('2026-06-28'), await conSoporte('2026-06-29'), await despacharViaje('2026-06-30')];
+    n0 = cuantos();
+    assert.equal((await s.manif.post('/api/whatsapp/aprobar', { viajes: mezcla.map(x => x.id) })).body.resultados.filter(x => x.estado !== 'enviado').length, 0);
+    assert.deepEqual(mensajesDesde(n0).map(x => [x.template.name, x.template.components[1].parameters[1].text]).sort(),
+      [['manifiesto_cliente', 'el manifiesto de carga'], ['soporte_cliente', 'el soporte de carga 1 de 2'], ['soporte_cliente', 'el soporte de carga 2 de 2']]);
+    // Anulado mientras esperaba: no sale
+    const anulado = await conSoporte('2026-06-26');
+    await s.manif.post(`/api/gestion/soportes/viajes/${anulado.id}/anular`, { motivo: 'Placa equivocada' });
+    n0 = cuantos();
+    await s.manif.post('/api/whatsapp/aprobar', { viajes: [anulado.id] });
+    assert.equal(mensajesDesde(n0).length, 0, 'un soporte anulado no se envía');
+    assert.equal((await s.manif.post(`/api/whatsapp/viajes/${anulado.id}/enviar-cliente`, {})).status, 409);
+
     // Se deja como estaba para las demás pruebas
     await conNumeros([]);
     await s.adminA.put('/api/whatsapp/config', { ...base, plantillaCliente: '' });
