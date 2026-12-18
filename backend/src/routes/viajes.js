@@ -624,7 +624,7 @@ r.post('/masivo', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
         const antes = a._v.toObject();
         a._v.set({ ...a._c.set, actualizadoPor: req.usuario._id });
         await a._v.save();
-        if (a._c.set.requiereManifiesto === false) await asegurarSoporte(req.empresaId, a._v._id);
+        if (a._c.set.requiereManifiesto === false || a._v.soporteInterno?.mc) await asegurarSoporte(req.empresaId, a._v._id);
         await auditar(req, 'editar_viaje', { entidad: 'Viaje', entidadId: a._v._id, detalle: { numero: a.numero, masivo: d.accion, cambios: cambios(antes, a._v.toObject(), Object.keys(a._c.set)) } });
       }
       aplicados.push({ _id: a._id, numero: a.numero, cambio: a.cambio, eliminado: !!a._c.eliminar });

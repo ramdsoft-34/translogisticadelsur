@@ -94,6 +94,10 @@ export async function soporteInterno(empresa, viajeId, { asignar = true, reempla
 // Todo viaje sin manifiesto del RNDC lleva soporte interno: se numera al guardarlo
 export async function asegurarSoporte(empresaId, viajeId) {
   const v = await Viaje.findOne({ empresa: empresaId, _id: viajeId }).select('requiereManifiesto soporteInterno manifiesto').lean();
+  // Viaje editado que ya tenía soporte: la app del conductor recibe el PDF con los datos nuevos
+  if (v?.soporteInterno?.mc && v.soporteInterno.estado !== 'anulado' && v.manifiesto?.estado !== 'aceptado') {
+    import('../rastreo/documentosApp.js').then((m) => m.avisarDocumentosApp(empresaId, viajeId)).catch(() => {});
+  }
   if (!v || v.requiereManifiesto !== false || v.soporteInterno?.mc || v.manifiesto?.estado === 'aceptado') return v?.soporteInterno || null;
   const empresa = await Empresa.findById(empresaId).lean();
   const s = (await soporteInterno(empresa, viajeId)).soporte;

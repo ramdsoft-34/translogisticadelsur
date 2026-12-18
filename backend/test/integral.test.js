@@ -1980,6 +1980,21 @@ test('Gestión: relaciones, soporte interno MC/RC y remesas Dulces', async () =>
   const vid = v.body._id;
   const enEstado = async (estado) => (await s.manif.get(`/api/viajes?soporte=1&soporteEstado=${estado}&limite=200`)).body.viajes.some(x => x._id === vid);
   assert.ok(await enEstado('vigente'));
+  // El viaje se edita después de ver el soporte: el PDF sale con los datos nuevos y el mismo número; el anterior se conserva
+  const { soporteExpedido } = await import('../src/services/documentos/expedidos.js');
+  const { versiones } = await import('../src/services/documentos/guardados.js');
+  const emp = await M.Empresa.findById(s.empresaA).lean();
+  const antesEd = await soporteExpedido(emp, vid);
+  assert.equal((await soporteExpedido(emp, vid)).version, antesEd.version, 'sin cambios se entrega el mismo archivo');
+  const vAntes = await M.Viaje.findOne({ empresa: s.empresaA, _id: vid }).lean();
+  const edit = await s.adminA.put(`/api/viajes/${vid}`, { destino: 'Pasto urbano', flete: vAntes.flete + 12345 });
+  assert.equal(edit.status, 200, JSON.stringify(edit.body));
+  const trasEd = await soporteExpedido(emp, vid);
+  assert.equal(trasEd.nuevo, true, 'se genera con los datos editados');
+  assert.equal(trasEd.nombre, antesEd.nombre, 'mismo número');
+  assert.ok(!trasEd.buffer.equals(antesEd.buffer));
+  assert.equal((await versiones(s.empresaA, 'soporte', vid)).length, 2, 'la versión anterior se conserva');
+  assert.equal((await s.adminA.put(`/api/viajes/${vid}`, { destino: vAntes.destino, flete: vAntes.flete })).status, 200);
   const cu = await s.manif.post(`/api/gestion/soportes/viajes/${vid}/cumplir`, { llegada: '2026-11-14', cantidad: 800, observaciones: 'Entregado' });
   assert.equal(cu.status, 200, JSON.stringify(cu.body));
   assert.equal(cu.body.estado, 'cumplido');

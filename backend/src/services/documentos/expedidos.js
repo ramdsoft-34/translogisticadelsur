@@ -3,8 +3,10 @@
 //  - Manifiesto y remesa del RNDC: permanentes desde que el RNDC los acepta (clave = su número; si se anula y se
 //    expide otro, el nuevo número es otro documento y el anterior se conserva).
 //  - Soporte interno (MC/RC): permanente al expedirse; como el documento imprime su estado (cumplido o anulado), cada
-//    estado es una versión nueva y las anteriores se conservan.
+//    estado es una versión nueva y las anteriores se conservan. No va al RNDC, así que el viaje se puede editar después:
+//    si cambian sus datos (destino, flete, placa, conductor…), también sale una versión nueva con el mismo número.
 //  - Liquidación del conductor: permanente al crearse; si se anula, la versión «ANULADA» es otra y la original queda.
+import crypto from 'node:crypto';
 import { Viaje } from '../../models/index.js';
 import { DocumentoPdf } from '../../models/documentos.js';
 import { ErrorHttp } from '../../middleware/auth.js';
@@ -49,12 +51,24 @@ export async function remesaExpedida(empresa, viajeId, usuario = null) {
     generar: async () => remesaPdf(await datosRemesa(empresa, viajeId)) });
 }
 
+// Datos del viaje que se imprimen en el soporte: si alguno cambia, el PDF guardado ya no corresponde
+const DATOS_SOPORTE = ['numero', 'fecha', 'cliente', 'destino', 'codOrigen', 'codDestino', 'placa', 'remolque', 'conductor', 'titular',
+  'pesoKg', 'conAuxiliar', 'flete', 'anticipo', 'observaciones'];
+const huellaSoporte = (v) => crypto.createHash('sha256').update(JSON.stringify([...DATOS_SOPORTE.map((k) => v[k] ?? null), !!v.seguro?.marcado])).digest('hex').slice(0, 16);
+
 export async function soporteExpedido(empresa, viajeId, usuario = null) {
-  const v = await viajeDe(empresa._id, viajeId);
+  const v = await Viaje.findOne({ empresa: empresa._id, _id: viajeId }).select([...DATOS_SOPORTE, 'seguro.marcado', 'soporteInterno', 'updatedAt'].join(' ')).lean();
+  if (!v) throw new ErrorHttp(404, 'Viaje no encontrado');
   const s = v.soporteInterno;
   if (!s?.mc) throw new ErrorHttp(409, 'El viaje no tiene soporte interno expedido');
   const estado = s.estado || 'vigente';
-  return pdfGuardado(empresa._id, { tipo: 'soporte', ref: v._id, clave: `${s.mc}:${estado}`, nombre: `Soporte_${s.mc}${estado === 'vigente' ? '' : `_${estado}`}.pdf`, usuario,
+  // El anulado queda como estaba. Los guardados antes (sin la huella en la clave) siguen sirviendo si el viaje no cambió después
+  let clave = `${s.mc}:${estado}`;
+  if (estado !== 'anulado') {
+    const previo = await DocumentoPdf.findOne({ empresa: empresa._id, tipo: 'soporte', ref: String(v._id), clave }).select('creado').lean();
+    if (!previo || previo.creado < v.updatedAt) clave = `${clave}:${huellaSoporte(v)}`;
+  }
+  return pdfGuardado(empresa._id, { tipo: 'soporte', ref: v._id, clave, nombre: `Soporte_${s.mc}${estado === 'vigente' ? '' : `_${estado}`}.pdf`, usuario,
     generar: async () => manifiestoPdf(await soporteInterno(empresa, viajeId, { asignar: false })) });
 }
 
