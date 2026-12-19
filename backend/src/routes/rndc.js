@@ -16,6 +16,7 @@ import { parseFecha, escaparRegex } from '../utils/texto.js';
 import { titularDePlaca, corregirCliente } from './viajes.js';
 import { asegurarMesAbierto } from '../services/gestion/cierre.js';
 import { asegurarSoporte } from '../services/gestion/soporteInterno.js';
+import { exigirSinDocumento, soporteVigente } from '../services/gestion/bloqueoDocumento.js';
 import * as masiva from '../services/rndc/actualizacionVehiculos.js';
 import { programarEnvios, enviarPendientes } from '../services/correo.js';
 import { prepararEnvio as prepararWhatsapp } from '../services/whatsappBusiness.js';
@@ -309,6 +310,7 @@ r.put('/viajes/:id/datos', operar, async (req, res) => {
   const v = await Viaje.findOne(deEmpresa(req, { _id: req.params.id }));
   if (!v) throw new ErrorHttp(404, 'Viaje no encontrado');
   if (!['registrado', 'remesa'].includes(v.estado)) throw new ErrorHttp(409, `El viaje ya está ${v.estado}: corrija con una anulación o un reemplazo`);
+  if (soporteVigente(v)) exigirSinDocumento(v);
   if (v.estado === 'remesa') {
     const bloqueados = CAMPOS_REMESA.filter(k => k in d && JSON.stringify(d[k]) !== JSON.stringify(v[k]?.toObject?.() ?? v[k]));
     if (bloqueados.length) throw new ErrorHttp(409, `La remesa ${v.remesa.numero} ya fue aceptada; no se puede cambiar: ${bloqueados.join(', ')}. Anule la remesa si debe corregirlos.`);

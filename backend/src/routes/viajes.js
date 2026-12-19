@@ -21,6 +21,7 @@ export const autorizacionSchema = z.object({ email: z.string().trim().max(120), 
   motivo: z.string().trim().max(300) }).optional();
 import * as rastreo from '../services/rastreo/surtrack.js';
 import { asegurarSoporte } from '../services/gestion/soporteInterno.js';
+import { bloqueoCambio, bloqueoDocumento, exigirSinDocumento, soporteVigente } from '../services/gestion/bloqueoDocumento.js';
 import { exigirNoFacturado, bloqueadosPorRelacion } from '../services/gestion/relaciones.js';
 import { datosSeguro, limiteSeguro } from '../services/gestion/seguros.js';
 import { nombreCompleto } from '../utils/nombres.js';
@@ -80,8 +81,6 @@ export function corregirCliente(v, d) {
   d['reporteWhatsapp.fecha'] = null;
   d['reporteWhatsapp.usuario'] = null;
 }
-// Después de expedir documentos en el RNDC solo se pueden cambiar datos internos.
-const CAMPOS_INTERNOS = ['observaciones', 'cantidad', 'conAuxiliar', 'diasAuxiliar', 'auxiliarPagado', 'planilla', 'tarifa', 'historico', 'licencia'];
 // «Manifiesto» del formulario → número manual del manifiesto para el RNDC
 function numeroManifiestoA(d) {
   if (d.numeroManifiesto === undefined) return;
@@ -97,7 +96,7 @@ const POBLAR = (req) => [
 const nombreTercero = (t) => (t ? nombreCompleto(t) : '');
 function presentar(v) {
   return { ...v, conductorNombre: nombreTercero(v.conductor) || v.conductorNombre || '', titularNombre: nombreTercero(v.titular),
-    saldo: saldoViaje(v), utilidad: utilidadViaje(v), auxiliarPagado: auxiliarYaPagado(v) };
+    saldo: saldoViaje(v), utilidad: utilidadViaje(v), auxiliarPagado: auxiliarYaPagado(v), bloqueo: bloqueoDocumento(v) };
 }
 
 // Verifica que todas las referencias pertenezcan a la empresa del usuario.
@@ -369,6 +368,8 @@ r.post('/:id/seguro', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
   if (!v) throw new ErrorHttp(404, 'Viaje no encontrado');
   if (marcado && !v.cliente?.seguros) throw new ErrorHttp(400, `El cliente ${v.cliente?.nombre || ''} no maneja seguros: actívelo en Clientes y tarifas`);
   if (v.estado === 'anulado' || v.manifiesto?.estado === 'anulado') throw new ErrorHttp(409, 'El manifiesto ya está anulado');
+  // El soporte interno imprime el encabezado del seguro: con él vigente no se cambia. En el manifiesto es solo la alerta para anularlo
+  if (soporteVigente(v)) exigirSinDocumento(v);
   v.seguro = marcado ? { marcado: true, fecha: v.seguro?.marcado ? v.seguro.fecha : new Date(), usuario: req.usuario._id } : { marcado: false, fecha: null, usuario: null };
   await v.save();
   await auditar(req, marcado ? 'marcar_seguro' : 'quitar_seguro', { entidad: 'Viaje', entidadId: v._id, detalle: { numero: v.numero, placa: v.placa } });
@@ -409,6 +410,8 @@ r.post('/', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
   // Remolque habitual / conductor del vehículo no se imponen: solo se sugieren en la interfaz.
   if (!d.titular) d.titular = await titularDePlaca(req.empresaId, d.placa);
   if (d.origen === 'manifiesto') d.requiereManifiesto = true;
+  // Seguro marcado al registrar: queda antes de numerar el soporte interno, que lo imprime
+  if (req.body?.seguro === true && await Cliente.exists(deEmpresa(req, { _id: d.cliente, seguros: true }))) d.seguro = { marcado: true, fecha: new Date(), usuario: req.usuario._id };
   const numero = await siguiente(req.empresaId, 'viaje');
   const cond = await Tercero.findOne(deEmpresa(req, { _id: d.conductor })).select('nombres apellido1 apellido2').lean();
   const v = await Viaje.create({ ...d, numero, conductorNombre: nombreTercero(cond), empresa: req.empresaId,
@@ -446,17 +449,13 @@ async function viajeEditable(req) {
 r.put('/:id', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
   const v = await viajeEditable(req);
   let d = viajeSchema.partial().parse(req.body);
+  // Con documento vigente solo se corrige el auxiliar (días y pagado): para lo demás primero se anula
+  exigirSinDocumento(v, Object.keys(d));
   // En una relación de cobro facturada solo se corrigen observaciones y licencia
   if (Object.keys(d).some(k => !['observaciones', 'licencia'].includes(k))) await exigirNoFacturado(req.empresaId, [v._id]);
   if (d.numeroManifiesto !== undefined && v.manifiesto?.estado === 'aceptado') delete d.numeroManifiesto;
   numeroManifiestoA(d);
   if (d.fecha) await asegurarMesAbierto(req.empresaId, d.fecha);
-  if (v.estado !== 'registrado') {
-    const bloqueados = Object.keys(d).filter(k => !CAMPOS_INTERNOS.includes(k));
-    if (bloqueados.length) {
-      throw new ErrorHttp(409, `El viaje ya tiene documentos en el RNDC; no se puede cambiar: ${bloqueados.join(', ')}. Anule el documento o corrija con un reemplazo.`);
-    }
-  }
   // Cambio de «¿Requiere manifiesto?» al editar: mismas reglas que el cambio desde la lista
   if (d.requiereManifiesto !== undefined && (v.requiereManifiesto !== false) !== d.requiereManifiesto) {
     if (v.estado !== 'registrado' || v.remesa?.estado === 'aceptado' || v.manifiesto?.estado === 'aceptado')
@@ -493,6 +492,7 @@ r.delete('/:id', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
   if (conDocumentosVigentes(v)) {
     throw new ErrorHttp(409, 'El viaje tiene documentos en el RNDC; debe anularlos en lugar de eliminar el viaje');
   }
+  exigirSinDocumento(v);
   if (v.rastreo?.activo) await rastreo.finalizar(req.empresaId, v._id);
   await Viaje.deleteOne(deEmpresa(req, { _id: v._id }));
   await auditar(req, 'eliminar_viaje', { entidad: 'Viaje', entidadId: v._id, detalle: { numero: v.numero, placa: v.placa, destino: v.destino } });
@@ -607,7 +607,8 @@ r.post('/masivo', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
     if (c.omitir) { omitir(c.omitir); continue; }
     const campos = Object.keys(c.set || {});
     if (facturados.has(String(v._id)) && (c.eliminar || campos.some((k) => k !== 'observaciones'))) { omitir(`Está en la relación ${facturados.get(String(v._id))}, ya facturada`); continue; }
-    if (!c.eliminar && v.estado !== 'registrado' && campos.some((k) => !CAMPOS_INTERNOS.includes(k))) { omitir('Tiene documentos en el RNDC: ese dato no se puede cambiar'); continue; }
+    const bloqueo = bloqueoCambio(v, campos);
+    if (bloqueo) { omitir(bloqueo); continue; }
     aplicables.push({ ...base, cambio: c.texto, _c: c, _v: v });
   }
   const resumen = (l) => l.map(({ _c, _v, ...resto }) => resto);

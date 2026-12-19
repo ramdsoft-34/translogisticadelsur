@@ -5,6 +5,7 @@
 // La relación se envía por correo (plantilla propia de cada empresa) y por WhatsApp (enlace propio para verla y descargarla).
 // Lo enviado no se reemplaza: el PDF y el Excel se guardan al enviarse o facturarse (versión de la relación) y desde ahí se
 // sirven. Si una relación enviada se vuelve a guardar con cambios, sube de versión y vuelve a borrador (hay que reenviarla).
+import { bloqueoDocumento, exigirSinDocumento } from './bloqueoDocumento.js';
 import crypto from 'node:crypto';
 import { Empresa, Cliente, Viaje, Vehiculo, Tercero, Tarifa, RelacionCliente, Usuario, RemesaDulces, siguiente, pob } from '../../models/index.js';
 import { ErrorHttp } from '../../middleware/auth.js';
@@ -482,7 +483,7 @@ export async function resumenPublico(rel) {
 export async function corregirFecha(empresaId, viajeId, fecha) {
   const v = await Viaje.findOne({ empresa: empresaId, _id: viajeId });
   if (!v) throw new ErrorHttp(404, 'Viaje no encontrado');
-  if (v.manifiesto?.estado === 'aceptado' || v.remesa?.estado === 'aceptado') throw new ErrorHttp(409, 'El viaje tiene documentos aceptados en el RNDC: corríjalo en Manifiestos');
+  exigirSinDocumento(v);
   await exigirNoFacturado(empresaId, [v._id]);
   const { asegurarMesAbierto } = await import('./cierre.js');
   await asegurarMesAbierto(empresaId, fecha, v.fecha);
@@ -493,11 +494,11 @@ export async function corregirFecha(empresaId, viajeId, fecha) {
 
 
 // ── Editar un viaje desde la vista previa de la relación ──
-// Se corrige todo lo que sale en la relación menos el manifiesto (que es del RNDC y no se toca): conductor, placa, fecha,
+// Con documento vigente solo se corrigen los días de auxiliar (ver bloqueoDocumento.js). Se corrige todo lo que sale en la relación: conductor, placa, fecha,
 // planilla, destino (tarifa), auxiliar y los valores de tarifa y auxiliar (escritos a mano reemplazan los del destino).
 export async function datosEdicion(empresaId, viajeId) {
   const v = await Viaje.findOne({ empresa: empresaId, _id: viajeId })
-    .select('numero fecha placa conductor conductorNombre cliente tarifaRef destino planilla manifiesto soporteInterno conAuxiliar diasAuxiliar tarifa flete cantidad cobroManual anticipo').lean();
+    .select('numero estado fecha placa conductor conductorNombre cliente tarifaRef destino planilla remesa manifiesto soporteInterno conAuxiliar diasAuxiliar tarifa flete cantidad cobroManual anticipo').lean();
   if (!v) throw new ErrorHttp(404, 'Viaje no encontrado');
   const [tarifas, conductores, vehiculos, cli] = await Promise.all([
     Tarifa.find({ empresa: empresaId, cliente: v.cliente }).select('destino tarifaCliente tarifaAuxiliar grupoRelacion').sort({ destino: 1 }).lean(),
@@ -509,7 +510,7 @@ export async function datosEdicion(empresaId, viajeId) {
   const l = lineaLiquidacion(v, t, { respaldo: respaldosAuxiliar(tarifas).get(String(v.cliente)), cliente: cli });
   return {
     viaje: { _id: String(v._id), numero: v.numero, fecha: v.fecha, placa: v.placa, conductor: v.conductor ? String(v.conductor) : '', conductorNombre: v.conductorNombre || '',
-      tarifaRef: v.tarifaRef ? String(v.tarifaRef) : '', destino: v.destino, planilla: txt(v.planilla), manifiesto: documentoViaje(v),
+      tarifaRef: v.tarifaRef ? String(v.tarifaRef) : '', destino: v.destino, planilla: txt(v.planilla), manifiesto: documentoViaje(v), bloqueo: bloqueoDocumento(v),
       conAuxiliar: !!v.conAuxiliar, diasAuxiliar: Number(v.diasAuxiliar) || 0,
       tarifa: $(l.totalTarifa), auxiliar: $(l.totalAuxiliar), tarifaManual: v.cobroManual?.tarifa != null, auxiliarManual: v.cobroManual?.auxiliar != null },
     tarifas: tarifas.map(x => ({ _id: String(x._id), destino: x.destino, tarifa: $(x.tarifaCliente), auxiliar: $(x.tarifaAuxiliar) })),
@@ -521,6 +522,7 @@ export async function datosEdicion(empresaId, viajeId) {
 export async function editarViaje(empresaId, viajeId, d) {
   const v = await Viaje.findOne({ empresa: empresaId, _id: viajeId });
   if (!v) throw new ErrorHttp(404, 'Viaje no encontrado');
+  exigirSinDocumento(v, Object.keys(d).filter((k) => d[k] !== undefined));
   await exigirNoFacturado(empresaId, [v._id]);
   const { asegurarMesAbierto } = await import('./cierre.js');
   await asegurarMesAbierto(empresaId, v.fecha, ...(d.fecha ? [d.fecha] : []));

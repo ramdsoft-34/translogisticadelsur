@@ -807,6 +807,8 @@ r.post('/soportes/viajes/:id/anular', permitir(P.VIAJES_REGISTRAR), async (req, 
   const s = await soporteAnular(req.empresaId, req.params.id, d, req.usuario._id);
   await auditar(req, d.soloCumplido ? 'anular_cumplido_soporte' : 'anular_soporte_interno', { entidad: 'Viaje', entidadId: req.params.id, detalle: { mc: s.mc, motivo: d.motivo } });
   avisarDocumentosApp(req.empresaId, req.params.id);
+  // El PDF anulado se guarda de una vez: desde aquí el viaje se puede editar y el anulado debe quedar con los datos que tenía
+  if (!d.soloCumplido) await soporteExpedido(await empresaDe(req), req.params.id, req.usuario._id).catch((e) => console.error('PDF del soporte anulado:', e.message));
   // El soporte anulado ya no se envía al conductor
   if (!d.soloCumplido) await descartarWhatsapp(req.empresaId, [req.params.id], req.usuario._id);
   res.json(s);

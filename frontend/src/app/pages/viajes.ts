@@ -160,8 +160,8 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
       <div class="registro-columnas">
       <div class="col-form">
       @let f = form();
-      @if (bloqueado()) { <div class="mensaje info compacto-msj">Este viaje ya tiene documentos en el RNDC: solo puede cambiar observaciones, auxiliar, tarifa y licencia. Para cambiar el cliente, anule el manifiesto y la remesa.</div> }
-      @if (f.historico && puedeEditarTodos) {
+      @if (bloqueado()) { <div class="mensaje info compacto-msj">{{ motivoBloqueo() }}.@if (auxiliarLibre()) { Solo el auxiliar (días y pagado) se puede cambiar sin anular. }</div> }
+      @if (f.historico && puedeEditarTodos && !bloqueado()) {
         <label class="casilla compacto-msj"><input type="checkbox" name="habilitar" [(ngModel)]="habilitarRndc" />Viaje histórico del Excel: habilitarlo para expedir en el RNDC</label>
       }
       <form id="form-viaje" (ngSubmit)="guardar()" class="registro" autocomplete="off">
@@ -173,7 +173,7 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
         @if (clienteConSeguros()) {
           <span class="etq">Seguro:</span>
           <div class="seguro-campo">
-            <label class="casilla"><input type="checkbox" name="seguro" [(ngModel)]="f.seguro" />Es un seguro</label>
+            <label class="casilla"><input type="checkbox" name="seguro" [(ngModel)]="f.seguro" [disabled]="bloqueado()" />Es un seguro</label>
             @if (f.seguro) { <small class="sutil">Se anula al día siguiente antes de las 9:00 a. m.</small> }
           </div>
         }
@@ -191,8 +191,8 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
 
         <label for="v-lic">Licencia:</label>
         <div class="con-casilla">
-          <input id="v-lic" name="licencia" [(ngModel)]="f.licencia" placeholder="Categoría-número" />
-          <input type="checkbox" name="conLicencia" [(ngModel)]="f.conLicencia" title="Incluir la licencia en el reporte de WhatsApp" aria-label="Incluir la licencia en el reporte de WhatsApp" />
+          <input id="v-lic" name="licencia" [(ngModel)]="f.licencia" [disabled]="bloqueado()" placeholder="Categoría-número" />
+          <input type="checkbox" name="conLicencia" [(ngModel)]="f.conLicencia" [disabled]="bloqueado()" title="Incluir la licencia en el reporte de WhatsApp" aria-label="Incluir la licencia en el reporte de WhatsApp" />
         </div>
 
         <label for="v-placa">Placa:</label>
@@ -216,8 +216,8 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
           <datalist id="lista-origenes">@for (o of opcionesOrigen(); track o.valor) { <option [value]="o.texto"></option> }</datalist>
           @if (valorOrigen() === 'otro') {
             <div class="otro-remitente">
-              <input id="v-rem-num" name="remNum" [ngModel]="f.remitente?.numId" (change)="buscarRemitente($any($event.target).value)" maxlength="15" placeholder="NIT con DV o cédula del remitente" aria-label="Documento del remitente" />
-              <select name="remSede" [ngModel]="f.remitente?.sede || ''" (ngModelChange)="elegirSedeOtro($event)" [disabled]="!sedesOtro().length" aria-label="Sede del remitente">
+              <input id="v-rem-num" name="remNum" [disabled]="bloqueado()" [ngModel]="f.remitente?.numId" (change)="buscarRemitente($any($event.target).value)" maxlength="15" placeholder="NIT con DV o cédula del remitente" aria-label="Documento del remitente" />
+              <select name="remSede" [ngModel]="f.remitente?.sede || ''" (ngModelChange)="elegirSedeOtro($event)" [disabled]="bloqueado() || !sedesOtro().length" aria-label="Sede del remitente">
                 <option value="">{{ sedesOtro().length ? 'Elija la sede…' : 'Sin sedes en la plataforma' }}</option>
                 @for (x of sedesOtro(); track x.sede.codigo) { <option [value]="x.sede.codigo">Sede {{ x.sede.codigo }} · {{ x.sede.nombre }}</option> }
               </select>
@@ -232,14 +232,14 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
           <input id="v-dest" name="destino" list="lista-destinos" [ngModel]="f.destino" (ngModelChange)="escribirDestino($event)"
             [disabled]="bloqueado() || !f.cliente" [placeholder]="f.cliente ? 'Escriba para buscar el destino' : 'Primero elija la empresa'" required />
           <datalist id="lista-destinos">@for (t of tarifasCliente(); track t._id) { <option [value]="t.destino"></option> }</datalist>
-          @if (f.destino && !f.tarifaRef) { <app-municipio etiqueta="Municipio del destino nuevo" [(codigo)]="f.codDestino" /> }
+          @if (f.destino && !f.tarifaRef && !bloqueado()) { <app-municipio etiqueta="Municipio del destino nuevo" [(codigo)]="f.codDestino" /> }
         </div>
 
         <label for="v-peso">Peso Kg:</label>
         <input id="v-peso" type="number" min="0" name="pesoKg" [(ngModel)]="f.pesoKg" [disabled]="bloqueado()" />
 
         <label for="v-tar">Tarifa:</label>
-        <div class="moneda"><input id="v-tar" moneda name="tarifa" [(ngModel)]="f.tarifa" /></div>
+        <div class="moneda"><input id="v-tar" moneda name="tarifa" [(ngModel)]="f.tarifa" [disabled]="bloqueado()" /></div>
 
         <label for="v-flete">Flete:</label>
         <div class="moneda"><input id="v-flete" moneda name="flete" [(ngModel)]="f.flete" [disabled]="bloqueado()" /></div>
@@ -248,7 +248,7 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
         <div class="moneda"><input id="v-ant" moneda name="anticipo" [(ngModel)]="f.anticipo" [disabled]="bloqueado()" /></div>
 
         <label for="v-aux">Auxiliar:</label>
-        <select id="v-aux" name="diasAux" class="corto" [ngModel]="f.conAuxiliar ? (f.diasAuxiliar || 1) : 0" (ngModelChange)="ponerAuxiliar($event)">
+        <select id="v-aux" name="diasAux" class="corto" [ngModel]="f.conAuxiliar ? (f.diasAuxiliar || 1) : 0" (ngModelChange)="ponerAuxiliar($event)" [disabled]="!auxiliarLibre()">
           <option [ngValue]="0">—</option>
           @for (d of [1, 2, 3, 4, 5]; track d) { <option [ngValue]="d">{{ d }} {{ d === 1 ? 'día' : 'días' }}</option> }
         </select>
@@ -258,12 +258,12 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
           <div class="lectura-fila" style="flex:1">{{ f.conAuxiliar ? (valorAuxiliar() | pesos) : '' }}</div>
           @if (f.conAuxiliar) {
             <label class="casilla aux-pagado" title="Ya se le pagó al conductor (el viaje se reportó el día): en su liquidación no se suma al saldo">
-              <input type="checkbox" name="auxPagado" [ngModel]="auxPagado()" (ngModelChange)="ponerAuxPagado($event)" />Pagado</label>
+              <input type="checkbox" name="auxPagado" [ngModel]="auxPagado()" (ngModelChange)="ponerAuxPagado($event)" [disabled]="!auxiliarLibre()" />Pagado</label>
           }
         </div>
 
         <label for="v-obs">Observaciones:</label>
-        <input id="v-obs" name="obs" maxlength="200" [(ngModel)]="f.observaciones" placeholder="Escribe [NO FACTURAR] para excluirlo de la factura" />
+        <input id="v-obs" name="obs" maxlength="200" [(ngModel)]="f.observaciones" [disabled]="bloqueado()" placeholder="Escribe [NO FACTURAR] para excluirlo de la factura" />
 
         <label for="v-man">Manifiesto:</label>
         <input id="v-man" name="manifiesto" maxlength="15" [(ngModel)]="f.numeroManifiesto" placeholder="Opcional" style="text-transform:uppercase" [disabled]="bloqueado()" />
@@ -293,9 +293,9 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
             [title]="rastreoForm()?.activo ? 'El viaje ya se está rastreando' : 'Rastrear este viaje con Sur Track'"><app-icono nombre="ubicacion" [tam]="15" />{{ rastreoForm()?.activo ? 'Rastreo activo' : 'Rastrear' }}</button>
         }
         <button type="button" (click)="cerrarFormulario()">Cerrar</button>
-        @if (puedeRegistrar) {
-          @if (form()._id && bloqueado()) {
-            <button class="primario" type="submit" form="form-viaje" [disabled]="guardando()">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button>
+        @if (puedeRegistrar && auxiliarLibre()) {
+          @if (bloqueado()) {
+            <button class="primario" type="button" (click)="guardar()" [disabled]="guardando()">{{ guardando() ? 'Guardando…' : 'Guardar auxiliar' }}</button>
           } @else if (!preguntarManifiesto()) {
             <button class="primario" type="button" (click)="preguntarManifiesto.set(true)" [disabled]="guardando()">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button>
           } @else {
@@ -593,6 +593,9 @@ export class Viajes {
   readonly abierto = signal(false);
   readonly guardando = signal(false);
   readonly bloqueado = signal(false);
+  // Con documento vigente el auxiliar (días y pagado) sí se corrige; liquidado o anulado, no
+  readonly auxiliarLibre = signal(true);
+  readonly motivoBloqueo = signal('');   // por qué no se puede modificar (documento vigente o liquidado)
   readonly numeroEditado = signal(0);
   // Por defecto solo los viajes de HOY (no todo el histórico)
   filtro = { desde: hoyIso(), hasta: hoyIso(), cliente: '', estado: '', q: '' };
@@ -645,7 +648,7 @@ export class Viajes {
   estadoTexto(e: string) { return ESTADOS_VIAJE[e] || e; }
   claseEstado(e: string) { return ({ manifestado: 'marca', cumplido: 'ok', anulado: 'error', remesa: 'alerta' } as Record<string, string>)[e] || ''; }
 
-  nuevo() { this.rastreoSrv.cargar(); this.rastreoForm.set(null); this.viajeRastreo = null; this.rastrear.set(false); this.form.set(vacio()); this.otroRemitente.set(false); this.origenTexto.set(null); this.sedesOtro.set([]); this.bloqueado.set(false); this.registradosTanda.set([]); this.placasConductor.set([]); this.preguntarManifiesto.set(false); this.cargarSiguienteNumero(); this.reporteDelFormulario(this.form().fecha); this.abierto.set(true); }
+  nuevo() { this.rastreoSrv.cargar(); this.rastreoForm.set(null); this.viajeRastreo = null; this.rastrear.set(false); this.form.set(vacio()); this.otroRemitente.set(false); this.origenTexto.set(null); this.sedesOtro.set([]); this.bloqueado.set(false); this.auxiliarLibre.set(true); this.registradosTanda.set([]); this.placasConductor.set([]); this.preguntarManifiesto.set(false); this.cargarSiguienteNumero(); this.reporteDelFormulario(this.form().fecha); this.abierto.set(true); }
 
   // El reporte de la columna derecha es el de la fecha del formulario
   // Valor del auxiliar: auxiliar pagado del destino × días (sin tarifa de auxiliar en el destino, la primera del cliente)
@@ -686,7 +689,9 @@ export class Viajes {
     this.habilitarRndc = false;
     this.rastreoForm.set((v as any).rastreo || null);
     this.viajeRastreo = v;
-    this.bloqueado.set(v.estado !== 'registrado' || !!v.liquidacion);
+    const motivo = (v as any).bloqueo || (v.liquidacion ? 'El viaje ya está en una liquidación de fletes: no se puede modificar' : '');
+    this.bloqueado.set(!!motivo); this.motivoBloqueo.set(motivo);
+    this.auxiliarLibre.set(!v.liquidacion && v.estado !== 'anulado');
     if (!this.waAbierto()) this.reporteDelFormulario(isoDia(v.fecha));
     this.abierto.set(true);
   }
@@ -898,10 +903,11 @@ export class Viajes {
   // Al crear y al editar (sin documentos en el RNDC), la respuesta «¿Requiere manifiesto?» (Sí / No) define cómo se guarda el viaje.
   async guardar(requiere?: boolean) {
     const f = this.form();
-    const pregunta = !f._id || !this.bloqueado();
-    if (pregunta && requiere === undefined) { this.preguntarManifiesto.set(true); this.avisos.mostrar('Elija «Sí» o «No» según si el viaje requiere manifiesto', 'info'); return; }
-    if (pregunta) f.requiereManifiesto = !!requiere;
-    if (!f.conductor && !this.bloqueado()) { this.avisos.mostrar('Seleccione el conductor', 'error'); return; }
+    const soloAuxiliar = this.bloqueado();
+    if (soloAuxiliar && !this.auxiliarLibre()) return;
+    if (!soloAuxiliar && requiere === undefined) { this.preguntarManifiesto.set(true); this.avisos.mostrar('Elija «Sí» o «No» según si el viaje requiere manifiesto', 'info'); return; }
+    if (!soloAuxiliar) f.requiereManifiesto = !!requiere;
+    if (!soloAuxiliar && !f.conductor) { this.avisos.mostrar('Seleccione el conductor', 'error'); return; }
     const cuerpo: any = { ...f, placa: f.placa.toUpperCase(), remolque: (f.remolque || '').toUpperCase(), tarifaRef: f.tarifaRef || null,
       licencia: f.conLicencia ? (f.licencia || '').trim() : '', numeroManifiesto: (f.numeroManifiesto || '').trim().toUpperCase() };
     delete cuerpo.conLicencia; delete cuerpo.seguro;
@@ -910,9 +916,9 @@ export class Viajes {
     if (!cuerpo.numeroManifiesto && !f._id) delete cuerpo.numeroManifiesto;
     for (const k of ['pesoKg', 'cantidad', 'diasAuxiliar', 'tarifa', 'flete', 'anticipo']) if (cuerpo[k] === null || cuerpo[k] === '') delete cuerpo[k];
     delete cuerpo.historico;
-    if (this.bloqueado()) {
-      for (const k of Object.keys(cuerpo)) if (!['observaciones', 'cantidad', 'conAuxiliar', 'diasAuxiliar', 'auxiliarPagado', 'planilla', 'tarifa', 'licencia'].includes(k)) delete cuerpo[k];
-    }
+    if (soloAuxiliar) for (const k of Object.keys(cuerpo)) if (!['conAuxiliar', 'diasAuxiliar', 'auxiliarPagado'].includes(k)) delete cuerpo[k];
+    // Al registrar, el seguro va con el viaje: el soporte interno lo imprime
+    if (!f._id) cuerpo.seguro = !!f.seguro && this.clienteConSeguros();
     if (f.historico && this.habilitarRndc) cuerpo.historico = false;
     this.guardando.set(true);
     try {
@@ -920,6 +926,7 @@ export class Viajes {
         // Al editar, el viaje se actualiza y la ventana sigue abierta (se cierra con «Cerrar»)
         const r = await this.api.put<any>(`/viajes/${f._id}`, cuerpo);
         this.avisos.ok(`Viaje N° ${this.numeroEditado()} actualizado${r.requiereManifiesto === false ? ' · sin manifiesto (soporte interno)' : ' · con manifiesto del RNDC'}`);
+        if (r.requiereManifiesto === false && r.soporteInterno?.estado === 'anulado') this.avisos.mostrar('El soporte interno sigue anulado: genere el nuevo en Manifiestos → Soporte interno → «Generar nuevo».', 'info', 9000);
         this.preguntarManifiesto.set(false);
         this.form.update(x => ({ ...x, requiereManifiesto: r.requiereManifiesto !== false }));
         if ((this.viajeRastreo as any)?.reporteWhatsapp?.fecha && !r.reporteWhatsapp?.fecha) this.avisos.mostrar('El viaje vuelve a quedar por reportar: sale en el mensaje de WhatsApp del cliente corregido.', 'info', 9000);
@@ -954,7 +961,7 @@ export class Viajes {
         if (!v) return;
         if (autorizacion) this.avisos.ok('Viaje autorizado por el administrador');
         this.avisos.ok(`Viaje N° ${v.numero} registrado${requiere ? '' : ' (sin manifiesto)'}`);
-        if (f.seguro && this.clienteConSeguros()) await this.guardarSeguro(v._id, v.numero, false, true);
+        if (f.seguro && this.clienteConSeguros()) this.avisos.mostrar(`Viaje N° ${v.numero} marcado como seguro: anule el documento al día siguiente antes de las 9:00 a. m.`, 'info', 9000);
         const avisosDoc: string[] = (v as any).avisosDocumentos || [];
         if (avisosDoc.length) this.avisos.mostrar(`Por vencer: ${avisosDoc.join('; ')}`, 'info');
         // «Rastrear este viaje»: se abre el asistente para elegir destino o clientes

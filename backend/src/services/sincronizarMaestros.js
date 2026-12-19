@@ -2,12 +2,13 @@
 // La mayoría de pantallas leen el registro vivo (viaje.conductor → Tercero), pero algunos módulos guardan el nombre,
 // la cédula o la placa como texto (respaldo para históricos e informes). Al cambiar el maestro se actualizan aquí.
 // Lo radicado en el RNDC no cambia: el PDF de un manifiesto aceptado se guarda una sola vez y no se vuelve a generar
-// (services/documentos/guardados.js), y la placa de un viaje con manifiesto aceptado no se toca.
+// (services/documentos/guardados.js), y la placa de un viaje con manifiesto aceptado o soporte interno vigente no se toca.
 import { Viaje, Vehiculo, Prestamo, LiquidacionConductor, Tarifa, Cliente } from '../models/index.js';
 import { nombreCompleto } from '../utils/nombres.js';
 import { txt } from '../utils/texto.js';
+import { SIN_SOPORTE_VIGENTE } from './gestion/bloqueoDocumento.js';
 
-const EDITABLES = { estado: { $in: ['registrado', 'remesa'] }, 'manifiesto.estado': { $nin: ['aceptado'] } };
+const EDITABLES = { estado: { $in: ['registrado', 'remesa'] }, 'manifiesto.estado': { $nin: ['aceptado'] }, ...SIN_SOPORTE_VIGENTE };
 
 // Nombre guardado como texto en los módulos que lo copian
 async function ponerNombre(empresaId, terceroId, nombre) {

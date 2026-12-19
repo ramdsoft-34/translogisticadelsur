@@ -409,7 +409,16 @@ test('RNDC: despacho de remesa + manifiesto contra el simulador', async () => {
   assert.equal(v.estado, 'manifestado');
   // Los datos bloqueados ya no se pueden cambiar
   assert.equal((await s.manif.put(`/api/viajes/${s.viaje}`, { placa: 'XYZ999' })).status, 409);
-  assert.equal((await s.manif.put(`/api/viajes/${s.viaje}`, { observaciones: 'Ok' })).status, 200);
+  // Con el manifiesto vigente no se cambia ningún dato, tampoco los internos; solo el auxiliar (días y pagado)
+  for (const c of [{ observaciones: 'Ok' }, { tarifa: 1 }, { planilla: 'X' }, { auxiliarPagado: true, tarifa: 1 }]) {
+    const b = await s.manif.put(`/api/viajes/${s.viaje}`, c);
+    assert.equal(b.status, 409, JSON.stringify(c)); assert.match(b.body.error, /anule el manifiesto/);
+  }
+  assert.match((await s.manif.get(`/api/viajes/${s.viaje}`)).body.bloqueo, /anule el manifiesto/);
+  const auxAntes = (await s.manif.get(`/api/viajes/${s.viaje}`)).body;
+  const aux = await s.manif.put(`/api/viajes/${s.viaje}`, { conAuxiliar: true, diasAuxiliar: 2, auxiliarPagado: true });
+  assert.equal(aux.status, 200, JSON.stringify(aux.body)); assert.equal(aux.body.diasAuxiliar, 2); assert.equal(aux.body.auxiliarPagado, true);
+  await M.Viaje.updateOne({ empresa: s.empresaA, _id: s.viaje }, { $set: { conAuxiliar: auxAntes.conAuxiliar, diasAuxiliar: auxAntes.diasAuxiliar ?? 0, auxiliarPagado: null } });
   // La transacción quedó registrada sin la clave
   const tx = await s.manif.get(`/api/rndc/transacciones?viaje=${s.viaje}`);
   assert.equal(tx.body.length, 2);
@@ -630,7 +639,10 @@ test('Viajes que no requieren manifiesto no aparecen en Manifiestos RNDC', async
   assert.ok(!pendientes.includes(v.body._id));
   const r = await s.manif.post(`/api/rndc/viajes/${v.body._id}/despachar`, { clave: CLAVE_RNDC });
   assert.equal(r.status, 409);
-  // Se puede cambiar de opinión mientras no tenga documentos
+  // Con el soporte vigente no se cambia ni se elimina: primero se anula
+  assert.equal((await s.reportero.put(`/api/viajes/${v.body._id}`, { requiereManifiesto: true })).status, 409);
+  assert.equal((await s.reportero.del(`/api/viajes/${v.body._id}`)).status, 409);
+  assert.equal((await s.manif.post(`/api/gestion/soportes/viajes/${v.body._id}/anular`, { motivo: 'Lleva manifiesto' })).status, 200);
   assert.equal((await s.reportero.put(`/api/viajes/${v.body._id}`, { requiereManifiesto: true })).status, 200);
   assert.ok((await s.manif.get('/api/viajes?estado=registrado,remesa&rndc=1')).body.viajes.some(x => x._id === v.body._id));
   assert.equal((await s.reportero.del(`/api/viajes/${v.body._id}`)).status, 200);
@@ -1980,21 +1992,33 @@ test('Gestión: relaciones, soporte interno MC/RC y remesas Dulces', async () =>
   const vid = v.body._id;
   const enEstado = async (estado) => (await s.manif.get(`/api/viajes?soporte=1&soporteEstado=${estado}&limite=200`)).body.viajes.some(x => x._id === vid);
   assert.ok(await enEstado('vigente'));
-  // El viaje se edita después de ver el soporte: el PDF sale con los datos nuevos y el mismo número; el anterior se conserva
+  // Con el soporte vigente no se modifica nada por ningún camino: viaje, varios a la vez, relación, fecha ni seguro
+  const bloq = await s.adminA.put(`/api/viajes/${vid}`, { tarifa: 1 });
+  assert.equal(bloq.status, 409); assert.match(bloq.body.error, new RegExp(`soporte interno ${si.body.mc} vigente`));
+  const mas = (await s.adminA.post('/api/viajes/masivo', { ids: [vid], accion: 'observaciones', valores: { modo: 'reemplazar', texto: 'x' }, simular: false })).body;
+  assert.equal(mas.aplicados.length, 0); assert.match(mas.omitidos[0].motivo, /soporte interno/);
+  assert.equal((await s.adminA.put(`/api/gestion/relaciones-cobro/viaje/${vid}`, { planilla: 'P1' })).status, 409);
+  const masAux = (await s.adminA.post('/api/viajes/masivo', { ids: [vid], accion: 'auxiliar', valores: { dias: 1 }, simular: false })).body;
+  assert.equal(masAux.aplicados.length, 1, JSON.stringify(masAux));
+  assert.equal((await s.adminA.put(`/api/gestion/relaciones-cobro/viaje/${vid}`, { conAuxiliar: false, diasAuxiliar: 0 })).status, 200, 'los días de auxiliar sí');
+  assert.match((await s.adminA.get(`/api/gestion/relaciones-cobro/viaje/${vid}`)).body.viaje.bloqueo, /soporte interno/);
+  assert.equal((await s.adminA.put(`/api/gestion/relaciones-cobro/viaje/${vid}/fecha`, { fecha: '2026-11-12' })).status, 409);
+  assert.equal((await s.adminA.put(`/api/rndc/viajes/${vid}/datos`, { observaciones: 'x' })).status, 409);
+  assert.equal((await s.adminA.post(`/api/viajes/${vid}/seguro`, { marcado: false })).status, 409);
+  // Si un dato cambiara por fuera de la edición, el PDF sale con los datos nuevos y el anterior se conserva
   const { soporteExpedido } = await import('../src/services/documentos/expedidos.js');
   const { versiones } = await import('../src/services/documentos/guardados.js');
   const emp = await M.Empresa.findById(s.empresaA).lean();
   const antesEd = await soporteExpedido(emp, vid);
   assert.equal((await soporteExpedido(emp, vid)).version, antesEd.version, 'sin cambios se entrega el mismo archivo');
   const vAntes = await M.Viaje.findOne({ empresa: s.empresaA, _id: vid }).lean();
-  const edit = await s.adminA.put(`/api/viajes/${vid}`, { destino: 'Pasto urbano', flete: vAntes.flete + 12345 });
-  assert.equal(edit.status, 200, JSON.stringify(edit.body));
+  await M.Viaje.updateOne({ empresa: s.empresaA, _id: vid }, { $set: { flete: vAntes.flete + 12345 } });
   const trasEd = await soporteExpedido(emp, vid);
   assert.equal(trasEd.nuevo, true, 'se genera con los datos editados');
   assert.equal(trasEd.nombre, antesEd.nombre, 'mismo número');
   assert.ok(!trasEd.buffer.equals(antesEd.buffer));
   assert.equal((await versiones(s.empresaA, 'soporte', vid)).length, 2, 'la versión anterior se conserva');
-  assert.equal((await s.adminA.put(`/api/viajes/${vid}`, { destino: vAntes.destino, flete: vAntes.flete })).status, 200);
+  await M.Viaje.updateOne({ empresa: s.empresaA, _id: vid }, { $set: { flete: vAntes.flete } });
   const cu = await s.manif.post(`/api/gestion/soportes/viajes/${vid}/cumplir`, { llegada: '2026-11-14', cantidad: 800, observaciones: 'Entregado' });
   assert.equal(cu.status, 200, JSON.stringify(cu.body));
   assert.equal(cu.body.estado, 'cumplido');
@@ -2008,7 +2032,14 @@ test('Gestión: relaciones, soporte interno MC/RC y remesas Dulces', async () =>
   assert.equal((await s.manif.post(`/api/gestion/soportes/viajes/${vid}/cumplir`, {})).status, 409, 'anulado no se cumple');
   const verAnulado = (await api().get(`/api/publico/soportes/${si.body.codigo}`)).body;
   assert.equal(verAnulado.valido, false); assert.match(verAnulado.motivo, /anulado/);
+  // Anulado: ya se puede editar; el PDF anulado conserva los datos que tenía y el nuevo soporte sale con los corregidos
+  const pdfAnulado = await soporteExpedido(emp, vid);
+  assert.equal(pdfAnulado.nuevo, false, 'el anulado se guardó al anular');
+  const edit = await s.adminA.put(`/api/viajes/${vid}`, { flete: vAntes.flete + 5000 });
+  assert.equal(edit.status, 200, JSON.stringify(edit.body));
+  assert.ok((await soporteExpedido(emp, vid)).buffer.equals(pdfAnulado.buffer), 'el anulado no cambia');
   const nuevo = (await s.manif.post(`/api/gestion/soportes/viajes/${vid}`, { reemplazar: true })).body;
+  assert.equal((await s.adminA.put(`/api/viajes/${vid}`, { flete: vAntes.flete })).status, 409, 'con el nuevo vigente se bloquea otra vez');
   assert.notEqual(nuevo.mc, si.body.mc, 'se numera un soporte nuevo');
   assert.equal(nuevo.estado, '');
   const verViejo = (await api().get(`/api/publico/soportes/${si.body.codigo}`)).body;

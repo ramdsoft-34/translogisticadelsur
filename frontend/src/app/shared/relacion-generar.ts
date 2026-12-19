@@ -107,28 +107,29 @@ function periodos(hoy = new Date()) {
     <app-modal [titulo]="ed() ? 'Editar viaje N° ' + ed().viaje.numero : 'Editar viaje'" [abierto]="!!ed()" (cerrar)="ed.set(null)">
       @if (ed(); as e) {
         <p class="sutil">Manifiesto: <strong>{{ e.viaje.manifiesto || '—' }}</strong> (no se cambia aquí). Los cambios quedan guardados en el viaje.</p>
+        @if (e.viaje.bloqueo) { <div class="mensaje info">{{ e.viaje.bloqueo }}. Solo los días de auxiliar se pueden cambiar sin anular.</div> }
         <div class="rejilla">
-          <label class="campo"><span class="etiqueta">Fecha</span><input type="date" [(ngModel)]="fe.fecha" /></label>
-          <label class="campo"><span class="etiqueta">Planilla</span><input [(ngModel)]="fe.planilla" maxlength="30" /></label>
+          <label class="campo"><span class="etiqueta">Fecha</span><input type="date" [(ngModel)]="fe.fecha" [disabled]="!!e.viaje.bloqueo" /></label>
+          <label class="campo"><span class="etiqueta">Planilla</span><input [(ngModel)]="fe.planilla" [disabled]="!!e.viaje.bloqueo" maxlength="30" /></label>
           <label class="campo ancho"><span class="etiqueta">Conductor</span>
-            <select [(ngModel)]="fe.conductor">@if (!fe.conductor) { <option value="">(sin conductor)</option> }
+            <select [(ngModel)]="fe.conductor" [disabled]="!!e.viaje.bloqueo">@if (!fe.conductor) { <option value="">(sin conductor)</option> }
               @for (c of e.conductores; track c._id) { <option [value]="c._id">{{ c.nombre }} · {{ c.numId }}</option> }</select></label>
           <label class="campo"><span class="etiqueta">Placa</span>
-            <select [(ngModel)]="fe.placa">@if (!e.placas.includes(fe.placa)) { <option [value]="fe.placa">{{ fe.placa }} (no está en Vehículos)</option> }
+            <select [(ngModel)]="fe.placa" [disabled]="!!e.viaje.bloqueo">@if (!e.placas.includes(fe.placa)) { <option [value]="fe.placa">{{ fe.placa }} (no está en Vehículos)</option> }
               @for (p of e.placas; track p) { <option [value]="p">{{ p }}</option> }</select></label>
           <label class="campo"><span class="etiqueta">Días aux.</span>
             <select [(ngModel)]="fe.dias"><option [ngValue]="0">Bodega (sin auxiliar)</option>
               @for (n of [1, 2, 3, 4, 5]; track n) { <option [ngValue]="n">{{ n }}</option> }</select></label>
           <label class="campo ancho"><span class="etiqueta">Destino</span>
-            <select [(ngModel)]="fe.tarifaRef">@if (!fe.tarifaRef) { <option value="">{{ e.viaje.destino }} (sin tarifa)</option> }
+            <select [(ngModel)]="fe.tarifaRef" [disabled]="!!e.viaje.bloqueo">@if (!fe.tarifaRef) { <option value="">{{ e.viaje.destino }} (sin tarifa)</option> }
               @for (t of e.tarifas; track t._id) { <option [value]="t._id">{{ t.destino }} · {{ t.tarifa | pesos }}</option> }</select></label>
-          <label class="campo"><span class="etiqueta">Tarifa</span><input type="number" min="0" step="1000" [(ngModel)]="fe.tarifa" /></label>
-          <label class="campo"><span class="etiqueta">Auxiliar</span><input type="number" min="0" step="1000" [(ngModel)]="fe.auxiliar" /></label>
+          <label class="campo"><span class="etiqueta">Tarifa</span><input type="number" min="0" step="1000" [(ngModel)]="fe.tarifa" [disabled]="!!e.viaje.bloqueo" /></label>
+          <label class="campo"><span class="etiqueta">Auxiliar</span><input type="number" min="0" step="1000" [(ngModel)]="fe.auxiliar" [disabled]="!!e.viaje.bloqueo" /></label>
         </div>
         @if (fe.tarifaRef !== e.viaje.tarifaRef || fe.dias !== diasDe(e.viaje)) {
           <p class="nota">Al cambiar el destino o los días, la tarifa y el auxiliar se toman del destino, salvo que usted escriba otro valor.</p>
         }
-        @if (e.viaje.tarifaManual || e.viaje.auxiliarManual) {
+        @if (!e.viaje.bloqueo && (e.viaje.tarifaManual || e.viaje.auxiliarManual)) {
           <p class="nota">Este viaje tiene valores escritos a mano. <button type="button" class="pequeno" (click)="fe.tarifa = null; fe.auxiliar = null; fe.restaurar = true">Volver a los del destino</button></p>
         }
         <div class="pie">
