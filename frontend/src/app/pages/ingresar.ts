@@ -72,7 +72,7 @@ const DOMINIO = '@translogisticadelsur.com';
             </header>
 
             <label class="entrada" for="email" [class.mal]="campoMal() === 'email'">
-              <app-icono nombre="correo" [tam]="20" />
+              <app-icono nombre="correo" [tam]="22" />
               <input id="email" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false"
                 [(ngModel)]="email" (ngModelChange)="limpiar()" (keydown)="teclaCorreo($event)" placeholder="Correo electrónico"
                 aria-label="Correo electrónico" [attr.aria-invalid]="campoMal() === 'email'" aria-describedby="aviso-ingreso" />
@@ -82,13 +82,13 @@ const DOMINIO = '@translogisticadelsur.com';
             }
 
             <label class="entrada" for="clave" [class.mal]="campoMal() === 'clave'">
-              <app-icono nombre="candado" [tam]="20" />
+              <app-icono nombre="candado" [tam]="22" />
               <input id="clave" name="clave" [type]="verClave() ? 'text' : 'password'" autocomplete="current-password" [(ngModel)]="clave"
                 (ngModelChange)="limpiar()" (keydown)="revisarMayus($event)" (keyup)="revisarMayus($event)" placeholder="Contraseña"
                 aria-label="Contraseña" [attr.aria-invalid]="campoMal() === 'clave'" aria-describedby="aviso-ingreso" />
               <button type="button" class="ver" (click)="verClave.set(!verClave())" [attr.aria-pressed]="verClave()"
                 [attr.aria-label]="verClave() ? 'Ocultar contraseña' : 'Mostrar contraseña'">
-                <app-icono [nombre]="verClave() ? 'ojo' : 'ojo-oculto'" [tam]="20" />
+                <app-icono [nombre]="verClave() ? 'ojo' : 'ojo-oculto'" [tam]="22" />
               </button>
             </label>
             @if (mayus()) { <div class="aviso" role="status">Bloq Mayús está activado</div> }
@@ -115,7 +115,7 @@ const DOMINIO = '@translogisticadelsur.com';
 
           <button class="entrar" type="submit" [disabled]="cargando()">
             @if (cargando()) { <span class="giro" aria-hidden="true"></span>{{ paso() === 'codigo' ? 'Verificando…' : 'Ingresando…' }} }
-            @else { <app-icono nombre="entrar" [tam]="20" />{{ paso() === 'codigo' ? 'Verificar' : 'Ingresar' }} }
+            @else { <app-icono nombre="entrar" [tam]="22" />{{ paso() === 'codigo' ? 'Verificar' : 'Ingresar' }} }
           </button>
           @if (paso() === 'codigo') { <button type="button" class="volver" (click)="volver()">Volver a empezar</button> }
 
@@ -128,7 +128,7 @@ const DOMINIO = '@translogisticadelsur.com';
     </main>`,
   styles: [`
     :host { display: block; --panel-1: #f8f8f9; --panel-2: #eeeef1; --panel-3: #dfe0e6; --brillo: rgba(255, 255, 255, .6); --sombra-panel: rgba(120, 124, 140, .07);
-      --logo-texto: #1b2028; --ancho-caja: clamp(310px, 25vw, 440px); }
+      --logo-texto: #1b2028; --ancho-caja: clamp(310px, 35vw, 580px); }
     :host-context([data-tema='oscuro']) { --panel-1: #1c222b; --panel-2: #171c24; --panel-3: #0f131a; --brillo: rgba(255, 255, 255, .028);
       --sombra-panel: rgba(0, 0, 0, .16); --logo-texto: #e6e9ee; }
     .pantalla { position: relative; min-height: 100dvh; display: grid; grid-template-columns: 45fr 55fr; background: var(--gris-0); color: var(--gris-8); overflow: hidden; isolation: isolate; }
@@ -150,17 +150,17 @@ const DOMINIO = '@translogisticadelsur.com';
 
     /* ── Formulario ── */
     .lado { display: grid; place-items: center; min-width: 0; padding: 32px 24px; }
-    .caja { width: 100%; max-width: var(--ancho-caja); display: grid; gap: 16px; }
+    .caja { width: 100%; max-width: var(--ancho-caja); display: grid; gap: clamp(16px, 1.5vw, 24px); }
     header { display: grid; gap: 8px; margin-bottom: 12px; }
-    h1 { margin: 0; font-size: clamp(28px, 2.5vw, 40px); line-height: 1.12; letter-spacing: -.03em; font-weight: 800; color: var(--gris-8); text-wrap: balance; }
-    .sub { margin: 0; font-size: 15.5px; line-height: 1.5; color: var(--gris-5); }
+    h1 { margin: 0; font-size: clamp(30px, 3.5vw, 58px); line-height: 1.12; letter-spacing: -.03em; font-weight: 800; color: var(--gris-8); text-wrap: balance; }
+    .sub { margin: 0; font-size: clamp(16px, 1.35vw, 21px); line-height: 1.5; color: var(--gris-5); }
 
-    .entrada { display: flex; align-items: center; gap: 12px; min-width: 0; height: 54px; padding: 0 6px 0 16px; border: 1.5px solid var(--gris-2); border-radius: 12px;
+    .entrada { display: flex; align-items: center; gap: 12px; min-width: 0; height: clamp(56px, 4.8vw, 74px); padding: 0 8px 0 18px; border: 1.5px solid var(--gris-2); border-radius: 12px;
       background: var(--campo); color: var(--gris-5); cursor: text; box-shadow: 0 1px 3px rgba(15, 23, 42, .05); transition: border-color var(--transicion), box-shadow var(--transicion); }
     .entrada:focus-within { border-color: var(--primario); box-shadow: var(--anillo); }
     .entrada.mal { border-color: var(--rojo); }
     .entrada app-icono { flex: none; }
-    .entrada input { flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: 16px; color: var(--gris-8); }
+    .entrada input { flex: 1; min-width: 0; min-height: 0; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; font-size: clamp(16px, 1.3vw, 20px); color: var(--gris-8); }
     .entrada input:focus { box-shadow: none; outline: none; }
     .entrada input::placeholder { color: var(--gris-5); opacity: 1; }
     .entrada input:-webkit-autofill { -webkit-text-fill-color: var(--gris-8); box-shadow: 0 0 0 40px var(--campo) inset; }
@@ -176,7 +176,7 @@ const DOMINIO = '@translogisticadelsur.com';
     .error app-icono { flex: none; margin-top: 1px; color: var(--rojo); }
     .error small { display: block; margin-top: 4px; font-size: 13px; }
 
-    .entrar { width: 100%; min-height: 54px; justify-content: center; gap: 10px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 700; color: #14171c;
+    .entrar { width: 100%; min-height: clamp(56px, 4.8vw, 74px); justify-content: center; gap: 10px; border: 0; border-radius: 12px; font-size: clamp(17px, 1.4vw, 21px); font-weight: 700; color: #14171c;
       background: linear-gradient(180deg, #ffcf0a, #ffa600); box-shadow: 0 6px 16px -6px rgba(214, 138, 0, .55); transition: filter var(--transicion), transform var(--transicion); }
     .entrar:hover:not(:disabled) { background: linear-gradient(180deg, #ffcf0a, #ffa600); filter: brightness(1.05); }
     .entrar:active:not(:disabled) { transform: translateY(1px); }
@@ -189,13 +189,15 @@ const DOMINIO = '@translogisticadelsur.com';
     /* Código: un solo campo (admite pegar y el autocompletado del sistema) pintado como seis casillas */
     .codigo { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
     .codigo input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: text; font-size: 16px; z-index: 1; }
-    .casilla { height: 58px; display: grid; place-items: center; font-size: 24px; font-weight: 700; border: 1.5px solid var(--gris-2); border-radius: 12px; background: var(--campo); }
+    .casilla { height: clamp(58px, 5vw, 78px); display: grid; place-items: center; font-size: 24px; font-weight: 700; border: 1.5px solid var(--gris-2); border-radius: 12px; background: var(--campo); }
     .codigo:focus-within .casilla.actual { border-color: var(--primario); box-shadow: var(--anillo); }
     .codigo.mal .casilla { border-color: var(--rojo); }
 
-    .firma { display: grid; gap: 6px; justify-items: center; margin-top: 12px; font-size: 13px; color: var(--gris-6); }
+    .firma { display: grid; gap: 6px; justify-items: center; margin-top: 12px; font-size: clamp(13.5px, 1.05vw, 16px); color: var(--gris-6); }
     .firma div { width: 100%; display: flex; align-items: center; gap: 12px; color: var(--gris-5); }
     .firma div::before, .firma div::after { content: ''; flex: 1; height: 1px; background: var(--gris-3); }
+
+    @media (min-width: 900px) and (max-height: 640px) { .caja { gap: 14px; } .entrada { height: 56px; } .entrar { min-height: 56px; } h1 { font-size: 38px; } .lado { padding-block: 18px; } }
 
     /* Pantallas de poca altura (portátil pequeño, celular acostado) */
     @media (max-height: 560px) {
@@ -220,9 +222,11 @@ const DOMINIO = '@translogisticadelsur.com';
       .raya { margin: 14px 0 10px; }
       .marca p { font-size: clamp(12.5px, 3.6vw, 17px); }
       .lado { padding: 16px 22px calc(max(24px, (100dvh - 640px) * .5) + env(safe-area-inset-bottom)); }
-      .caja { max-width: 440px; gap: 14px; }
+      .caja { max-width: 480px; gap: 15px; }
+      .entrada { height: 58px; }
+      .entrar { min-height: 58px; }
       header { margin-bottom: 6px; }
-      h1 { font-size: clamp(26px, 7.6vw, 34px); }
+      h1 { font-size: clamp(28px, 8.6vw, 38px); }
     }
     @media (max-width: 340px) { .codigo { gap: 5px; } .casilla { height: 50px; } }
     @media (prefers-reduced-motion: reduce) { .entrar, .entrada { transition: none; } }
