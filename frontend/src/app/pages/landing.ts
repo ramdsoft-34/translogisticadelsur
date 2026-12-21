@@ -42,7 +42,7 @@ import { LogoVector } from '../shared/logo-vector';
     <main id="principal">
       <!-- ── Portada ── -->
       <section class="portada" id="inicio">
-        <img class="portada-foto" src="landing/galeras-1280.webp" srcset="landing/galeras-800.webp 800w, landing/galeras-1280.webp 1280w, landing/galeras-1920.webp 1920w"
+        <img class="portada-foto" src="landing/galeras-atardecer-1280.webp" srcset="landing/galeras-atardecer-800.webp 800w, landing/galeras-atardecer-1280.webp 1280w, landing/galeras-atardecer-1920.webp 1920w"
           sizes="(max-width: 1023px) 220vw, 90vw" width="1920" height="1280" fetchpriority="high" decoding="async"
           alt="El volcán Galeras al atardecer sobre la ciudad de San Juan de Pasto" />
         <div class="portada-cielo" aria-hidden="true"></div>
