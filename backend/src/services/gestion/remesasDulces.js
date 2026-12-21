@@ -262,6 +262,17 @@ export async function previa(empresaId, clienteId, buffer) {
       remesaActual: e?.remesa || '', impreso: !!e?.impreso, legado: !!e && !e.cliente,
       cedula: e?.cedula || c.cedula, direccion: e?.direccion || c.direccion, bitacora: vs ? vs.map(v => ({ _id: v._id, numero: v.numero, destino: v.destino })) : [] };
   });
+  // Un viaje de la bitácora que ya tiene remesa no recibe otra: si todos los viajes de esa placa y día ya la tienen,
+  // la fila no se pasa (así un Excel ya cargado, o cargado dos veces, no duplica remesas)
+  const idsBit = filasOut.filter(x => x.estado === 'nuevo').flatMap(x => x.bitacora.map(b => b._id));
+  const conRemesa = new Map();
+  if (idsBit.length) for (const r of await RemesaDulces.find({ empresa: empresaId, viaje: { $in: idsBit } }).select('viaje remesa').lean()) conRemesa.set(String(r.viaje), r.remesa);
+  for (const x of filasOut) {
+    if (x.estado !== 'nuevo' || !x.bitacora.length || !x.bitacora.every(b => conRemesa.has(String(b._id)))) continue;
+    const lista = x.bitacora.map(b => `viaje N° ${b.numero} → remesa ${conRemesa.get(String(b._id)) || 'sin número'}`).join(', ');
+    x.estado = 'conflicto';
+    x.conflicto = `Ese viaje ya tiene remesa (${lista}): no se crea otra. Si le falta el VPL, escríbalo con «Editar».`;
+  }
   const avisos = revisarBase(base, { usadas, siguiente, enBase });
   const legado = filasOut.filter(x => x.legado).length;
   if (legado) avisos.push({ tipo: 'legado', nivel: 'info', texto: `${legado} viaje(s) ya estaban en la base de remesas anterior (sin cliente): al pasarlos quedan de este cliente y conservan su número.` });

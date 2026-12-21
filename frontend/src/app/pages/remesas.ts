@@ -226,7 +226,7 @@ export class AjusteLogoRemesa {
             @if (p.resumen.completan) { <span class="chip ok sin-punto">{{ p.resumen.completan }} completan el VPL</span> }
             @if (p.resumen.existen) { <span class="chip sin-punto">{{ p.resumen.existen }} ya están en la base</span> }
             @if (p.resumen.cambian) { <span class="chip alerta sin-punto">{{ p.resumen.cambian }} cambiaron</span> }
-            @if (p.resumen.conflictos) { <span class="chip error sin-punto">{{ p.resumen.conflictos }} con número de otro viaje</span> }
+            @if (p.resumen.conflictos) { <span class="chip error sin-punto">{{ p.resumen.conflictos }} no se pasan</span> }
             @if (p.resumen.coinciden) { <span class="chip alerta sin-punto">{{ p.resumen.coinciden }} coinciden con la bitácora</span> }
             <span class="crece"></span><span class="sutil">Total del archivo: <b>{{ p.resumen.total | pesos }}</b></span>
           </div>
@@ -657,7 +657,7 @@ export class Remesas {
       const r = await this.api.subirConCabeceras<any>(`/gestion/remesas/importar?cliente=${encodeURIComponent(this.cargaCliente)}&modo=${this.modo}`, a,
         { 'X-Seleccion': seleccionCompacta(this.previa().filas.map((x: any) => x.vpl), this.selCarga()) });
       this.avisos.ok(`${r.nuevos} nueva(s) · ${r.reemplazados} reemplazada(s)${r.completadas ? ` · ${r.completadas} con el VPL completado (pendientes de imprimir)` : ''} · ${r.omitidos} omitida(s) · próxima remesa: ${r.siguiente}`
-        + (r.conflictos?.length ? ` · no se pasaron ${r.conflictos.length} con número de otro viaje (VPL ${r.conflictos.map((c: any) => c.vpl).join(', ')})` : '')
+        + (r.conflictos?.length ? ` · no se pasaron ${r.conflictos.length} (VPL ${r.conflictos.map((c: any) => c.vpl).join(', ')})` : '')
         + (r.impresasSinCambio?.length ? ` · ${r.impresasSinCambio.length} ya impresa(s) no se reemplazaron` : '')
         + (r.sinCedula.length ? ` · sin cédula: ${r.sinCedula.join(', ')}` : ''));
       this.previa.set(null); this.archivo.set(null);

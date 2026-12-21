@@ -26,10 +26,10 @@ const DOMINIO = '@translogisticadelsur.com';
             <stop offset="0" class="p1" /><stop offset=".5" class="p2" /><stop offset="1" class="p3" />
           </linearGradient>
           <linearGradient id="in-curva" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stop-color="#ffd000" /><stop offset=".16" stop-color="#ffa800" /><stop offset=".55" stop-color="#ffc400" /><stop offset="1" stop-color="#ff9500" />
+            <stop offset="0" stop-color="#f6b80f" /><stop offset="1" stop-color="#f6b80f" />
           </linearGradient>
           <linearGradient id="in-hilo" x1="0" y1="28" x2="0" y2="169" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stop-color="#ffc233" stop-opacity="0" /><stop offset=".4" stop-color="#ffc233" /><stop offset="1" stop-color="#ffc233" stop-opacity=".2" />
+            <stop offset="0" stop-color="#f6b80f" stop-opacity="0" /><stop offset=".4" stop-color="#f6b80f" /><stop offset="1" stop-color="#f6b80f" stop-opacity=".2" />
           </linearGradient>
           <clipPath id="in-corte"><path d="M0 0H213C228 22 234 48 234 76C234 112 229 145 226 166C221 197 207 234 187 265H0Z" /></clipPath>
         </defs>
@@ -49,7 +49,7 @@ const DOMINIO = '@translogisticadelsur.com';
         <svg class="fondo angosto" viewBox="0 0 400 260" preserveAspectRatio="none" aria-hidden="true">
           <defs>
             <linearGradient id="in-curva-h" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#ff9500" /><stop offset=".55" stop-color="#ffc400" /><stop offset="1" stop-color="#ffb000" />
+              <stop offset="0" stop-color="#f6b80f" /><stop offset="1" stop-color="#f6b80f" />
             </linearGradient>
           </defs>
           <path fill="url(#in-curva-h)" d="M400 200V244C350 254 300 248 250 239C170 230 70 226 0 250V180C80 210 170 220 250 226C300 230 352 226 400 200Z" />
@@ -145,7 +145,7 @@ const DOMINIO = '@translogisticadelsur.com';
     .marca { display: grid; place-items: center; min-width: 0; padding: 32px 14% 32px 8%; }
     .marca-centro { width: 100%; max-width: clamp(220px, 27vw, 470px); display: grid; justify-items: center; }
     app-logo-vector { width: 100%; }
-    .raya { width: 24%; height: 2px; margin: clamp(16px, 2vw, 30px) 0 clamp(12px, 1.4vw, 22px); background: linear-gradient(90deg, transparent, #ffb800, transparent); }
+    .raya { width: 24%; height: 2px; margin: clamp(16px, 2vw, 30px) 0 clamp(12px, 1.4vw, 22px); background: linear-gradient(90deg, transparent, var(--primario), transparent); }
     .marca p { margin: 0; white-space: nowrap; text-align: center; font-style: italic; font-weight: 500; font-size: clamp(14px, 1.25vw, 20px); line-height: 1.5; letter-spacing: .12em; color: var(--gris-6); }
 
     /* ── Formulario ── */
@@ -177,8 +177,8 @@ const DOMINIO = '@translogisticadelsur.com';
     .error small { display: block; margin-top: 4px; font-size: 13px; }
 
     .entrar { width: 100%; min-height: clamp(56px, 4.8vw, 74px); justify-content: center; gap: 10px; border: 0; border-radius: 12px; font-size: clamp(17px, 1.4vw, 21px); font-weight: 700; color: #14171c;
-      background: linear-gradient(180deg, #ffcf0a, #ffa600); box-shadow: 0 6px 16px -6px rgba(214, 138, 0, .55); transition: filter var(--transicion), transform var(--transicion); }
-    .entrar:hover:not(:disabled) { background: linear-gradient(180deg, #ffcf0a, #ffa600); filter: brightness(1.05); }
+      background: var(--primario); box-shadow: 0 6px 16px -6px rgba(246, 184, 15, .45); transition: filter var(--transicion), transform var(--transicion); }
+    .entrar:hover:not(:disabled) { background: var(--primario); filter: brightness(1.04); }
     .entrar:active:not(:disabled) { transform: translateY(1px); }
     .entrar:disabled { opacity: .75; }
     .volver { justify-self: center; min-height: 0; padding: 6px 8px; border: 0; background: transparent; box-shadow: none; font-size: 14px; color: var(--gris-5); text-decoration: underline; text-underline-offset: 3px; }

@@ -2543,6 +2543,31 @@ test('Remesas desde una relación: sin Excel, VPL a mano (o después), sin dupli
     assert.equal(String(porNum.get('777004')?._id), String(c0._id), 'mismo número de remesa');
     const dudosa = await RD.completables(s.empresaA, s.cliente, [{ vpl: '1', placa: 'ABC123', fecha: new Date('2027-03-04T00:00:00Z'), remesa: '' }, { vpl: '2', placa: 'ABC123', fecha: new Date('2027-03-04T00:00:00Z'), remesa: '' }]);
     assert.equal(dudosa.size, 0, 'dos filas para la misma placa y día: no se adivina');
+    // Cargar el Excel del cliente: completa la remesa sin VPL y no crea otra para un viaje que ya tiene remesa
+    {
+      const ExcelJS = (await import('exceljs')).default;
+      const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('BASE');
+      ws.addRow(['VPL', 'FECHA', 'ZONA', 'PESO', 'MANIFIESTO', 'CONDUCTOR', 'PLACA', 'REMESA', 'COSTO']);
+      ws.addRow([888001, new Date('2027-03-04T00:00:00Z'), 'Pasto', 800, '', 'PEDRO PEREZ', 'ABC123', '', 100000]);
+      ws.addRow([888002, new Date('2027-03-02T00:00:00Z'), 'Pasto', 800, '', 'PEDRO PEREZ', 'ABC123', '', 100000]);
+      const buf = Buffer.from(await wb.xlsx.writeBuffer());
+      const token = await login('manif@a.test');
+      const subir = (ruta) => api().post(ruta).set('Authorization', `Bearer ${token}`).set('Content-Type', 'application/octet-stream').send(buf);
+      const pv = (await subir(`/api/gestion/remesas/previa?cliente=${s.cliente}`)).body;
+      const f1 = pv.filas.find(x => x.vpl === '888001'); const f2 = pv.filas.find(x => x.vpl === '888002');
+      assert.equal(f1.estado, 'completar', JSON.stringify(f1)); assert.equal(f1.completa.remesa, c0.remesa);
+      assert.equal(f2.estado, 'conflicto', JSON.stringify(f2)); assert.match(f2.conflicto, /ya tiene remesa/);
+      const antes = await M.RemesaDulces.countDocuments({ empresa: s.empresaA });
+      const imp = (await subir(`/api/gestion/remesas/importar?cliente=${s.cliente}`)).body;
+      assert.equal(imp.completadas, 1, JSON.stringify(imp)); assert.equal(imp.nuevos, 0);
+      assert.equal(await M.RemesaDulces.countDocuments({ empresa: s.empresaA }), antes, 'no se duplica ninguna remesa');
+      const c1 = await M.RemesaDulces.findOne({ empresa: s.empresaA, _id: c0._id }).lean();
+      assert.equal(c1.vpl, '888001'); assert.equal(c1.sinVpl, false); assert.equal(c1.remesa, c0.remesa, 'conserva su número');
+      // El mismo Excel otra vez: nada nuevo
+      const otra = (await subir(`/api/gestion/remesas/importar?cliente=${s.cliente}`)).body;
+      assert.equal(otra.nuevos, 0); assert.equal(otra.completadas, 0);
+      assert.equal(await M.RemesaDulces.countDocuments({ empresa: s.empresaA }), antes);
+    }
     // El VPL se escribe después en «Editar», sin repetir uno que ya existe
     assert.equal((await s.manif.put(`/api/gestion/remesas/${b._id}`, { vpl: '777001' })).status, 409);
     assert.equal((await s.manif.put(`/api/gestion/remesas/${b._id}`, { vpl: '777002' })).status, 200);
