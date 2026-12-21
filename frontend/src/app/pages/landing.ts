@@ -19,7 +19,17 @@ import { LogoVector } from '../shared/logo-vector';
         <a class="marca" href="#inicio" aria-label="Translogística del Sur, inicio"><app-logo-vector /></a>
         <nav class="menu" [class.abierto]="menu()" aria-label="Secciones">
           @for (s of secciones; track s.id) {
-            <a [href]="'#' + s.id" [class.activo]="activa() === s.id" (click)="menu.set(false)">{{ s.t }}</a>
+            @if (s.sub) {
+              <div class="desplegable">
+                <a [href]="'#' + s.id" [class.activo]="activa() === s.id" (click)="menu.set(false)" aria-haspopup="true">{{ s.t }}
+                  <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></a>
+                <div class="submenu">
+                  @for (x of s.sub; track x.t) { <a [href]="'#' + x.id" (click)="menu.set(false)">{{ x.t }}</a> }
+                </div>
+              </div>
+            } @else {
+              <a [href]="'#' + s.id" [class.activo]="activa() === s.id" (click)="menu.set(false)">{{ s.t }}</a>
+            }
           }
         </nav>
         <div class="acciones-cab">
@@ -139,9 +149,19 @@ import { LogoVector } from '../shared/logo-vector';
               </a>
             </div>
             <div class="telefono-zona" aria-hidden="true">
+              <svg class="pin-fondo" viewBox="0 0 24 24"><path [attr.d]="iconos['pin']" /></svg>
               <div class="telefono">
-                <img src="landing/surtrack-ruta-360.webp" srcset="landing/surtrack-ruta-360.webp 360w, landing/surtrack-ruta-720.webp 720w" sizes="240px"
-                  width="720" height="1600" loading="lazy" decoding="async" alt="" />
+                <div class="pantalla-app">
+                  <div class="app-estado"><b>9:41</b><span><i></i><i></i><i></i></span></div>
+                  <app-logo-vector class="app-logo" />
+                  <span class="app-pildora">Conductor</span>
+                  <div class="app-marca"><svg viewBox="0 0 24 24"><path [attr.d]="iconos['pin']" /></svg><b>SurTrack</b></div>
+                  <small class="app-lema">Tu ruta, en tus manos</small>
+                  <div class="app-mapa">
+                    <img src="landing/surtrack-mapa.webp" width="480" height="335" loading="lazy" decoding="async" alt="" />
+                    <svg class="app-ruta" viewBox="0 0 100 70" preserveAspectRatio="none"><path d="M8 64C20 52 26 44 38 42S52 30 58 24 74 14 92 8" /></svg>
+                  </div>
+                </div>
               </div>
             </div>
             <ul class="st-lista">
@@ -162,9 +182,9 @@ import { LogoVector } from '../shared/logo-vector';
               {{ servDetalle() ? 'Ocultar detalle' : 'Ver servicios' }} <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="iconos['flecha']" /></svg></button>
           </div>
           <ul class="servicios revelar" id="lista-servicios" [class.detalle]="servDetalle()">
-            @for (s of servicios; track s.t) {
-              <li class="servicio" tabindex="0">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="iconos[s.i]" /></svg>
+            @for (s of servicios; track s.t; let i = $index) {
+              <li class="servicio" tabindex="0" [id]="'serv-' + i">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="duo[s.i][0]" /><path class="acento" [attr.d]="duo[s.i][1]" /></svg>
                 <h3>{{ s.t }}</h3>
                 <p>{{ s.d }}</p>
               </li>
@@ -204,6 +224,10 @@ import { LogoVector } from '../shared/logo-vector';
 
       <!-- ── Llamado final ── -->
       <section class="final">
+        <svg class="final-ola" viewBox="0 0 1440 120" preserveAspectRatio="none" aria-hidden="true">
+          <path class="fo-fondo" d="M0 0H1440V30C1180 6 980 96 700 92C430 88 230 22 0 60Z" />
+          <path class="fo-amarilla" d="M0 74C230 30 430 100 700 106C980 112 1180 22 1440 44" />
+        </svg>
         <svg class="final-trazos" viewBox="0 0 600 110" preserveAspectRatio="none" aria-hidden="true">
           <path d="M-10 112C120 52 300 22 610 18" /><path d="M-10 124C150 70 330 46 610 48" />
         </svg>
@@ -224,7 +248,7 @@ import { LogoVector } from '../shared/logo-vector';
       <div class="contenedor pie-fila">
         <a class="marca" href="#inicio" aria-label="Translogística del Sur, inicio"><app-logo-vector /></a>
         <nav aria-label="Pie de página">
-          @for (s of secciones; track s.id) { @if (s.id !== 'contacto') { <a [href]="'#' + s.id">{{ s.t }}</a> } }
+          @for (s of secciones; track s.id) { <a [href]="'#' + s.id">{{ s.t }}</a> }
         </nav>
         <address>Carrera 33A Calle 6 Casa 29, Barrio San Vicente<br />San Juan de Pasto, Nariño</address>
       </div>
@@ -280,6 +304,17 @@ import { LogoVector } from '../shared/logo-vector';
     .menu a { position: relative; padding: 10px 14px; color: #d4d8de; text-decoration: none; font-weight: 600; font-size: 14.5px; transition: color .2s ease; }
     .menu a::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 2px; height: 3px; border-radius: 3px; background: var(--am); transform: scaleX(0); transition: transform .3s var(--suave); }
     .menu a:hover, .menu a.activo { color: #fff; } .menu a.activo::after { transform: scaleX(1); }
+    .desplegable { position: relative; }
+    .desplegable > a { display: inline-flex; align-items: center; gap: 4px; }
+    .chev { width: 14px; height: 14px; transition: transform .25s var(--suave); } .chev path { stroke-width: 2.4; }
+    .submenu { position: absolute; left: 4px; top: 100%; min-width: 210px; padding: 8px; border-radius: 14px; background: #fff;
+      box-shadow: 0 24px 50px -18px rgba(17,19,23,.45); opacity: 0; visibility: hidden; transform: translateY(6px);
+      transition: opacity .2s ease, transform .25s var(--suave), visibility .2s; }
+    .submenu a { display: block; padding: 10px 12px; border-radius: 9px; color: var(--texto); font-size: 14px; }
+    .submenu a::after { display: none; }
+    .submenu a:hover, .submenu a:focus-visible { background: #fff4d1; color: var(--tinta); }
+    .desplegable:hover .submenu, .desplegable:focus-within .submenu { opacity: 1; visibility: visible; transform: none; }
+    .desplegable:hover .chev, .desplegable:focus-within .chev { transform: rotate(180deg); }
     .acciones-cab { display: flex; align-items: center; gap: 12px; }
     .acciones-cab .btn-borde { border-color: rgba(255,255,255,.35); }
     .hamburguesa { display: none; width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(255,255,255,.3); background: transparent; cursor: pointer;
@@ -388,7 +423,23 @@ import { LogoVector } from '../shared/logo-vector';
     .telefono-zona { position: relative; align-self: stretch; }
     .telefono { position: absolute; left: 50%; top: 50%; width: 230px; aspect-ratio: 720 / 1600; padding: 9px; border-radius: 40px; background: linear-gradient(145deg, #3a3e46, #0b0c0e);
       box-shadow: inset 0 0 0 2px #50555e, 0 50px 70px -30px rgba(0,0,0,.8); transform: translate(-50%, -50%) rotate(9deg); }
-    .telefono img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 32px; }
+    .pin-fondo { position: absolute; left: 50%; top: 50%; width: 150px; height: 150px; transform: translate(-120%, -95%); color: var(--am); opacity: .35; }
+    .pin-fondo path { fill: rgba(246,184,15,.35); stroke-width: 1.2; }
+    .pantalla-app { position: relative; display: flex; flex-direction: column; align-items: center; height: 100%; overflow: hidden; border-radius: 32px;
+      background: radial-gradient(120% 60% at 50% 20%, #2a2e36, #121418 70%); color: #fff; padding: 12px 12px 0; }
+    .app-estado { display: flex; justify-content: space-between; width: 100%; padding: 2px 10px 0; font-size: 10px; }
+    .app-estado span { display: flex; gap: 3px; align-items: flex-end; } .app-estado i { width: 4px; background: #fff; border-radius: 1px; }
+    .app-estado i:nth-child(1) { height: 5px; } .app-estado i:nth-child(2) { height: 7px; } .app-estado i:nth-child(3) { height: 9px; }
+    .app-logo { display: block; width: 128px; margin-top: 34px; --logo-texto: #fff; }
+    .app-pildora { margin-top: 12px; padding: 4px 14px; border-radius: 999px; background: var(--am); color: var(--tinta); font-size: 9.5px; font-weight: 800; letter-spacing: .04em; }
+    .app-marca { display: flex; align-items: center; gap: 4px; margin-top: 22px; }
+    .app-marca svg { width: 20px; height: 20px; color: var(--am); } .app-marca path { stroke-width: 2.4; }
+    .app-marca b { font-size: 23px; font-style: italic; font-weight: 800; letter-spacing: -.03em; }
+    .app-lema { margin-top: 2px; font-size: 10.5px; font-style: italic; color: #c9ced6; }
+    .app-mapa { position: relative; margin-top: auto; width: calc(100% + 24px); height: 44%; border-radius: 22px 22px 0 0; overflow: hidden; }
+    .app-mapa img { width: 100%; height: 100%; object-fit: cover; }
+    .app-ruta { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .app-ruta path { stroke: #2f6bff; stroke-width: 4; vector-effect: non-scaling-stroke; }
     .st-lista { display: flex; flex-direction: column; gap: 15px; }
     .st-lista li { display: flex; align-items: center; gap: 13px; font-weight: 600; font-size: 15.5px; }
     .chk { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 50%; background: var(--am); color: var(--tinta); }
@@ -398,7 +449,7 @@ import { LogoVector } from '../shared/logo-vector';
     .servicios { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
     .servicio { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 26px 18px; border-radius: 18px; background: #fff; text-align: center;
       border: 1px solid var(--borde); box-shadow: 0 14px 30px -22px rgba(17,19,23,.35); transition: transform .35s var(--suave), box-shadow .35s ease, border-color .2s ease; }
-    .servicio > svg { width: 42px; height: 42px; color: var(--am-osc); } .servicio > svg path { stroke-width: 1.6; }
+    .servicio > svg { width: 46px; height: 46px; color: #f2a900; } .servicio > svg path { stroke-width: 1.7; } .servicio > svg .acento { stroke: var(--tinta); }
     .servicio h3 { font-size: 16px; letter-spacing: -.015em; color: var(--tinta); }
     .servicio p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--tenue); max-height: 0; opacity: 0; overflow: hidden; transition: opacity .3s ease; }
     .servicio:hover, .servicio:focus-visible { transform: translateY(-4px); border-color: var(--am); box-shadow: 0 22px 40px -24px rgba(17,19,23,.45); }
@@ -420,7 +471,9 @@ import { LogoVector } from '../shared/logo-vector';
     .datos svg { width: 28px; height: 28px; flex: none; color: var(--am-osc); }
 
     /* Llamado final */
-    .final { position: relative; overflow: hidden; isolation: isolate; padding: clamp(56px, 7vw, 90px) 0 clamp(96px, 9vw, 120px); background: var(--tinta); color: #fff; border-radius: 48px 48px 0 0; }
+    .final { position: relative; overflow: hidden; isolation: isolate; padding: clamp(110px, 11vw, 150px) 0 clamp(96px, 9vw, 120px); background: var(--tinta); color: #fff; }
+    .final-ola { position: absolute; left: 0; top: -1px; width: 100%; height: clamp(60px, 8vw, 120px); z-index: -1; }
+    .fo-fondo { fill: #fff; stroke: none; } .fo-amarilla { stroke: var(--am); stroke-width: 9; vector-effect: non-scaling-stroke; }
     .final-trazos { position: absolute; left: 0; bottom: 0; width: min(620px, 55%); height: 80px; z-index: -1; }
     .final-trazos path { stroke: var(--am); stroke-width: 6; vector-effect: non-scaling-stroke; }
     .final-trazos path + path { stroke-width: 3; opacity: .5; }
@@ -460,6 +513,9 @@ import { LogoVector } from '../shared/logo-vector';
       .menu { position: fixed; inset: 70px 0 auto; flex-direction: column; gap: 0; padding: 10px 24px 22px; background: var(--tinta); transform: translateY(-140%); transition: transform .35s var(--suave); }
       .menu.abierto { transform: none; }
       .menu a { padding: 14px 0; font-size: 17px; } .menu a::after { left: 0; right: auto; width: 34px; bottom: 6px; }
+      .menu { max-height: calc(100dvh - 70px); overflow-y: auto; }
+      .submenu { position: static; opacity: 1; visibility: visible; transform: none; background: transparent; box-shadow: none; padding: 0 0 6px 14px; }
+      .submenu a { color: #aab1bc; padding: 8px 0; font-size: 15px; } .chev { display: none; }
       .hamburguesa { display: flex; } .ocultar-movil { display: none; }
       .fila-cab, .cab.solida .fila-cab { height: 70px; }
       .portada { min-height: 0; padding: 120px 0 150px; align-items: flex-end; }
@@ -488,7 +544,7 @@ import { LogoVector } from '../shared/logo-vector';
       .servicios { grid-template-columns: 1fr; }
       .servicio { flex-direction: row; text-align: left; flex-wrap: wrap; } .servicio p { flex-basis: 100%; }
       .empresa { padding: 0 16px; } .foto-marco { margin-left: -16px; }
-      .final { border-radius: 30px 30px 0 0; }
+      .final { padding-top: 90px; }
     }
     @media (prefers-reduced-motion: reduce) {
       .revelar { opacity: 1; transform: none; transition: none; }
@@ -509,9 +565,13 @@ export class Landing implements AfterViewInit {
   readonly servDetalle = signal(false);
   readonly masEmpresa = signal(false);
 
-  readonly secciones = [
-    { id: 'inicio', t: 'Inicio' }, { id: 'plataforma', t: 'Plataforma' }, { id: 'servicios', t: 'Servicios' },
-    { id: 'empresa', t: 'Empresa' }, { id: 'contacto', t: 'Contacto' },
+  readonly secciones: { id: string; t: string; sub?: { id: string; t: string }[] }[] = [
+    { id: 'inicio', t: 'Inicio' },
+    { id: 'plataforma', t: 'Plataforma', sub: [{ id: 'plataforma', t: 'Funciones' }, { id: 'proceso', t: 'Cómo funciona' }, { id: 'surtrack', t: 'SurTrack App' }] },
+    { id: 'servicios', t: 'Servicios', sub: [{ id: 'serv-0', t: 'Operación logística' }, { id: 'serv-1', t: 'Coordinación del transporte' }, { id: 'serv-2', t: 'Software (TMS)' },
+      { id: 'serv-3', t: 'Rastreo de flotas' }, { id: 'serv-4', t: 'SG-SST y seguridad vial' }, { id: 'serv-5', t: 'Contabilidad e informes' }] },
+    { id: 'empresa', t: 'Empresa', sub: [{ id: 'empresa', t: 'Quiénes somos' }, { id: 'contacto', t: 'Sede en Pasto' }] },
+    { id: 'contacto', t: 'Contacto' },
   ];
 
   // Íconos de trazo (24x24), en la misma línea que el resto de la plataforma
@@ -533,6 +593,17 @@ export class Landing implements AfterViewInit {
     codigo: 'M2 4h20v13H2z M8 21h8 M12 17v4 M9 8l-2 2.5L9 13 M15 8l2 2.5-2 2.5 M13 7.5l-2 6',
     usuarios: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 3a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M22 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',
     check: 'M20 6 9 17l-5-5',
+  };
+
+  // Íconos de servicios en dos tonos: [trazo amarillo, detalle oscuro]
+  readonly duo: Record<string, [string, string]> = {
+    caja: ['M21 8l-9-5-9 5v8l9 5 9-5z', 'M3 8l9 5 9-5 M12 13v8 M7.5 5.5l9 5'],
+    camion: ['M14 17V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1 M14 8h3.5a1 1 0 0 1 .8.4l3.5 4.4a1 1 0 0 1 .2.6V16a1 1 0 0 1-1 1h-1',
+      'M7 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M17 15a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M9 17h6'],
+    codigo: ['M2 4h20v13H2z M8 21h8 M12 17v4', 'M9 8l-2 2.5L9 13 M15 8l2 2.5-2 2.5 M13 7.5l-2 6'],
+    pin: ['M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z', 'M12 7a3 3 0 1 0 0 6a3 3 0 1 0 0-6'],
+    escudo: ['M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z', 'M9 12l2 2 4-4'],
+    barras: ['M6 17v-5 M11 17V8 M16 17v-7 M21 17V4', 'M3 21h18'],
   };
 
   readonly modulos = [
