@@ -248,12 +248,13 @@ import { LogoVector } from '../shared/logo-vector';
       <section class="final" id="demo">
         <svg class="final-fondo" viewBox="0 1560 812 190" preserveAspectRatio="none" aria-hidden="true">
           <defs><linearGradient id="lp-final" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26272b" /><stop offset="1" stop-color="#131417" /></linearGradient>
+            <radialGradient id="lp-luz"><stop offset="0" stop-color="#fff" stop-opacity=".09" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></radialGradient>
             <linearGradient id="lp-plata" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5d6168" /><stop offset=".5" stop-color="#b8bcc2" /><stop offset="1" stop-color="#5d6168" /></linearGradient></defs>
           <path class="f-amarilla" d="M630 1603C700 1600 765 1591 812 1577L812 1680L630 1680Z" />
           <path class="f-fondo" d="M0 1566C60 1580 130 1597 220 1602C300 1606 360 1600 420 1595C520 1589 600 1596 680 1606C740 1613 790 1619 812 1622L812 1750L0 1750Z" />
           <path class="f-gris" d="M420 1597C540 1592 640 1604 720 1616C760 1622 795 1626 812 1628L812 1652C780 1646 730 1638 680 1630C600 1616 520 1604 420 1597Z" />
-          <path class="f-brillo" d="M-20 1700C120 1640 300 1626 520 1632" />
-          <path class="f-brillo f2" d="M300 1745C460 1690 640 1672 830 1690" />
+          <ellipse class="f-luz" cx="190" cy="1615" rx="430" ry="95" />
+          <ellipse class="f-luz f2" cx="640" cy="1745" rx="360" ry="60" />
           <path class="f-plata" d="M0 1743C220 1736 600 1734 812 1740" />
         </svg>
         <div class="lienzo final-lienzo">
@@ -300,7 +301,7 @@ import { LogoVector } from '../shared/logo-vector';
     h2 span, .plat-p span, .proc-p span, .serv-p span, .st-p span, .emp-p span, .portada-sub span, h1 span { display: block; white-space: nowrap; }
 
     /* Botones */
-    .b-amarillo, .b-borde, .b-contorno, .b-borde-am { display: inline-flex; align-items: center; justify-content: center; gap: calc(var(--u)*7); border-radius: 999px; font-weight: 700;
+    .b-amarillo, .b-borde, .b-contorno, .b-borde-am { display: inline-flex; align-items: center; justify-content: center; gap: calc(var(--u)*7); border-radius: 999px; font-weight: 800; letter-spacing: -.012em;
       text-decoration: none; white-space: nowrap; cursor: pointer; font-family: inherit; transition: transform .25s var(--suave), background-color .2s ease, box-shadow .25s ease, color .2s ease; }
     .b-amarillo { background: linear-gradient(180deg, #ffcb2e, #f6b80f); color: #1b1f24; border: 0; box-shadow: 0 calc(var(--u)*5) calc(var(--u)*12) rgba(246,184,15,.38); }
     .b-amarillo:hover { transform: translateY(-2px); box-shadow: 0 calc(var(--u)*8) calc(var(--u)*16) rgba(246,184,15,.5); }
@@ -348,15 +349,15 @@ import { LogoVector } from '../shared/logo-vector';
     .submenu a { display: block; padding: calc(var(--u)*6) calc(var(--u)*8); border-radius: calc(var(--u)*6); color: var(--texto); font-size: calc(var(--u)*9); font-weight: 600; line-height: 1.3; }
     .submenu a:hover, .submenu a:focus-visible { background: #fff4d1; color: var(--tinta); }
     .desplegable:hover .submenu, .desplegable:focus-within .submenu { opacity: 1; visibility: visible; transform: none; }
-    .btn-demo, .btn-ingresar { top: calc(var(--u)*25); height: calc(var(--u)*29); display: inline-flex; align-items: center; justify-content: center; gap: calc(var(--u)*7); border-radius: 999px; font-size: calc(var(--u)*9.5); font-weight: 700;
+    .btn-demo, .btn-ingresar { top: calc(var(--u)*25); height: calc(var(--u)*29); display: inline-flex; align-items: center; justify-content: center; gap: calc(var(--u)*7); border-radius: 999px; font-size: calc(var(--u)*9); font-weight: 800; letter-spacing: -.012em;
       text-decoration: none; white-space: nowrap; transition: background-color .2s ease, transform .25s var(--suave), box-shadow .25s ease; }
-    .btn-demo { left: calc(var(--u)*595); width: calc(var(--u)*88); color: #fff; background: #1b2029; border: calc(var(--u)*1.2) solid rgba(255,255,255,.38); }
+    .btn-demo { left: calc(var(--u)*595); width: calc(var(--u)*88); color: #fff; background: rgba(34,41,54,.82); border: calc(var(--u)*1.2) solid rgba(255,255,255,.42); }
     .btn-demo:hover { background: #262c36; }
     .play { display: grid; place-items: center; width: calc(var(--u)*10); height: calc(var(--u)*10); border-radius: 50%; background: #fff; color: #1b2029; }
     .play svg { width: calc(var(--u)*8); height: calc(var(--u)*8); }
     .btn-ingresar { left: calc(var(--u)*695); width: calc(var(--u)*80); color: #1b1f24; background: linear-gradient(180deg, #ffcb2e, #f6b80f); box-shadow: 0 calc(var(--u)*5) calc(var(--u)*12) rgba(246,184,15,.4); }
     .btn-ingresar:hover { box-shadow: 0 calc(var(--u)*8) calc(var(--u)*16) rgba(246,184,15,.55); }
-    .btn-ingresar svg { width: calc(var(--u)*10); height: calc(var(--u)*10); }
+    .btn-ingresar svg { width: calc(var(--u)*12); height: calc(var(--u)*12); }
     .hamburguesa { display: none; }
 
     /* Portada */
@@ -389,8 +390,8 @@ import { LogoVector } from '../shared/logo-vector';
     .plat-lienzo { height: 100%; }
     .plat-trazo { left: 0; top: 0; width: calc(var(--u)*812); height: calc(var(--u)*270); }
     .plat-trazo path { fill: #f6b80f; stroke: none; }
-    .plat-etq { left: calc(var(--u)*37); top: calc(var(--u)*49); }
-    .plat-h2, .proc-h2, .serv-h2, .st-h2, .emp-h2, .final-h2 { font-weight: 700; letter-spacing: -.028em; color: #12151a; }
+    .plat-etq { left: calc(var(--u)*37); top: calc(var(--u)*49); font-size: calc(var(--u)*11.2); }
+    .plat-h2, .proc-h2, .serv-h2, .st-h2, .emp-h2, .final-h2 { font-weight: 700; letter-spacing: -.03em; color: #0f1216; }
     .plat-h2 { left: calc(var(--u)*37); top: calc(var(--u)*70); font-size: calc(var(--u)*21.1); line-height: calc(var(--u)*25); }
     .plat-p { left: calc(var(--u)*37); top: calc(var(--u)*132); font-size: calc(var(--u)*11.6); line-height: calc(var(--u)*16); color: var(--tenue); font-weight: 500; }
     .plat-nota { left: calc(var(--u)*37); top: calc(var(--u)*176); font-size: calc(var(--u)*7.5); color: #8a909a; }
@@ -430,8 +431,8 @@ import { LogoVector } from '../shared/logo-vector';
     .proceso.abierto { height: calc(var(--u)*268); }
     .proc-lienzo { height: calc(var(--u)*200); }
     .proceso.abierto .proc-lienzo { height: 100%; }
-    .proc-etq { left: calc(var(--u)*37); top: calc(var(--u)*23); }
-    .proc-h2 { left: calc(var(--u)*37); top: calc(var(--u)*46); font-size: calc(var(--u)*21.6); line-height: calc(var(--u)*25.5); }
+    .proc-etq { left: calc(var(--u)*37); top: calc(var(--u)*23); font-size: calc(var(--u)*12.8); }
+    .proc-h2 { left: calc(var(--u)*37); top: calc(var(--u)*44); font-size: calc(var(--u)*23.4); line-height: calc(var(--u)*25.5); }
     .proc-p { left: calc(var(--u)*37); top: calc(var(--u)*110); font-size: calc(var(--u)*11.6); line-height: calc(var(--u)*16); color: var(--tenue); font-weight: 500; }
     .proc-btn { left: calc(var(--u)*37); top: calc(var(--u)*160); width: calc(var(--u)*137); }
     .pasos { list-style: none; margin: 0; padding: 0; left: 0; top: calc(var(--u)*48); width: 100%; height: calc(var(--u)*80); }
@@ -503,14 +504,14 @@ import { LogoVector } from '../shared/logo-vector';
     .servicios-sec { height: calc(var(--u)*205); background: radial-gradient(60% 90% at 70% 40%, #fbfbfc, #f2f3f5 75%); z-index: 1; }
     .serv-lienzo { height: 100%; }
     .serv-etq { left: calc(var(--u)*37); top: calc(var(--u)*17); }
-    .serv-h2 { left: calc(var(--u)*37); top: calc(var(--u)*38); font-size: calc(var(--u)*22.4); line-height: calc(var(--u)*26.5); }
+    .serv-h2 { left: calc(var(--u)*37); top: calc(var(--u)*38); font-size: calc(var(--u)*23); line-height: calc(var(--u)*26.5); }
     .serv-p { left: calc(var(--u)*37); top: calc(var(--u)*103); font-size: calc(var(--u)*11.6); line-height: calc(var(--u)*16); color: var(--tenue); font-weight: 500; }
     .serv-btn { left: calc(var(--u)*37); top: calc(var(--u)*153); width: calc(var(--u)*115); }
     .servicios { list-style: none; margin: 0; padding: 0; left: calc(var(--u)*315); top: calc(var(--u)*26); width: calc(var(--u)*460); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--u)*13) calc(var(--u)*10); }
     .servicio { position: relative; height: calc(var(--u)*81); display: flex; flex-direction: column; align-items: center; padding-top: calc(var(--u)*9); border-radius: calc(var(--u)*9); background: #fff; text-align: center; overflow: hidden;
       box-shadow: 0 calc(var(--u)*4) calc(var(--u)*14) rgba(20,25,35,.07), 0 0 0 calc(var(--u)*.6) rgba(20,25,35,.03); transition: transform .3s var(--suave), box-shadow .3s ease; }
     .servicio > svg { width: calc(var(--u)*34); height: calc(var(--u)*34); color: #1b1f24; } .servicio > svg path { stroke-width: 1.5; } .servicio > svg path:first-child { fill: #fcc21b; } .servicio > svg .acento { stroke: #1b1f24; }
-    .servicio h3 { margin-top: calc(var(--u)*6); font-size: calc(var(--u)*10.8); line-height: calc(var(--u)*13); font-weight: 600; color: #15181c; letter-spacing: -.01em; }
+    .servicio h3 { margin-top: calc(var(--u)*6); font-size: calc(var(--u)*10.8); line-height: calc(var(--u)*13); font-weight: 700; color: #15181c; letter-spacing: -.01em; }
     .servicio h3 span { display: block; white-space: nowrap; }
     .servicio p { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u)*3); padding: calc(var(--u)*6) calc(var(--u)*10); background: #1b1f24; color: #e4e7eb; font-size: calc(var(--u)*7.8); line-height: 1.35;
       opacity: 0; transition: opacity .25s ease; }
@@ -524,7 +525,7 @@ import { LogoVector } from '../shared/logo-vector';
     .emp-foto { left: 0; top: calc(var(--u)*-20); width: calc(var(--u)*812); height: calc(var(--u)*290); overflow: visible; }
     .emp-foto-movil { display: none; }
     .emp-arco { stroke: url(#lp-arco); stroke-width: calc(var(--u)*17); stroke-linecap: butt; vector-effect: non-scaling-stroke; }
-    .emp-etq { left: calc(var(--u)*338); top: calc(var(--u)*47); }
+    .emp-etq { left: calc(var(--u)*338); top: calc(var(--u)*47); font-size: calc(var(--u)*8.8); gap: calc(var(--u)*5); } .emp-etq::before { width: calc(var(--u)*27); }
     .emp-h2 { left: calc(var(--u)*338); top: calc(var(--u)*69); font-size: calc(var(--u)*20.4); line-height: calc(var(--u)*23.5); }
     .emp-p { left: calc(var(--u)*338); top: calc(var(--u)*127); font-size: calc(var(--u)*9); line-height: calc(var(--u)*14); color: #1f242b; font-weight: 500; }
     .emp-btn { left: calc(var(--u)*338); top: calc(var(--u)*189); width: calc(var(--u)*185); height: calc(var(--u)*29); font-size: calc(var(--u)*9.6); }
@@ -545,14 +546,14 @@ import { LogoVector } from '../shared/logo-vector';
     .final { height: calc(var(--u)*150); color: #fff; z-index: 2; background: #141518; }
     .final-fondo { position: absolute; left: 50%; top: calc(var(--u)*-35); width: calc(var(--u)*812); min-width: 100%; height: calc(var(--u)*190); transform: translateX(-50%); }
     .final-fondo path { stroke: none; }
-    .f-amarilla { fill: #f6b80f; } .f-gris { fill: #34363b; opacity: .7; } .f-fondo { fill: url(#lp-final); }
+    .f-amarilla { fill: #f6b80f; } .f-luz { fill: url(#lp-luz); } .f-luz.f2 { opacity: .6; } .f-gris { fill: #34363b; opacity: .7; } .f-fondo { fill: url(#lp-final); }
     .f-brillo { fill: none !important; stroke: rgba(255,255,255,.075) !important; stroke-width: calc(var(--u)*16); vector-effect: non-scaling-stroke; }
     .f-brillo.f2 { stroke-width: calc(var(--u)*24); stroke: rgba(255,255,255,.035) !important; }
     .f-plata { fill: none !important; stroke: url(#lp-plata) !important; stroke-width: 2.4 !important; vector-effect: non-scaling-stroke; }
     .final-lienzo { height: 100%; }
     .final-h2 { left: calc(var(--u)*80); top: calc(var(--u)*46); font-size: calc(var(--u)*20.4); line-height: calc(var(--u)*24); color: #fff; }
     .final-h2 .amarillo { color: #f6b80f; }
-    .final-p { left: calc(var(--u)*80); top: calc(var(--u)*101); font-size: calc(var(--u)*11.2); line-height: calc(var(--u)*14); color: #eceef1; white-space: nowrap; }
+    .final-p { left: calc(var(--u)*80); top: calc(var(--u)*101); font-size: calc(var(--u)*11.4); line-height: calc(var(--u)*14); color: #fff; font-weight: 500; white-space: nowrap; }
     .final-b1 { left: calc(var(--u)*438); top: calc(var(--u)*59); width: calc(var(--u)*186); height: calc(var(--u)*35); font-size: calc(var(--u)*10.4); }
     .final-b2 { left: calc(var(--u)*639); top: calc(var(--u)*59); width: calc(var(--u)*94); height: calc(var(--u)*35); font-size: calc(var(--u)*10.4); }
 
