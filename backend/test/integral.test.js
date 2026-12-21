@@ -1782,6 +1782,25 @@ test('RNDC: anular manifiesto y remesa a la vez; el reemplazo conserva los núme
   assert.equal((await M.Viaje.findOne({ empresa: s.empresaA, _id: v.body._id }).lean()).anuladoBase.manifiesto, '', 'aceptado el reemplazo, sale de Anulados');
 });
 
+test('RNDC: remesa ya anulada en el RNDC (ANR010) queda anulada en la plataforma; el rechazo de la anulación no se muestra como el del manifiesto', async () => {
+  const v = await s.reportero.post('/api/viajes', { fecha: '2026-11-07', cliente: s.cliente, tarifaRef: s.tarifa, destino: 'Tumaco', placa: 'ABC123', conductor: s.conductor });
+  const d = (await s.manif.post(`/api/rndc/viajes/${v.body._id}/despachar`, { clave: CLAVE_RNDC })).body;
+  assert.equal(d.manifiesto.estado, 'aceptado', JSON.stringify(d));
+  assert.equal((await s.manif.post(`/api/rndc/viajes/${v.body._id}/anular`, { clave: CLAVE_RNDC, documento: 'ambos', motivo: 'V', motivoRemesa: 'D', observaciones: 'Prueba' })).body.ok, true);
+  // La plataforma no se enteró: la remesa sigue «aceptada» y el manifiesto rechazado (como el viaje 2644)
+  await M.Viaje.updateOne({ empresa: s.empresaA, _id: v.body._id }, { $set: { estado: 'remesa', 'remesa.estado': 'aceptado',
+    manifiesto: { numero: d.manifiesto.numero, estado: 'rechazado', mensaje: 'Error MAN245: La licencia de conducción del Conductor se encuentra vencida.' } } });
+  const r = (await s.manif.post(`/api/rndc/viajes/${v.body._id}/anular`, { clave: CLAVE_RNDC, documento: 'remesa', motivo: 'D', observaciones: 'Prueba' })).body;
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.yaAnulado, true);
+  const x = (await M.Viaje.findOne({ empresa: s.empresaA, _id: v.body._id }).lean());
+  assert.equal(x.remesa.estado, 'anulado');
+  assert.equal(x.estado, 'registrado');
+  assert.match(x.remesa.mensaje, /Ya estaba anulado en el RNDC \(radicado 3375837\)/);
+  const previa = (await s.manif.get(`/api/rndc/viajes/${v.body._id}/vista-previa`)).body;
+  assert.ok(!previa.ultimoError || [3, 4].includes(Number(previa.ultimoError.proceso)), JSON.stringify(previa.ultimoError));
+});
+
 test('RNDC: MAN276 (exige FOPAT) marca el vehículo y el reenvío ya la lleva', async () => {
   const emp = { _id: s.empresaA }; const veh = { empresa: s.empresaA, _id: s.vehiculo };
   const antes = !!(await M.Empresa.findOne(emp).lean()).rndc?.aplicarFopat;
@@ -2514,6 +2533,16 @@ test('Remesas desde una relación: sin Excel, VPL a mano (o después), sin dupli
     const g2 = await s.manif.post(`/api/gestion/remesas/relaciones/${rel.body._id}/generar`, { filas: [{ viaje: ids[0] }, { viaje: ids[2] }] });
     assert.equal(g2.body.nuevos, 1);
     assert.equal(await M.RemesaDulces.countDocuments({ empresa: s.empresaA, viaje: { $in: ids } }), 3);
+    // El Excel del cliente completa el VPL de las que salieron sin él: por número de remesa, o por placa y día si es una sola
+    const RD = await import('../src/services/gestion/remesasDulces.js');
+    const c0 = await M.RemesaDulces.findOne({ empresa: s.empresaA, viaje: ids[2] }).lean();
+    assert.equal(c0.sinVpl, true);
+    const porDia = await RD.completables(s.empresaA, s.cliente, [{ vpl: '777003', placa: 'ABC123', fecha: new Date('2027-03-04T00:00:00Z'), remesa: '' }]);
+    assert.equal(String(porDia.get('777003')?._id), String(c0._id), 'misma placa y día');
+    const porNum = await RD.completables(s.empresaA, s.cliente, [{ vpl: '777004', placa: 'ZZZ999', fecha: new Date('2027-01-01T00:00:00Z'), remesa: c0.remesa }]);
+    assert.equal(String(porNum.get('777004')?._id), String(c0._id), 'mismo número de remesa');
+    const dudosa = await RD.completables(s.empresaA, s.cliente, [{ vpl: '1', placa: 'ABC123', fecha: new Date('2027-03-04T00:00:00Z'), remesa: '' }, { vpl: '2', placa: 'ABC123', fecha: new Date('2027-03-04T00:00:00Z'), remesa: '' }]);
+    assert.equal(dudosa.size, 0, 'dos filas para la misma placa y día: no se adivina');
     // El VPL se escribe después en «Editar», sin repetir uno que ya existe
     assert.equal((await s.manif.put(`/api/gestion/remesas/${b._id}`, { vpl: '777001' })).status, 409);
     assert.equal((await s.manif.put(`/api/gestion/remesas/${b._id}`, { vpl: '777002' })).status, 200);

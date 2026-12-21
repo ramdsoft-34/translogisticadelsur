@@ -300,7 +300,8 @@ export async function vistaPrevia(empresaId, viajeId) {
   const remesa = conAjustes(baseRemesa, v.ajustesRndc?.remesa);
   const manifiesto = conAjustes(baseManifiesto, v.ajustesRndc?.manifiesto);
   const remolque = v.remolque ? await Vehiculo.findOne({ empresa: empresaId, placa: v.remolque }).lean() : null;
-  const ultimo = await TransaccionRndc.findOne({ empresa: empresaId, viaje: v._id, tipo: 1, ok: false }).sort({ createdAt: -1 }).lean();
+  // Solo expedición (3 remesa, 4 manifiesto): un rechazo de una anulación no explica por qué no salió el documento
+  const ultimo = await TransaccionRndc.findOne({ empresa: empresaId, viaje: v._id, tipo: 1, ok: false, proceso: { $in: [3, 4] } }).sort({ createdAt: -1 }).lean();
   const remesaAceptada = v.remesa?.estado === 'aceptado';
   return {
     ambiente: empresa.rndc?.ambiente,
@@ -744,8 +745,13 @@ async function anularDocumento(empresa, cred, empresaId, viajeId, usuarioId, dat
     const problemas = validarVariables(a.proceso, a.variables);
     if (problemas.length) throw new ErrorHttp(422, 'Faltan datos para la anulación', problemas);
     const res = await registrar(empresa, cred, a.proceso, a.variables, { usuario: usuarioId, viaje: v._id, referencia: `Viaje ${v.numero}` });
-    if (res.ok) {
-      const set = { [`${doc}.estado`]: 'anulado', [`${doc}.mensaje`]: `Anulado (radicado ${res.radicado})` };
+    // «ya se encuentra anulada» (p. ej. ANR010): el RNDC confirma que el documento está anulado (se anuló por fuera
+    // de la plataforma, p. ej. en el portal); se registra igual que una anulación propia
+    const yaAnulado = !res.ok && YA_ANULADO.test(res.mensaje || '');
+    if (res.ok || yaAnulado) {
+      const ingreso = /DUPLICADO\s*:\s*(\d+)/i.exec(res.mensaje || '')?.[1] || '';
+      const set = { [`${doc}.estado`]: 'anulado', [`${doc}.mensaje`]: yaAnulado
+        ? `Ya estaba anulado en el RNDC${ingreso ? ` (radicado ${ingreso})` : ''}` : `Anulado (radicado ${res.radicado})` };
       if (doc === 'remesa' || doc === 'manifiesto') set[`anuladoBase.${doc}`] = v[doc].numero;
       if (doc === 'manifiesto') {
         set.estado = 'remesa';
@@ -755,9 +761,14 @@ async function anularDocumento(empresa, cred, empresaId, viajeId, usuarioId, dat
       if (doc === 'cumplidoManifiesto') set.estado = 'manifestado';
       await Viaje.updateOne({ empresa: empresaId, _id: v._id }, { $set: set });
     }
+    if (yaAnulado) return { ok: true, yaAnulado: true, radicado: /DUPLICADO\s*:\s*(\d+)/i.exec(res.mensaje)?.[1] || '',
+      mensaje: `El RNDC ya tenía ${doc === 'manifiesto' ? 'este manifiesto' : 'esta remesa'} anulado; quedó anulado también en la plataforma` };
     return { ok: res.ok, radicado: res.radicado, mensaje: res.mensaje };
   }
 }
+
+// Respuesta del RNDC cuando el documento que se quiere anular ya está anulado
+export const YA_ANULADO = /ANR010|ya se encuentra anulad/i;
 
 // Registro de un tercero (11) o vehículo (12). Solo envía si hubo cambios.
 export async function registrarMaestro(empresaId, clave, usuarioId, modelo, doc, forzar = false) {

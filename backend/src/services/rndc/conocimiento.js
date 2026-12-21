@@ -39,6 +39,8 @@ export const CONOCIDOS = [
     que: 'Es una falla del servidor del RNDC, no un error de sus datos. Presione «Corregir y reenviar»: antes se verifica en el RNDC que no haya quedado registrado, así no se duplica.' },
   { id: 'MAN130', patron: /MAN130|titular no existe/i, titulo: 'Titular no registrado en el RNDC',
     que: 'El titular del manifiesto no está registrado en el RNDC. Regístrelo («Registrar de nuevo» junto al titular) o cambie el titular del viaje.' },
+  { id: 'MAN245', patron: /MAN245|licencia.*vencid/i, titulo: 'Licencia del conductor vencida',
+    que: 'El RNDC tiene vencida la licencia de conducción del conductor. Si ya la renovó, escriba la fecha nueva en Terceros, envíe el conductor al RNDC («Registrar de nuevo») y vuelva a enviar. Si no la ha renovado, el manifiesto no sale: cambie de conductor.' },
   { id: 'CONDUCTOR', patron: /conductor.*no existe|MAN12\d/i, titulo: 'Conductor no registrado en el RNDC',
     que: 'El conductor no está registrado en el RNDC. Regístrelo («Registrar de nuevo» junto al conductor) o elija otro conductor.' },
   { id: 'MAN353', patron: /MAN353|municipio origen/i, titulo: 'Origen distinto al municipio de la remesa',

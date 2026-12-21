@@ -188,7 +188,7 @@ async function pdfsDeRemesas(req, lista, formatos, guardarTodas) {
   for (const x of lista) {
     const f = formatos.get(String(x.cliente || ''));
     const generar = () => R.remesasPdfVarios([{ x, f }], { porHoja: 1, linea: false });
-    const nombre = `Remesa_${x.remesa || 'sin_numero'}_VPL_${x.vpl}.pdf`.replace(/[^\w.-]/g, '_');
+    const nombre = `Remesa_${x.remesa || 'sin_numero'}_${x.sinVpl ? 'sin_VPL' : `VPL_${x.vpl}`}.pdf`.replace(/[^\w.-]/g, '_');
     if (guardarTodas || x.impreso) {
       const g = await pdfGuardado(req.empresaId, { tipo: 'remesa-cliente', ref: x._id, clave: `${x.remesa}:${huellaRemesa(x)}`, nombre, generar, usuario: req.usuario._id });
       out.push({ x, nombre, buffer: g.buffer, guardada: true });

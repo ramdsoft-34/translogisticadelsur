@@ -78,6 +78,8 @@ export function crearSimulador() {
       }
       case 9: {
         const k = `${nit}|${v.CONSECUTIVOREMESA}`;
+        // Igual que el RNDC real cuando la remesa ya se anuló (p. ej. en el portal)
+        if (estado.anulados.has(`R|${k}`)) return error('DUPLICADO:3375837 Error ANR010: La Remesa Terrestre de Carga que reportó ya se encuentra anulada');
         if (!estado.remesas.has(k)) return error('La remesa no existe');
         for (const m of estado.manifiestos.values()) if (m.remesas.includes(v.CONSECUTIVOREMESA)) return error('La remesa está en un manifiesto vigente');
         estado.remesas.delete(k); estado.anulados.add(`R|${k}`);

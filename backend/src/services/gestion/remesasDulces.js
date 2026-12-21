@@ -193,6 +193,30 @@ export function prepararIndices() {
   return indicesListos;
 }
 
+// Remesas sin VPL del cliente que cada fila puede completar: Map(vpl de la fila → remesa). Solo coincidencias únicas.
+export async function completables(empresaId, clienteId, filas) {
+  const out = new Map();
+  if (!filas.length) return out;
+  const sinVpl = await RemesaDulces.find({ empresa: empresaId, cliente: clienteId || null, sinVpl: true }).select('remesa remesaNum placa fecha impreso').lean();
+  if (!sinVpl.length) return out;
+  const porNumero = new Map(sinVpl.map(r => [r.remesa || String(r.remesaNum), r]));
+  const porPlacaDia = new Map();
+  for (const r of sinVpl) { const k = `${r.placa}|${dia(r.fecha)}`; porPlacaDia.set(k, [...(porPlacaDia.get(k) || []), r]); }
+  // Cuántas filas del archivo caen en cada placa y día: si son varias, no se sabe cuál es cuál
+  const filasPorDia = new Map();
+  for (const x of filas) { const k = `${x.placa}|${dia(x.fecha)}`; filasPorDia.set(k, (filasPorDia.get(k) || 0) + 1); }
+  const tomadas = new Set();
+  for (const x of filas) {
+    let r = x.remesa ? porNumero.get(x.remesa) : null;
+    if (!r && !x.remesa) {
+      const k = `${x.placa}|${dia(x.fecha)}`; const c = porPlacaDia.get(k) || [];
+      if (c.length === 1 && filasPorDia.get(k) === 1) r = c[0];
+    }
+    if (r && !tomadas.has(String(r._id))) { tomadas.add(String(r._id)); out.set(x.vpl, r); }
+  }
+  return out;
+}
+
 export async function previa(empresaId, clienteId, buffer) {
   await prepararIndices();
   const base = await leerBase(buffer);
@@ -200,6 +224,9 @@ export async function previa(empresaId, clienteId, buffer) {
   const existentes = await RemesaDulces.find({ empresa: empresaId, cliente: { $in: [clienteId || null, null] }, vpl: { $in: base.filas.map(x => x.vpl) } }).lean();
   const porVpl = new Map();
   for (const x of existentes) if (!porVpl.has(x.vpl) || x.cliente) porVpl.set(x.vpl, x);
+  // Remesas generadas sin VPL (desde una relación): una fila nueva del Excel las completa si coincide con UNA sola
+  // por número de remesa, o por placa y día. Conservan su número; solo se les escribe el VPL.
+  const completa = await completables(empresaId, clienteId, base.filas.filter(x => !porVpl.has(x.vpl)));
   const nums = base.filas.map(x => x.remesa).filter(Boolean);
   const usadasDocs = nums.length ? await RemesaDulces.find({ empresa: empresaId, $or: [{ remesa: { $in: nums } }, { remesaNum: { $in: nums.map(Number) } }] }).select('remesa remesaNum vpl cliente').lean() : [];
   // Un número es del mismo viaje si es el mismo VPL del cliente (o el registro viejo sin cliente de ese VPL)
@@ -211,7 +238,8 @@ export async function previa(empresaId, clienteId, buffer) {
   }
   const conflictoDe = (x, i) => {
     if (!x.remesa) return '';
-    const otro = usadasDocs.find(u => (u.remesa === x.remesa || u.remesaNum === Number(x.remesa)) && !delMismo(u, x));
+    const sin = completa.get(x.vpl);
+    const otro = usadasDocs.find(u => (u.remesa === x.remesa || u.remesaNum === Number(x.remesa)) && !delMismo(u, x) && !(sin && sin.remesa === (u.remesa || String(u.remesaNum))));
     if (otro) return `La remesa ${x.remesa} ya la tiene el VPL ${otro.vpl}${otro.cliente && String(otro.cliente) !== String(clienteId || '') ? ' de otro cliente' : ''}`;
     const antes = base.filas.findIndex(y => y.remesa === x.remesa);
     if (antes < i && base.filas[antes].vpl !== x.vpl) return `La remesa ${x.remesa} está repetida en el archivo (VPL ${base.filas[antes].vpl})`;
@@ -228,7 +256,9 @@ export async function previa(empresaId, clienteId, buffer) {
     const cambios = e ? CAMPOS.filter(k => (k === 'fecha' ? dia(e.fecha) !== dia(x.fecha) : String(e[k] ?? '') !== String(x[k] ?? ''))).filter(k => !(k === 'remesa' && !x.remesa)) : [];
     const c = conductor(x); const vs = enBitacora(x);
     const conflicto = conflictoDe(x, i);
-    return { ...x, fecha: dia(x.fecha), estado: conflicto ? 'conflicto' : !e ? 'nuevo' : cambios.length ? 'cambio' : 'existe', cambios, conflicto,
+    const sin = !e && completa.get(x.vpl);
+    return { ...x, fecha: dia(x.fecha), estado: conflicto ? 'conflicto' : sin ? 'completar' : !e ? 'nuevo' : cambios.length ? 'cambio' : 'existe', cambios, conflicto,
+      completa: sin && !conflicto ? { remesa: sin.remesa, impreso: !!sin.impreso } : null,
       remesaActual: e?.remesa || '', impreso: !!e?.impreso, legado: !!e && !e.cliente,
       cedula: e?.cedula || c.cedula, direccion: e?.direccion || c.direccion, bitacora: vs ? vs.map(v => ({ _id: v._id, numero: v.numero, destino: v.destino })) : [] };
   });
@@ -247,7 +277,8 @@ export async function previa(empresaId, clienteId, buffer) {
   if (sinCed.length) avisos.push({ tipo: 'sin_cedula', nivel: 'aviso', texto: `Sin cédula en el registro: ${sinCed.join(', ')}. Escríbala en la base de remesas y queda guardada para las próximas.` });
   if (!avisos.some(a => a.nivel === 'aviso')) avisos.push({ tipo: 'ok', nivel: 'ok', texto: 'Sin problemas en el archivo' });
   const cuenta = (e) => filasOut.filter(x => x.estado === e).length;
-  return { filas: filasOut, avisos, resumen: { viajes: filasOut.length, nuevos: cuenta('nuevo'), existen: cuenta('existe'), cambian: cuenta('cambio'), conflictos: cuenta('conflicto'),
+  if (cuenta('completar')) avisos.unshift({ tipo: 'completar', nivel: 'info', texto: `${cuenta('completar')} viaje(s) completan el VPL de remesas que se generaron sin él: conservan su número y, al pasarlas, quedan pendientes para volver a imprimir.` });
+  return { filas: filasOut, avisos, resumen: { viajes: filasOut.length, nuevos: cuenta('nuevo'), completan: cuenta('completar'), existen: cuenta('existe'), cambian: cuenta('cambio'), conflictos: cuenta('conflicto'),
     coinciden: coinciden.length, total: filasOut.reduce((a, x) => a + x.costo, 0) }, siguiente };
 }
 
@@ -275,8 +306,17 @@ export async function guardar(empresaId, clienteId, buffer, { modo = 'omitir', s
   // No se pasan: los que tienen un número de remesa de otro viaje, ni se reemplazan los que ya se imprimieron
   const conflictos = lista.filter(x => x.estado === 'conflicto');
   const impresasSinCambio = lista.filter(x => x.estado !== 'nuevo' && x.estado !== 'conflicto' && x.impreso && modo === 'reemplazar');
-  const aGuardar = lista.filter(x => x.estado !== 'conflicto' && (x.estado === 'nuevo' || (modo === 'reemplazar' && !x.impreso)));
-  const omitidos = lista.length - aGuardar.length - conflictos.length;
+  // Las que completan una remesa sin VPL: se escribe el VPL y queda pendiente de volver a imprimir
+  const aCompletar = lista.filter(x => x.estado === 'completar');
+  const porCompletar = await completables(empresaId, clienteId, aCompletar);
+  let completadas = 0;
+  for (const x of aCompletar) {
+    const r = porCompletar.get(x.vpl); if (!r) continue;
+    const u = await RemesaDulces.updateOne({ _id: r._id, empresa: empresaId, sinVpl: true }, { $set: { vpl: x.vpl, sinVpl: false, impreso: null } });
+    completadas += u.modifiedCount;
+  }
+  const aGuardar = lista.filter(x => x.estado !== 'conflicto' && x.estado !== 'completar' && (x.estado === 'nuevo' || (modo === 'reemplazar' && !x.impreso)));
+  const omitidos = lista.length - aGuardar.length - conflictos.length - aCompletar.length;
   // Registro actual de cada VPL (del cliente o el de antes de la fase 12 sin cliente)
   const actuales = new Map();
   for (const x of await RemesaDulces.find({ empresa: empresaId, cliente: { $in: [clienteId || null, null] }, vpl: { $in: aGuardar.map(x => x.vpl) } }).select('vpl remesa cliente').lean()) {
@@ -302,7 +342,7 @@ export async function guardar(empresaId, clienteId, buffer, { modo = 'omitir', s
   const max = Math.max(0, ...aGuardar.map(x => Number(x.remesa) || 0));
   if (max) await Empresa.updateOne({ _id: empresaId, 'remesaFormato.siguiente': { $lte: max } }, { $set: { 'remesaFormato.siguiente': max + 1 } });
   const e = await Empresa.findById(empresaId).select('remesaFormato.siguiente').lean();
-  return { leidos: p.filas.length, nuevos, reemplazados, omitidos, conflictos: conflictos.map(x => ({ vpl: x.vpl, motivo: x.conflicto })),
+  return { leidos: p.filas.length, nuevos, reemplazados, completadas, omitidos, conflictos: conflictos.map(x => ({ vpl: x.vpl, motivo: x.conflicto })),
     impresasSinCambio: impresasSinCambio.map(x => x.vpl), sinCedula: [...new Set(aGuardar.filter(x => !x.cedula).map(x => x.conductor))], siguiente: e?.remesaFormato?.siguiente || 1 };
 }
 

@@ -223,6 +223,7 @@ export class AjusteLogoRemesa {
           <div class="fila centro">
             <strong>{{ p.resumen.viajes }} viajes en el archivo</strong>
             <span class="chip ok sin-punto">{{ p.resumen.nuevos }} nuevos</span>
+            @if (p.resumen.completan) { <span class="chip ok sin-punto">{{ p.resumen.completan }} completan el VPL</span> }
             @if (p.resumen.existen) { <span class="chip sin-punto">{{ p.resumen.existen }} ya están en la base</span> }
             @if (p.resumen.cambian) { <span class="chip alerta sin-punto">{{ p.resumen.cambian }} cambiaron</span> }
             @if (p.resumen.conflictos) { <span class="chip error sin-punto">{{ p.resumen.conflictos }} con número de otro viaje</span> }
@@ -244,16 +245,18 @@ export class AjusteLogoRemesa {
                   <td data-etiqueta="Ruta / zona"><div class="celda-doble"><span>{{ x.zona }}</span><small>{{ x.peso | number: '1.0-1' : 'es-CO' }} kg@if (x.manifiesto) { · {{ x.manifiesto }} }</small></div></td>
                   <td data-etiqueta="Conductor"><div class="celda-doble"><span>{{ x.conductor }}</span>
                     <small>@if (x.cedula) { C.C. {{ x.cedula }} } @else { <span class="falta">sin cédula</span> } · <span class="placa">{{ x.placa }}</span></small></div></td>
-                  <td data-etiqueta="Remesa N°" class="rem">{{ x.remesa || x.remesaActual || 'se asigna' }}</td>
+                  <td data-etiqueta="Remesa N°" class="rem">{{ x.completa?.remesa || x.remesa || x.remesaActual || 'se asigna' }}</td>
                   <td data-etiqueta="Flete" class="num">{{ x.costo | pesos }}</td>
                   <td data-etiqueta="Estado"><div class="celda-doble">
                     <span>@if (x.estado === 'nuevo') { <span class="chip ok sin-punto">Nuevo</span> }
                       @else if (x.estado === 'conflicto') { <span class="chip error sin-punto">No se pasa</span> }
                       @else if (x.estado === 'cambio') { <span class="chip alerta sin-punto">Cambió</span> }
+                      @else if (x.estado === 'completar') { <span class="chip ok sin-punto">Completa el VPL</span> }
                       @else { <span class="chip sin-punto">Ya existe</span> }</span>
+                    @if (x.estado === 'completar') { <small>Remesa {{ x.completa?.remesa }} sin VPL: conserva su número@if (x.completa?.impreso) { · ya impresa: vuelve a pendientes } </small> }
                     @if (x.estado === 'cambio') { <small>{{ x.cambios.join(', ') }}</small> }
                     @if (x.conflicto) { <small class="texto-error">{{ x.conflicto }}</small> }
-                    @if (x.impreso && x.estado !== 'nuevo' && x.estado !== 'conflicto') { <small>Ya impresa: no se reemplaza</small> }
+                    @if (x.impreso && x.estado !== 'nuevo' && x.estado !== 'conflicto' && x.estado !== 'completar') { <small>Ya impresa: no se reemplaza</small> }
                     @if (x.legado) { <small>De la base anterior</small> }
                     @if (x.bitacora.length) { <small class="aviso-texto">En la bitácora: viaje N° {{ numeros(x.bitacora) }}</small> }
                   </div></td>
@@ -358,6 +361,7 @@ export class AjusteLogoRemesa {
             <button type="button" (click)="verPdf(aImprimir())" [disabled]="!aImprimir().length">Ver PDF</button>
             <button type="button" class="oscuro" (click)="zip(aImprimir())" [disabled]="!aImprimir().length || ocupado()">Un PDF por remesa (.zip)</button>
           </div>
+          @if (sinVplImp(); as n) { <div class="aviso-rm" role="status"><span class="ic">!</span><span><b>{{ n }} sin VPL:</b> saldrán con el VPL en blanco. Complételo con «Editar» o cargando el Excel del cliente en «1. Cargar base».</span></div> }
           <p class="sutil nota">Se abre la ventana de impresión para escoger la impresora y las copias. Al imprimir o descargar, las remesas quedan marcadas como <b>Impresas</b>.
             Para guardar la hoja como predeterminada, cámbiela en «Configuración de la remesa».</p>
         </section>
@@ -595,7 +599,7 @@ export class Remesas {
     try {
       const p = await this.api.subir<any>('/gestion/remesas/previa', a, { cliente: this.cargaCliente });
       this.previa.set(p);
-      this.selCarga.set(new Set(p.filas.filter((x: any) => x.estado === 'nuevo' || (x.estado === 'cambio' && !x.impreso)).map((x: any) => x.vpl)));
+      this.selCarga.set(new Set(p.filas.filter((x: any) => x.estado === 'nuevo' || x.estado === 'completar' || (x.estado === 'cambio' && !x.impreso)).map((x: any) => x.vpl)));
     } catch (e) { this.avisos.error(e); } finally { this.ocupado.set(false); }
   }
   recordarCliente() { try { localStorage.setItem('remesas.cliente', this.cargaCliente); } catch { /* sin almacenamiento */ } }
@@ -644,7 +648,7 @@ export class Remesas {
   alternarCarga(v: string) { const s = new Set(this.selCarga()); if (s.has(v)) s.delete(v); else s.add(v); this.selCarga.set(s); }
   marcarCarga(que: 'todos' | 'nuevos' | 'ninguno') {
     const fs = this.previa()?.filas || [];
-    this.selCarga.set(new Set(que === 'ninguno' ? [] : fs.filter((x: any) => x.estado !== 'conflicto' && (que === 'todos' || x.estado === 'nuevo')).map((x: any) => x.vpl)));
+    this.selCarga.set(new Set(que === 'ninguno' ? [] : fs.filter((x: any) => x.estado !== 'conflicto' && (que === 'todos' || x.estado === 'nuevo' || x.estado === 'completar')).map((x: any) => x.vpl)));
   }
   async pasar() {
     const a = this.archivo(); if (!a) return;
@@ -652,7 +656,7 @@ export class Remesas {
     try {
       const r = await this.api.subirConCabeceras<any>(`/gestion/remesas/importar?cliente=${encodeURIComponent(this.cargaCliente)}&modo=${this.modo}`, a,
         { 'X-Seleccion': seleccionCompacta(this.previa().filas.map((x: any) => x.vpl), this.selCarga()) });
-      this.avisos.ok(`${r.nuevos} nueva(s) · ${r.reemplazados} reemplazada(s) · ${r.omitidos} omitida(s) · próxima remesa: ${r.siguiente}`
+      this.avisos.ok(`${r.nuevos} nueva(s) · ${r.reemplazados} reemplazada(s)${r.completadas ? ` · ${r.completadas} con el VPL completado (pendientes de imprimir)` : ''} · ${r.omitidos} omitida(s) · próxima remesa: ${r.siguiente}`
         + (r.conflictos?.length ? ` · no se pasaron ${r.conflictos.length} con número de otro viaje (VPL ${r.conflictos.map((c: any) => c.vpl).join(', ')})` : '')
         + (r.impresasSinCambio?.length ? ` · ${r.impresasSinCambio.length} ya impresa(s) no se reemplazaron` : '')
         + (r.sinCedula.length ? ` · sin cédula: ${r.sinCedula.join(', ')}` : ''));
@@ -710,6 +714,7 @@ export class Remesas {
     if (!d) return [];
     return l.filter(x => x.remesa && Number(x.remesa) >= d && Number(x.remesa) <= h);
   }
+  sinVplImp() { return this.aImprimir().filter(x => x.sinVpl).length; }
   private cuerpo(l: any[], marcar = true) { return { ids: l.map(x => x._id), porHoja: this.porHoja(), linea: this.linea(), marcar }; }
   async verPdf(l: any[]) {
     if (!l.length) return;
@@ -719,10 +724,11 @@ export class Remesas {
   async descargarUna(x: any) {
     try {
       const b = await this.api.archivoPost('/gestion/remesas/pdf', { ids: [x._id], porHoja: 1, linea: false, marcar: false });
-      bajar(b, `Remesa_${x.remesa}_VPL_${x.vpl}.pdf`);
+      bajar(b, `Remesa_${x.remesa}_${x.sinVpl ? 'sin_VPL' : `VPL_${x.vpl}`}.pdf`);
     } catch (e) { this.avisos.error(e); }
   }
   async zip(l: any[]) {
+    if (!this.seguirSinVpl(l)) return;
     this.ocupado.set(true);
     try { bajar(await this.api.archivoPost('/gestion/remesas/zip', this.cuerpo(l)), `Remesas_${l.length}.zip`); this.avisos.ok(`${l.length} remesa(s) descargadas`); this.cargar(); }
     catch (e) { this.avisos.error(e); } finally { this.ocupado.set(false); }
@@ -736,6 +742,7 @@ export class Remesas {
   }
   async imprimir(l: any[]) {
     if (!l.length) return;
+    if (!this.seguirSinVpl(l)) return;
     const ya = l.filter(x => x.impreso);
     if (ya.length && !confirm(`${ya.length === l.length ? (l.length === 1 ? 'Esta remesa ya se imprimió' : `Estas ${l.length} remesas ya se imprimieron`) : `${ya.length} de las ${l.length} remesas ya se imprimieron`} (${ya.slice(0, 6).map(x => x.remesa).join(', ')}${ya.length > 6 ? '…' : ''}).\n\n¿Imprimirlas otra vez?`)) return;
     this.ocupado.set(true);
@@ -745,6 +752,13 @@ export class Remesas {
       this.avisos.ok(`${l.length} remesa(s) listas para imprimir · ${this.hojas(l.length)} hoja(s)`);
       this.cargar();
     } catch (e) { this.avisos.error(e); } finally { this.ocupado.set(false); }
+  }
+
+  // Aviso antes de imprimir o descargar remesas sin VPL (salen con la casilla del VPL en blanco)
+  seguirSinVpl(l: any[]) {
+    const sin = l.filter(x => x.sinVpl);
+    if (!sin.length) return true;
+    return confirm(`${sin.length === l.length ? (l.length === 1 ? 'Esta remesa no tiene VPL' : `Estas ${l.length} remesas no tienen VPL`) : `${sin.length} de las ${l.length} remesas no tienen VPL`} (${sin.slice(0, 6).map(x => x.remesa).join(', ')}${sin.length > 6 ? '…' : ''}) y saldrán con el VPL en blanco.\n\nPara completarlo: «Editar» en cada una, o cargue el Excel del cliente en «1. Cargar base» y el VPL se pone solo.\n\n¿Imprimir de todas formas?`);
   }
 
   // ── Configuración ──
