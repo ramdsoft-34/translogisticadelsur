@@ -52,10 +52,10 @@ import { LogoVector } from '../shared/logo-vector';
         </svg>
         <svg class="portada-ola" viewBox="0 0 812 400" preserveAspectRatio="none" aria-hidden="true">
           <defs><linearGradient id="lp-gris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b9097" stop-opacity=".55" /><stop offset="1" stop-color="#eef0f3" /></linearGradient></defs>
-          <path class="o-gris" d="M0 336C110 368 290 391 470 393L0 401Z" />
-          <path class="o-amarilla" d="M470 401C560 380 680 330 812 256L812 292C700 350 610 385 545 401Z" />
-          <path class="o-negra" d="M545 401C610 385 700 350 812 292L812 330C790 343 750 360 700 372C640 386 600 393 560 401Z" />
-          <path class="o-blanca" d="M0 399C150 400 320 397 470 393C560 391 640 386 700 372C750 360 790 343 812 330L812 401L0 401Z" />
+          <path class="o-gris" d="M0 352C120 374 290 386 470 385L0 390Z" />
+          <path class="o-amarilla" d="M480 394C580 366 690 312 812 245L812 284C720 324 640 362 545 388Z" />
+          <path class="o-negra" d="M545 388C640 362 720 324 812 284L812 346C790 345 750 348 700 357C640 371 600 380 545 388Z" />
+          <path class="o-blanca" d="M0 384C150 386 320 386 470 384C560 382 640 372 700 357C750 348 790 345 812 345L812 401L0 401Z" />
         </svg>
         <div class="lienzo portada-lienzo">
           <h1 class="entra"><span>Translogística</span> <span class="amarillo">del Sur</span></h1>
@@ -366,7 +366,10 @@ import { LogoVector } from '../shared/logo-vector';
       -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 7%); mask-image: linear-gradient(180deg, transparent 0, #000 7%); }
     .portada-cielo { position: absolute; left: calc(50% - var(--u) * 274); right: 0; top: 0; height: calc(var(--u)*90); z-index: -4; background: linear-gradient(180deg, #1a2f63, #1f3c7e); }
     .portada-velo { position: absolute; inset: 0; z-index: -2;
-      background: linear-gradient(90deg, #161a21 0%, rgba(22,26,33,.96) 24%, rgba(22,26,33,.7) 34%, rgba(22,26,33,.22) 44%, rgba(22,26,33,0) 54%),
+      background: linear-gradient(90deg, #161a21 0%, rgba(22,26,33,.96) 26%, rgba(22,26,33,.72) 37%, rgba(22,26,33,.25) 47%, rgba(22,26,33,0) 57%),
+        radial-gradient(45% 55% at 22% 100%, rgba(18,21,27,.85), transparent 75%),
+        radial-gradient(34% 28% at 100% 20%, rgba(255,166,96,.42), transparent 72%),
+        radial-gradient(30% 22% at 82% 8%, rgba(255,190,150,.18), transparent 70%),
         linear-gradient(180deg, rgba(22,26,33,.55) 0%, rgba(22,26,33,0) 24%),
         radial-gradient(60% 70% at 12% 85%, rgba(60,64,72,.55), transparent 70%); }
     .portada-arcos, .portada-ola { position: absolute; left: 50%; top: 0; width: calc(var(--u)*812); min-width: 100%; height: 100%; transform: translateX(-50%); z-index: -1; pointer-events: none; }
@@ -442,7 +445,7 @@ import { LogoVector } from '../shared/logo-vector';
       font-size: calc(var(--u)*8); font-weight: 700; color: #1b1f24; box-shadow: 0 calc(var(--u)*2) calc(var(--u)*5) rgba(246,184,15,.45); }
     .circ { display: grid; place-items: center; width: calc(var(--u)*50); height: calc(var(--u)*50); margin-top: calc(var(--u)*-11); border-radius: 50%; background: #fff; color: #1b1f24;
       box-shadow: 0 calc(var(--u)*5) calc(var(--u)*12) rgba(20,25,35,.1), 0 0 0 calc(var(--u)*1) rgba(20,25,35,.03); transition: transform .3s var(--suave), box-shadow .3s ease, background-color .2s ease; }
-    .circ svg { width: calc(var(--u)*23); height: calc(var(--u)*23); }
+    .circ svg { width: calc(var(--u)*27); height: calc(var(--u)*27); }
     .circ .blanco { fill: #fff; stroke: none; } .circ .trazo-blanco { stroke: #fff; stroke-width: 2.6; }
     .paso:hover .circ { transform: translateY(-3px); box-shadow: 0 calc(var(--u)*8) calc(var(--u)*16) rgba(20,25,35,.14), 0 0 0 calc(var(--u)*1.5) var(--am); }
     .paso.activo .circ { background: var(--am); }
