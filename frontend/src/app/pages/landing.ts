@@ -17,7 +17,7 @@ import { LogoVector } from '../shared/logo-vector';
     <!-- ── Encabezado ── -->
     <header class="cab" [class.solida]="desplazado() || menu()">
       <div class="lienzo cab-lienzo">
-        <a class="marca" href="#inicio" aria-label="Translogística del Sur, inicio"><app-logo-vector /></a>
+        <a class="marca" href="#inicio" aria-label="Translogística del Sur, inicio"><img class="marca-img" src="landing/ts-marca-160.webp" srcset="landing/ts-marca-160.webp 160w, landing/ts-marca-320.webp 320w" sizes="120px" width="320" height="132" alt="" decoding="async" /></a>
         <nav class="menu" [class.abierto]="menu()" aria-label="Secciones">
           @for (s of secciones; track s.id) {
             @if (s.sub) {
@@ -201,7 +201,7 @@ import { LogoVector } from '../shared/logo-vector';
               <li class="servicio" tabindex="0" [id]="'serv-' + i">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path [attr.d]="duo[s.i][0]" /><path class="acento" [attr.d]="duo[s.i][1]" /></svg>
                 <h3><span>{{ s.l1 }}</span> <span>{{ s.l2 }}</span></h3>
-                <p>{{ s.d }}</p>
+                <p><b>{{ s.t }}</b>{{ s.d }}</p>
               </li>
             }
           </ul>
@@ -209,7 +209,7 @@ import { LogoVector } from '../shared/logo-vector';
       </section>
 
       <!-- ── Empresa ── -->
-      <section class="empresa-sec" id="empresa">
+      <section class="empresa-sec" id="empresa" [class.mas]="masEmpresa()">
         <div class="lienzo emp-lienzo">
           <img class="emp-foto-movil" src="landing/catedral-640.webp" srcset="landing/catedral-640.webp 640w, landing/catedral-1100.webp 1100w" sizes="100vw" width="1100" height="880" loading="lazy" decoding="async" alt="" />
           <svg class="emp-foto" viewBox="0 1325 812 290" preserveAspectRatio="none" role="img" aria-label="Catedral de San Juan de Pasto y el centro de la ciudad, con las montañas al fondo">
@@ -264,7 +264,7 @@ import { LogoVector } from '../shared/logo-vector';
 
     <footer class="pie" id="contacto">
       <div class="lienzo pie-lienzo">
-        <a class="marca pie-marca" href="#inicio" aria-label="Translogística del Sur, inicio"><app-logo-vector /></a>
+        <a class="marca pie-marca" href="#inicio" aria-label="Translogística del Sur, inicio"><img class="marca-img" src="landing/ts-marca-160.webp" srcset="landing/ts-marca-160.webp 160w, landing/ts-marca-320.webp 320w" sizes="140px" width="320" height="132" alt="" loading="lazy" decoding="async" /></a>
         <nav class="pie-nav" aria-label="Pie de página">
           @for (s of secciones; track s.id) { <a [href]="'#' + s.id">{{ s.t }}</a> }
         </nav>
@@ -293,7 +293,7 @@ import { LogoVector } from '../shared/logo-vector';
     /* Lienzo: ancho de la referencia; cada elemento se ubica con sus coordenadas */
     .lienzo { position: relative; width: calc(var(--u)*812); margin: 0 auto; }
     .lienzo > * { position: absolute; }
-    section { position: relative; }
+    section, footer { position: relative; scroll-margin-top: calc(var(--u)*52); }
     h2 span, .plat-p span, .proc-p span, .serv-p span, .st-p span, .emp-p span, .portada-sub span, h1 span { display: block; white-space: nowrap; }
 
     /* Botones */
@@ -309,6 +309,8 @@ import { LogoVector } from '../shared/logo-vector';
     .b-borde-am:hover { background: var(--am); color: var(--tinta); }
     .b-amarillo svg, .b-borde svg, .b-contorno svg { width: calc(var(--u)*11); height: calc(var(--u)*11); flex: none; }
     .b-amarillo svg path, .b-contorno svg path { stroke-width: 2.4; }
+    [aria-expanded="true"] > svg { transform: rotate(-90deg); }
+    .b-amarillo svg, .b-contorno svg { transition: transform .25s var(--suave); }
     .b-grande { height: calc(var(--u)*34); font-size: calc(var(--u)*10); }
     .b-chico { height: calc(var(--u)*30); font-size: calc(var(--u)*9.5); }
 
@@ -320,15 +322,17 @@ import { LogoVector } from '../shared/logo-vector';
 
     /* Encabezado */
     .cab { position: fixed; inset: 0 0 auto; z-index: 50; height: calc(var(--u)*86); transition: background-color .3s ease, box-shadow .3s ease, transform .3s ease; }
-    .cab.solida { background: rgba(20,22,26,.94); backdrop-filter: blur(12px); box-shadow: 0 1px 0 rgba(255,255,255,.06); height: calc(var(--u)*66); }
+    .cab.solida { background: rgba(20,22,26,.94); backdrop-filter: blur(12px); box-shadow: 0 1px 0 rgba(255,255,255,.06); height: calc(var(--u)*52); }
     .cab-lienzo { height: 100%; }
-    .marca { display: block; text-decoration: none; --logo-texto: #fff; }
-    .cab .marca { left: calc(var(--u)*37); top: calc(var(--u)*16); width: calc(var(--u)*122); transition: width .3s ease, top .3s ease; }
-    .cab.solida .marca { width: calc(var(--u)*92); top: calc(var(--u)*9); }
+    .marca { display: block; text-decoration: none; }
+    .marca-img { display: block; width: 100%; height: auto; }
+    .cab .marca { left: calc(var(--u)*37); top: calc(var(--u)*28); width: calc(var(--u)*66); transition: width .3s ease, top .3s ease; }
+    .cab.solida .marca { width: calc(var(--u)*50); top: calc(var(--u)*16); }
     .menu { left: calc(var(--u)*216); top: calc(var(--u)*31); display: flex; gap: calc(var(--u)*21); align-items: center; height: calc(var(--u)*20); }
-    .cab.solida .menu, .cab.solida .btn-demo, .cab.solida .btn-ingresar { transform: translateY(calc(var(--u)*-8)); }
+    .cab.solida .menu, .cab.solida .btn-demo, .cab.solida .btn-ingresar { transform: translateY(calc(var(--u)*-14)); }
     .menu a { position: relative; display: inline-flex; align-items: center; gap: calc(var(--u)*2); color: #e8eaee; text-decoration: none; font-weight: 500; font-size: calc(var(--u)*9.1); white-space: nowrap; line-height: calc(var(--u)*20); }
-    .menu > a.activo, .desplegable > a.activo { color: #fff; font-weight: 700; font-size: calc(var(--u)*11); }
+    .menu > a.activo, .desplegable > a.activo { color: #fff; font-weight: 700; }
+    .cab:not(.solida) .menu > a.activo:first-child { font-size: calc(var(--u)*11); }
     .menu > a::after, .desplegable > a::after { content: ''; position: absolute; left: 0; right: 0; bottom: calc(var(--u)*-7); height: calc(var(--u)*2); border-radius: 2px; background: var(--am); transform: scaleX(0); transition: transform .3s var(--suave); }
     .desplegable > a::after { right: calc(var(--u)*10); }
     .menu a.activo::after { transform: scaleX(1); }
@@ -418,16 +422,16 @@ import { LogoVector } from '../shared/logo-vector';
 
     /* Cómo funciona */
     .proceso { height: calc(var(--u)*200); background: linear-gradient(180deg, #f3f4f6, #f6f7f9); z-index: 1; }
-    .proceso.abierto { height: auto; }
+    .proceso.abierto { height: calc(var(--u)*268); }
     .proc-lienzo { height: calc(var(--u)*200); }
-    .proceso.abierto .proc-lienzo { height: auto; min-height: calc(var(--u)*200); padding-bottom: calc(var(--u)*24); }
+    .proceso.abierto .proc-lienzo { height: 100%; }
     .proc-etq { left: calc(var(--u)*37); top: calc(var(--u)*23); }
     .proc-h2 { left: calc(var(--u)*37); top: calc(var(--u)*46); font-size: calc(var(--u)*21.6); line-height: calc(var(--u)*25.5); }
     .proc-p { left: calc(var(--u)*37); top: calc(var(--u)*110); font-size: calc(var(--u)*11.6); line-height: calc(var(--u)*16); color: var(--tenue); }
     .proc-btn { left: calc(var(--u)*37); top: calc(var(--u)*160); width: calc(var(--u)*137); }
     .pasos { list-style: none; margin: 0; padding: 0; left: 0; top: calc(var(--u)*48); width: 100%; height: calc(var(--u)*80); }
     .pasos li { position: absolute; left: calc(var(--u) * var(--cx) - var(--u) * 42); top: 0; width: calc(var(--u)*84); }
-    .paso { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 0; border: 0; background: none; font: inherit; color: var(--texto); cursor: pointer; }
+    .paso { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; color: var(--texto); cursor: pointer; }
     .num { position: relative; z-index: 1; display: grid; place-items: center; width: calc(var(--u)*22); height: calc(var(--u)*22); border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffd451, #f6b80f 70%);
       font-size: calc(var(--u)*8); font-weight: 700; color: #1b1f24; box-shadow: 0 calc(var(--u)*2) calc(var(--u)*5) rgba(246,184,15,.45); }
     .circ { display: grid; place-items: center; width: calc(var(--u)*50); height: calc(var(--u)*50); margin-top: calc(var(--u)*-11); border-radius: 50%; background: #fff; color: #1b1f24;
@@ -440,8 +444,7 @@ import { LogoVector } from '../shared/logo-vector';
     .nom { margin-top: calc(var(--u)*-3); font-size: calc(var(--u)*11); line-height: calc(var(--u)*14); font-weight: 600; white-space: nowrap; letter-spacing: -.01em; }
     .chevron { left: calc(var(--u) * var(--cx) - var(--u) * 4); top: calc(var(--u)*80); width: calc(var(--u)*8); height: calc(var(--u)*8); color: #b9bec6; }
     .chevron path { stroke-width: 2.6; }
-    .detalle-paso { left: calc(var(--u)*300); top: calc(var(--u)*140); width: calc(var(--u)*475); z-index: 3; }
-    .proceso.abierto .detalle-paso { position: relative; left: auto; top: auto; width: calc(var(--u)*475); margin: calc(var(--u)*140) 0 0 calc(var(--u)*300); }
+    .detalle-paso { left: calc(var(--u)*300); top: calc(var(--u)*150); width: calc(var(--u)*475); z-index: 3; }
     .detalle-tarjeta { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u)*14); padding: calc(var(--u)*14) calc(var(--u)*16); border-radius: calc(var(--u)*12); background: var(--tinta); color: #fff; animation: subir .45s var(--suave) both; }
     .detalle-tarjeta h3 { font-size: calc(var(--u)*13); color: var(--am); margin-bottom: calc(var(--u)*4); }
     .detalle-tarjeta p { color: #c9ced6; font-size: calc(var(--u)*9); line-height: 1.55; }
@@ -504,8 +507,9 @@ import { LogoVector } from '../shared/logo-vector';
     .servicio > svg { width: calc(var(--u)*31); height: calc(var(--u)*31); color: #f2a900; } .servicio > svg path { stroke-width: 1.7; } .servicio > svg .acento { stroke: #1b1f24; }
     .servicio h3 { margin-top: calc(var(--u)*6); font-size: calc(var(--u)*10.8); line-height: calc(var(--u)*13); font-weight: 600; color: #22262c; letter-spacing: -.01em; }
     .servicio h3 span { display: block; white-space: nowrap; }
-    .servicio p { position: absolute; inset: 0; display: grid; place-items: center; padding: calc(var(--u)*8) calc(var(--u)*10); background: #1b1f24; color: #f1f2f4; font-size: calc(var(--u)*8.6); line-height: 1.4;
+    .servicio p { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u)*3); padding: calc(var(--u)*6) calc(var(--u)*10); background: #1b1f24; color: #e4e7eb; font-size: calc(var(--u)*7.8); line-height: 1.35;
       opacity: 0; transition: opacity .25s ease; }
+    .servicio p b { color: var(--am); font-size: calc(var(--u)*8.8); line-height: 1.2; }
     .servicio:hover, .servicio:focus-visible { transform: translateY(-3px); box-shadow: 0 calc(var(--u)*10) calc(var(--u)*20) rgba(20,25,35,.12), 0 0 0 calc(var(--u)*1) var(--am); }
     .servicio:hover p, .servicio:focus-visible p, .servicios.detalle p { opacity: 1; }
 
@@ -519,7 +523,8 @@ import { LogoVector } from '../shared/logo-vector';
     .emp-h2 { left: calc(var(--u)*338); top: calc(var(--u)*69); font-size: calc(var(--u)*20.4); line-height: calc(var(--u)*23.5); }
     .emp-p { left: calc(var(--u)*338); top: calc(var(--u)*127); font-size: calc(var(--u)*9); line-height: calc(var(--u)*14); color: #30363f; }
     .emp-btn { left: calc(var(--u)*338); top: calc(var(--u)*189); width: calc(var(--u)*185); height: calc(var(--u)*29); font-size: calc(var(--u)*9.6); }
-    .emp-mas { left: calc(var(--u)*338); bottom: calc(var(--u)*66); width: calc(var(--u)*270); z-index: 4; }
+    .emp-mas { left: calc(var(--u)*338); top: calc(var(--u)*230); width: calc(var(--u)*270); z-index: 4; }
+    .empresa-sec.mas { height: calc(var(--u)*372); }
     .ficha { margin: 0; padding: calc(var(--u)*4) calc(var(--u)*12); border-radius: calc(var(--u)*10); background: #fff; box-shadow: 0 calc(var(--u)*14) calc(var(--u)*30) rgba(17,19,23,.18); animation: subir .4s var(--suave) both; }
     .ficha div { padding: calc(var(--u)*7) 0; border-top: 1px solid #eceef2; } .ficha div:first-child { border-top: 0; }
     .ficha dt { font-size: calc(var(--u)*7.5); font-weight: 700; color: #6b7380; } .ficha dd { margin: calc(var(--u)*1) 0 0; font-weight: 700; font-size: calc(var(--u)*9); line-height: 1.4; }
@@ -549,7 +554,7 @@ import { LogoVector } from '../shared/logo-vector';
     /* Pie */
     .pie { position: relative; height: calc(var(--u)*190); background: linear-gradient(180deg, #1c1d20, #222326); color: #d4d6da; }
     .pie-lienzo { height: calc(var(--u)*101); }
-    .pie-marca { left: calc(var(--u)*37); top: calc(var(--u)*16); width: calc(var(--u)*132); }
+    .pie-marca { left: calc(var(--u)*37); top: calc(var(--u)*32); width: calc(var(--u)*84); }
     .pie-nav { left: calc(var(--u)*247.5); top: calc(var(--u)*42); display: flex; align-items: center; height: calc(var(--u)*16); }
     .pie-nav a { color: #fff; text-decoration: none; font-size: calc(var(--u)*11); font-weight: 500; padding: 0 calc(var(--u)*9.5); border-left: calc(var(--u)*.8) solid rgba(255,255,255,.3); line-height: calc(var(--u)*10); }
     .pie-nav a:first-child { padding-left: 0; border-left: 0; } .pie-nav a:hover { color: var(--am); }
@@ -575,15 +580,16 @@ import { LogoVector } from '../shared/logo-vector';
       h2 span::after, .plat-p span::after, .proc-p span::after, .serv-p span::after, .st-p span::after, .emp-p span::after, .portada-sub span::after { content: ' '; }
       .final-h2 span { display: block; }
       .cab, .cab.solida { height: 68px; }
-      .cab .marca, .cab.solida .marca { position: absolute; left: 0 !important; top: 10px !important; width: 96px; }
+      .cab-lienzo > .marca { position: absolute; left: 0 !important; top: 16px !important; width: 78px; }
       .cab-lienzo > .menu { position: fixed !important; inset: 68px 0 auto 0 !important; flex-direction: column; align-items: stretch; gap: 0; height: auto; max-height: calc(100dvh - 68px); overflow-y: auto;
         padding: 8px 22px 20px; background: #16181c; transform: translateY(-150%); transition: transform .35s var(--suave); }
       .menu.abierto { transform: none; }
+      .cab .cab-lienzo > .menu:not(.abierto) { transform: translateY(-150%); visibility: hidden; transition: transform .35s var(--suave), visibility 0s .35s; }
       .menu a, .menu > a.activo, .desplegable > a.activo { font-size: 17px; line-height: 1.2; padding: 12px 0; }
       .menu > a::after, .desplegable > a::after { left: 0; right: auto; width: 30px; bottom: 4px; }
       .submenu { position: static; opacity: 1; visibility: visible; transform: none; background: transparent; box-shadow: none; padding: 0 0 6px 14px; margin: 0; }
-      .submenu a { color: #aab1bc; padding: 7px 0; font-size: 15px; } .chev { display: none; }
-      .cab.solida .menu, .cab.solida .btn-demo, .cab.solida .btn-ingresar { transform: none; }
+      .submenu a { color: #aab1bc; padding: 11px 0; font-size: 15px; } .chev { display: none; }
+      .cab.solida .menu.abierto, .cab.solida .btn-demo, .cab.solida .btn-ingresar { transform: none; }
       .btn-demo { display: none; }
       .cab-lienzo > .btn-ingresar { position: absolute !important; right: 62px !important; left: auto !important; top: 15px !important; width: auto; height: 38px; padding: 0 16px; font-size: 14px; gap: 8px; }
       .btn-ingresar svg { width: 15px; height: 15px; }
@@ -654,8 +660,8 @@ import { LogoVector } from '../shared/logo-vector';
       .final-p { font-size: 16px; white-space: normal; }
       .final-b1, .final-b2 { width: auto !important; height: 50px; padding: 0 22px; font-size: 15px; }
       .pie-lienzo { padding: 30px 0 22px; gap: 18px; }
-      .pie-marca { width: 130px; }
-      .pie-nav { flex-wrap: wrap; height: auto; row-gap: 10px; } .pie-nav a { font-size: 15px; line-height: 1.1; padding: 0 12px; }
+      .pie-marca { width: 96px; }
+      .pie-nav { flex-wrap: wrap; height: auto; row-gap: 10px; } .pie-nav a { font-size: 15px; line-height: 1.1; padding: 12px; } .pie-nav a:first-child { padding-left: 0; }
       .pie-dir { width: auto; text-align: left; font-size: 13.5px; }
       .pie-raya { height: 2px; }
       .pie-base { padding: 18px 0 22px; gap: 8px; }
