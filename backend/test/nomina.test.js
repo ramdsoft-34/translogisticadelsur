@@ -155,9 +155,9 @@ test('Notas crédito y débito: ajustan el saldo de la factura y no dejan acredi
   const cli = await s.admin.post('/api/maestros/clientes', { nombre: 'Cliente Notas', tipoId: 'N', nit: '890111222', siglas: 'CN' });
   assert.equal(cli.status, 201, JSON.stringify(cli.body));
   const t = await s.admin.post('/api/maestros/tarifas', { cliente: cli.body._id, destino: 'CALI', tarifaCliente: 1000000, fleteConductor: 800000 });
-  const cond = await s.admin.post('/api/maestros/terceros', { tipoId: 'C', numId: '55667788', nombres: 'Luis', apellido1: 'Ruta', roles: ['conductor'],
+  const cond = await s.admin.post('/api/maestros/terceros', { tipoId: 'C', numId: '55667788', nombres: 'Luis', apellido1: 'Ruta', roles: ['conductor'], direccion: 'Calle 1 # 2-3', codMunicipio: '52001000',
     licencia: { categoria: 'C2', numero: '55667788', vence: '2035-01-01' }, placas: ['NOT123'], placaPrincipal: 'NOT123' });
-  await s.admin.post('/api/maestros/vehiculos', { placa: 'NOT123', pbv: 9000, soat: { numero: 'S1', vence: '2035-01-01' }, venceTecnomecanica: '2035-01-01' });
+  await s.admin.post('/api/maestros/vehiculos', { placa: 'NOT123', pesoVacio: 4000, pbv: 9000, soat: { numero: 'S1', vence: '2035-01-01' }, venceTecnomecanica: '2035-01-01' });
   const v = await s.admin.post('/api/viajes', { fecha: '2026-10-20', cliente: cli.body._id, tarifaRef: t.body._id, destino: 'CALI', placa: 'NOT123', conductor: cond.body._id });
   assert.equal(v.status, 201, JSON.stringify(v.body));
   const f = await s.conta.post('/api/gestion/contabilidad/facturas', { cliente: cli.body._id, viajes: [v.body._id], retefuentePct: 1 });

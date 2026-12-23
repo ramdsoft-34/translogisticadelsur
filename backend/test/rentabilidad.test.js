@@ -79,9 +79,9 @@ test('Rentabilidad: viajes, gasto cargado al vehículo y depreciación; Excel y 
   const cli = await s.admin.post('/api/maestros/clientes', { nombre: 'Cliente Rentable', tipoId: 'N', nit: '890222333', siglas: 'CR' });
   assert.equal(cli.status, 201, JSON.stringify(cli.body));
   const t = await s.admin.post('/api/maestros/tarifas', { cliente: cli.body._id, destino: 'CALI', tarifaCliente: 1000000, fleteConductor: 800000 });
-  const cond = await s.admin.post('/api/maestros/terceros', { tipoId: 'C', numId: '44556677', nombres: 'Ana', apellido1: 'Ruta', roles: ['conductor'],
+  const cond = await s.admin.post('/api/maestros/terceros', { tipoId: 'C', numId: '44556677', nombres: 'Ana', apellido1: 'Ruta', roles: ['conductor'], direccion: 'Calle 1 # 2-3', codMunicipio: '52001000',
     licencia: { categoria: 'C2', numero: '44556677', vence: '2035-01-01' }, placas: ['REN123'], placaPrincipal: 'REN123' });
-  await s.admin.post('/api/maestros/vehiculos', { placa: 'REN123', pbv: 9000, soat: { numero: 'S1', vence: '2035-01-01' }, venceTecnomecanica: '2035-01-01' });
+  await s.admin.post('/api/maestros/vehiculos', { placa: 'REN123', pesoVacio: 4000, pbv: 9000, soat: { numero: 'S1', vence: '2035-01-01' }, venceTecnomecanica: '2035-01-01' });
   for (const fecha of ['2026-10-10', '2026-10-20']) {
     const vj = await s.admin.post('/api/viajes', { fecha, cliente: cli.body._id, tarifaRef: t.body._id, destino: 'CALI', placa: 'REN123', conductor: cond.body._id });
     assert.equal(vj.status, 201, JSON.stringify(vj.body));

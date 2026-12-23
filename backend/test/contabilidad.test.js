@@ -79,10 +79,10 @@ before(async () => {
   assert.equal(cli.status, 201, JSON.stringify(cli.body)); s.cliente = cli.body._id;
   const t = await s.admin.post('/api/maestros/tarifas', { cliente: s.cliente, destino: 'PASTO 3.0', tarifaCliente: 600000, tarifaAuxiliar: 45000, fleteConductor: 460000, auxiliarPagado: 30000 });
   assert.equal(t.status, 201, JSON.stringify(t.body)); s.tarifa = t.body._id;
-  const cond = await s.admin.post('/api/maestros/terceros', { tipoId: 'C', numId: '11223344', nombres: 'Carlos', apellido1: 'Conductor', roles: ['conductor'],
+  const cond = await s.admin.post('/api/maestros/terceros', { tipoId: 'C', numId: '11223344', nombres: 'Carlos', apellido1: 'Conductor', roles: ['conductor'], direccion: 'Calle 1 # 2-3', codMunicipio: '52001000',
     licencia: { categoria: 'C2', numero: '11223344', vence: '2035-01-01' }, placas: ['TER123'], placaPrincipal: 'TER123' });
   assert.equal(cond.status, 201, JSON.stringify(cond.body)); s.conductor = cond.body._id;
-  const veh = await s.admin.post('/api/maestros/vehiculos', { placa: 'TER123', pbv: 9000, soat: { numero: 'S9', vence: '2035-01-01' }, venceTecnomecanica: '2035-01-01' });
+  const veh = await s.admin.post('/api/maestros/vehiculos', { placa: 'TER123', pesoVacio: 4000, pbv: 9000, soat: { numero: 'S9', vence: '2035-01-01' }, venceTecnomecanica: '2035-01-01' });
   assert.equal(veh.status, 201, JSON.stringify(veh.body));
   s.viajes = [];
   for (const fecha of ['2026-10-05', '2026-10-06', '2026-10-07']) {

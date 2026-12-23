@@ -120,9 +120,9 @@ async function facturaConRemesa() {
   assert.equal(cli.status, 201, JSON.stringify(cli.body));
   const t = await s.admin.post('/api/maestros/tarifas', { cliente: cli.body._id, destino: 'CALI', tarifaCliente: 1000000, fleteConductor: 800000 });
   const placa = `FEL${String(100 + n)}`;
-  const cond = await s.admin.post('/api/maestros/terceros', { tipoId: 'C', numId: `5566770${n}`, nombres: 'Luis', apellido1: 'Ruta', roles: ['conductor'],
+  const cond = await s.admin.post('/api/maestros/terceros', { tipoId: 'C', numId: `5566770${n}`, nombres: 'Luis', apellido1: 'Ruta', roles: ['conductor'], direccion: 'Calle 1 # 2-3', codMunicipio: '52001000',
     licencia: { categoria: 'C2', numero: `5566770${n}`, vence: '2035-01-01' }, placas: [placa], placaPrincipal: placa });
-  await s.admin.post('/api/maestros/vehiculos', { placa, pbv: 9000, soat: { numero: 'S1', vence: '2035-01-01' }, venceTecnomecanica: '2035-01-01' });
+  await s.admin.post('/api/maestros/vehiculos', { placa, pesoVacio: 4000, pbv: 9000, soat: { numero: 'S1', vence: '2035-01-01' }, venceTecnomecanica: '2035-01-01' });
   const v = await s.admin.post('/api/viajes', { fecha: '2026-10-20', cliente: cli.body._id, tarifaRef: t.body._id, destino: 'CALI', placa, conductor: cond.body._id, pesoKg: 1000 });
   assert.equal(v.status, 201, JSON.stringify(v.body));
   await M.Viaje.updateOne({ empresa: empresa._id, _id: v.body._id }, { $set: { 'remesa.numero': `R${500 + n}`, 'remesa.radicado': `${7000 + n}`, 'remesa.estado': 'aceptado' } });

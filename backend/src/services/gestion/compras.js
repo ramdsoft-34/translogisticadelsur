@@ -80,7 +80,10 @@ export function calcularCompra({ lineas = [], concepto = 'servicios', proveedor 
 
 // Asiento de la causación: gasto/costo/activo por línea, IVA (descontable o mayor valor), retenciones y 2335 por el neto
 export function lineasAsientoCompra(c, { ivaDescontable = false } = {}) {
-  const lineas = c.lineas.map(l => [l.cuenta, l.base + (ivaDescontable ? 0 : l.iva)]);
+  // Las líneas de la factura que van a la misma cuenta (p. ej. una con IVA y otra excluida) quedan en una sola línea del asiento
+  const porCuenta = new Map();
+  for (const l of c.lineas) porCuenta.set(l.cuenta, (porCuenta.get(l.cuenta) || 0) + l.base + (ivaDescontable ? 0 : l.iva));
+  const lineas = [...porCuenta];
   if (ivaDescontable) lineas.push(['240810', c.iva]);
   lineas.push(['2365', -c.retefuente], ['2367', -c.reteIva], ['2368', -c.reteIca], ['2335', -c.neto]);
   return lineas;
