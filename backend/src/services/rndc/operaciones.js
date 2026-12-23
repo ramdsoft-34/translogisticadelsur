@@ -750,7 +750,7 @@ async function anularDocumento(empresa, cred, empresaId, viajeId, usuarioId, dat
     const yaAnulado = !res.ok && YA_ANULADO.test(res.mensaje || '');
     if (res.ok || yaAnulado) {
       const ingreso = /DUPLICADO\s*:\s*(\d+)/i.exec(res.mensaje || '')?.[1] || '';
-      const set = { [`${doc}.estado`]: 'anulado', [`${doc}.mensaje`]: yaAnulado
+      const set = { [`${doc}.estado`]: 'anulado', [`${doc}.anuladoEn`]: new Date(), [`${doc}.mensaje`]: yaAnulado
         ? `Ya estaba anulado en el RNDC${ingreso ? ` (radicado ${ingreso})` : ''}` : `Anulado (radicado ${res.radicado})` };
       if (doc === 'remesa' || doc === 'manifiesto') set[`anuladoBase.${doc}`] = v[doc].numero;
       if (doc === 'manifiesto') {

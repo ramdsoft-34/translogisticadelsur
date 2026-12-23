@@ -11,7 +11,7 @@ import { ESTADOS_VIAJE, P, Viaje } from '../core/modelos';
 import { Modal } from '../shared/modal';
 import { Icono } from '../shared/icono';
 import { MenuAcciones } from '../shared/menu-acciones';
-import { FORMATOS, hoyIso, inicioMesIso, isoDia } from '../shared/formato';
+import { FORMATOS, hoyIso, inicioMesIso, isoDia, momentoViaje } from '../shared/formato';
 import { SelectorMunicipio } from '../shared/municipio';
 import { Moneda } from '../shared/moneda';
 import { Paginador } from '../shared/paginador';
@@ -116,7 +116,7 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
             <tr class="seleccionable" [class.elegido]="elegidos().has(v._id)" (click)="editar(v)" tabindex="0" (keydown.enter)="editar(v)">
               @if (puedeRegistrar) { <td class="col-sel" data-etiqueta="Elegir" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="elegidos().has(v._id)"
                 (change)="elegirViaje(v, $any($event.target).checked)" [attr.aria-label]="'Seleccionar el viaje ' + v.numero" /></td> }
-              <td data-etiqueta="N°" class="sutil">{{ v.numero }}</td><td data-etiqueta="Fecha">{{ v.fecha | dia }}</td>
+              <td data-etiqueta="N°" class="sutil">{{ v.numero }}</td><td data-etiqueta="Fecha">@let mo = momento(v); <app-fecha-hora [fecha]="v.fecha" calendario [hora]="mo.hora" [accion]="mo.accion" /></td>
               <td data-etiqueta="Cliente"><span class="celda-doble"><span>{{ v.cliente?.nombre }}</span><small>{{ v.destino }}</small></span></td>
               <td data-etiqueta="Placa"><span class="placa">{{ v.placa }}</span></td><td data-etiqueta="Conductor">{{ v.conductorNombre }}</td>
               <td data-etiqueta="Flete" class="num">{{ v.flete | pesos }}</td><td data-etiqueta="Anticipo" class="num">{{ v.anticipo | pesos }}</td><td data-etiqueta="Auxiliar" class="num">{{ $any(v).auxiliar ? ($any(v).auxiliar | pesos) : '—' }}</td><td data-etiqueta="Saldo" class="num"><strong>{{ v.saldo | pesos }}</strong></td>
@@ -485,6 +485,7 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
   `],
 })
 export class Viajes {
+  readonly momento = momentoViaje;   // hora exacta de la última acción del viaje, debajo de su fecha
   private api = inject(Api);
   private auth = inject(Auth);
   private avisos = inject(Avisos);

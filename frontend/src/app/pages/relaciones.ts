@@ -96,14 +96,14 @@ const hoy = () => rangoPeriodo('hoy')!.desde;
             @for (x of d.filas; track x._id) {
               <tr>
                 <td data-etiqueta="N°" class="sutil">{{ x.numero }}</td>
-                <td data-etiqueta="Fecha">{{ x.fecha | dia }}</td>
+                <td data-etiqueta="Fecha"><app-fecha-hora [fecha]="x.fecha" calendario [hora]="x.reportado || null" accion="Viaje registrado" /></td>
                 <td data-etiqueta="Empresa">{{ x.cliente }}</td>
                 <td data-etiqueta="Placa"><span class="placa">{{ x.placa }}</span></td>
                 <td data-etiqueta="Conductor">{{ x.conductor }}</td>
                 <td data-etiqueta="Destino">{{ x.destino }}</td>
                 <td data-etiqueta="Planilla">{{ x.planilla || '—' }}</td>
                 <td data-etiqueta="Cómo llegó"><span class="chip sin-punto" [class.info]="x.origen === 'RNDC'">{{ x.origen }}</span>@if (x.manifiesto) { <small class="d-bloque sutil">{{ x.manifiesto }}</small> }</td>
-                <td data-etiqueta="Reportado">{{ x.reportado | dia }}@if (tarde(x)) { <small class="d-bloque tarde">{{ tarde(x) }} días después</small> }</td>
+                <td data-etiqueta="Reportado"><app-fecha-hora [fecha]="x.reportado" accion="Reportado en la plataforma" />@if (tarde(x)) { <small class="d-bloque tarde">{{ tarde(x) }} días después</small> }</td>
                 <td data-etiqueta="Tarifa" class="num">{{ x.tarifa | pesos }}</td>
                 <td data-etiqueta="Flete" class="num">{{ x.flete | pesos }}</td>
                 <td data-etiqueta="Facturado">@if (x.facturado) { <span class="chip ok">Sí</span> } @else { <span class="chip sin-punto">No</span> }</td>

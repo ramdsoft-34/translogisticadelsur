@@ -367,6 +367,7 @@ vehiculoSchema.index({ empresa: 1, placa: 1 }, { unique: true });
 const documentoRndc = new Schema({
   numero: str(), radicado: str(), qr: str(), qrObs: str(), fecha,
   estado: { type: String, enum: ['', 'aceptado', 'rechazado', 'anulado'], default: '' },
+  anuladoEn: fecha,                     // momento exacto de la anulación (se muestra como hora en las listas)
   mensaje: str(),
 }, { _id: false });
 const nuevoDoc = () => ({});

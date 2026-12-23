@@ -1765,6 +1765,17 @@ test('RNDC: anular manifiesto y remesa a la vez; el reemplazo conserva los núme
   assert.equal(x.estado, 'registrado');
   assert.equal(x.remesa.estado, 'anulado');
   assert.equal(x.manifiesto.estado, 'anulado');
+  // Hora exacta de la anulación (se muestra debajo de la fecha en las listas)
+  assert.ok(Math.abs(new Date(x.manifiesto.anuladoEn) - Date.now()) < 60000, 'guarda la hora de anulación del manifiesto');
+  assert.ok(x.remesa.anuladoEn, 'guarda la hora de anulación de la remesa');
+  // Las anulaciones viejas sin hora la toman de la transacción del RNDC, sin tocar la fecha de modificación
+  const { completarHorasAnulacion } = await import('../src/services/rndc/horasAnulacion.js');
+  const antes = (await M.Viaje.findOne({ empresa: s.empresaA, _id: v.body._id }).lean()).updatedAt;
+  await M.Viaje.updateOne({ empresa: s.empresaA, _id: v.body._id }, { $set: { 'manifiesto.anuladoEn': null } }, { timestamps: false });
+  assert.ok(await completarHorasAnulacion(s.empresaA) >= 1);
+  const y = await M.Viaje.findOne({ empresa: s.empresaA, _id: v.body._id }).lean();
+  assert.ok(y.manifiesto.anuladoEn, 'completa la hora desde la transacción');
+  assert.equal(String(y.updatedAt), String(antes));
   const previa = (await s.manif.get(`/api/rndc/viajes/${v.body._id}/vista-previa`)).body;
   assert.deepEqual(previa.reemplazo, { remesa: `${d.remesa.numero}A`, manifiesto: `${d.manifiesto.numero}.` });
   // Un intento de reemplazo rechazado no cambia la regla: sigue en «Anulados» y el nuevo vuelve a ser R…A y M….

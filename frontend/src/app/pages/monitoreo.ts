@@ -70,7 +70,7 @@ const duracion = (desde: string | Date | null | undefined) => {
             @for (x of hist.items(); track x._id) {
               <tr>
                 <td data-etiqueta="Viaje"><span class="celda-doble"><strong>N° {{ x.numero }}</strong><small class="sutil">{{ x.fecha | dia }} · {{ x.codigoExterno }}</small></span></td>
-                <td data-etiqueta="Inicio">{{ x.activado | fechaHora }}@if (x.finalizado) { <small class="sutil d-bloque">Fin {{ x.finalizado | fechaHora }}</small> }</td>
+                <td data-etiqueta="Inicio"><app-fecha-hora [fecha]="x.activado" accion="Rastreo activado" />@if (x.finalizado) { <small class="sutil d-bloque">Fin <app-fecha-hora [fecha]="x.finalizado" accion="Rastreo finalizado" /></small> }</td>
                 <td data-etiqueta="Vehículo"><span class="placa">{{ x.placa }}</span></td>
                 <td data-etiqueta="Conductor">{{ x.conductor }}</td>
                 <td data-etiqueta="Cliente">{{ x.cliente }}</td>

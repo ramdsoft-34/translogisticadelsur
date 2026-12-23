@@ -6,6 +6,7 @@ import { iniciarProgramadorBodega } from './services/bodega.js';
 import { iniciarCarnets } from './services/carnets/carnets.js';
 import { retirarIndicesViejos } from './services/indices.js';
 import { sincronizarNombresGuardados } from './services/sincronizarMaestros.js';
+import { completarHorasAnulacion } from './services/rndc/horasAnulacion.js';
 import { Empresa } from './models/index.js';
 import { iniciarEnvioAutomatico } from './services/gestion/rndcFactura.js';
 
@@ -21,6 +22,8 @@ retirarIndicesViejos().catch(() => {});   // en segundo plano: no retrasa el arr
   for (const e of await Empresa.find().select('_id').lean()) {
     const n = await sincronizarNombresGuardados(e._id);
     if (n) console.log(`Nombres de conductor actualizados (${e._id}): ${n}`);
+    const h = await completarHorasAnulacion(e._id);
+    if (h) console.log(`Hora de anulación completada (${e._id}): ${h}`);
   }
 })().catch((e) => console.warn('[nombres]', e.message));
 iniciarEnvioAutomatico();   // registra en el RNDC las facturas electrónicas pendientes (empresas que lo activaron)

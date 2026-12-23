@@ -12,7 +12,7 @@ import { Paginador } from '../shared/paginador';
 import { ListaServidor, conPausa } from '../shared/lista-servidor';
 import { Modal } from '../shared/modal';
 import { Icono } from '../shared/icono';
-import { FORMATOS, hoyIso, isoDia, inicioMesIso } from '../shared/formato';
+import { FORMATOS, hoyIso, isoDia, inicioMesIso, momentoViaje } from '../shared/formato';
 import { ExpedirRndc } from '../shared/expedir-rndc';
 import { Confirmar } from '../shared/confirmar';
 import { SelectorMunicipio } from '../shared/municipio';
@@ -187,7 +187,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
       <div class="tabla-caja"><table>
         <thead><tr><th>Fecha</th><th>Manifiesto</th><th>Documento</th><th>Destinatarios</th><th>Estado</th><th>Intentos</th><th></th></tr></thead>
         <tbody>@for (e of listaCorreos.items(); track e._id) {
-          <tr><td data-etiqueta="Fecha">{{ e.createdAt | fechaHora }}</td><td data-etiqueta="Manifiesto">{{ e.documento }}</td>
+          <tr><td data-etiqueta="Fecha"><app-fecha-hora [fecha]="e.createdAt" /></td><td data-etiqueta="Manifiesto">{{ e.documento }}</td>
             <td data-etiqueta="Documento">{{ e.tipo === 'salida' ? 'Carta de salida' : 'Manifiesto PDF' }}<br /><span class="sutil">{{ e.origen === 'manual' ? 'Manual' : 'Automático' }}{{ e.usuario?.nombre ? ' · ' + e.usuario.nombre : '' }}</span></td>
             <td class="destinos">
               @if (e.destinatarios.length + (e.cc?.length || 0) <= 2) { <span class="sutil">{{ listaDestinos(e) }}</span> }
@@ -197,7 +197,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
               }
             </td>
             <td><span class="chip" [class]="claseCorreo(e.estado)">{{ textoCorreo(e.estado) }}</span>
-              @if (e.enviadoEn) { <br /><span class="sutil">{{ e.enviadoEn | fechaHora }}</span> }
+              @if (e.enviadoEn) { <br /><app-fecha-hora class="sutil" [fecha]="e.enviadoEn" accion="Enviado" /> }
               @if (e.error) { <div class="error-correo" [class.reintento]="e.estado === 'pendiente'">{{ e.error }}</div> }</td>
             <td class="num">{{ e.intentos }}</td>
             <td>@if (e.estado === 'error' || (e.estado === 'pendiente' && e.reintentarEn)) { <button class="pequeno" (click)="reintentar(e)" [disabled]="trabajando()">{{ e.estado === 'error' ? 'Reintentar' : 'Reintentar ya' }}</button> }</td></tr>
@@ -228,7 +228,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
             @for (v of viajes(); track v._id) {
               <tr>
                 @if (conSeleccion()) { <td data-etiqueta="Elegir"><input type="checkbox" [attr.aria-label]="'Seleccionar viaje ' + v.numero" [checked]="seleccion().has(v._id)" (change)="alternar(v._id)" /></td> }
-                <td data-etiqueta="N°">{{ v.numero }}</td><td data-etiqueta="Fecha">{{ v.fecha | dia }}</td>
+                <td data-etiqueta="N°">{{ v.numero }}</td><td data-etiqueta="Fecha">@let mo = momento(v, pestana()); <app-fecha-hora [fecha]="v.fecha" calendario [hora]="mo.hora" [accion]="mo.accion" /></td>
                 <td data-etiqueta="Cliente">{{ v.cliente?.nombre }}<br /><span class="sutil">{{ v.destino }}</span></td>
                 <td data-etiqueta="Placa"><strong>{{ v.placa }}</strong>@if ($any(v).seguro?.marcado) { <br /><span class="chip sin-punto" [class.error]="v.manifiesto.estado !== 'anulado'" title="Seguro: anular el manifiesto al día siguiente antes de las 9:00 a. m.">Seguro</span> }</td><td data-etiqueta="Conductor">{{ v.conductorNombre }}</td><td data-etiqueta="Flete" class="num">{{ v.flete | pesos }}</td>
                 @if (pestana() === 'soporte') {
@@ -380,7 +380,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
           <thead><tr><th>Fecha</th><th>Proceso</th><th>Referencia</th><th>Usuario</th><th>Resultado</th><th>Ambiente</th></tr></thead>
           <tbody>
             @for (t of listaHist.items(); track t._id) {
-              <tr><td>{{ t.createdAt | fechaHora }}</td><td>{{ procesos()[t.proceso] || t.proceso }}{{ t.tipo !== 1 ? ' (consulta)' : '' }}</td>
+              <tr><td><app-fecha-hora [fecha]="t.createdAt" /></td><td>{{ procesos()[t.proceso] || t.proceso }}{{ t.tipo !== 1 ? ' (consulta)' : '' }}</td>
                 <td>{{ t.referencia }}</td><td>{{ t.usuario?.nombre }}</td>
                 <td>@if (t.ok) { <span class="chip ok">Aceptado {{ t.radicado ? '· ' + t.radicado : '' }}</span> } @else { <span class="chip error" [title]="t.mensaje">Rechazado</span><div class="sutil">{{ t.mensaje }}</div> }</td>
                 <td>{{ t.ambiente }}</td></tr>
@@ -438,7 +438,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
       <div class="tabla-caja" style="box-shadow:none"><table>
         <thead><tr><th>Fecha</th><th>Documento</th><th>Destinatarios</th><th>Estado</th><th></th></tr></thead>
         <tbody>@for (e of enviosViaje(); track e._id) {
-          <tr><td>{{ e.createdAt | fechaHora }}</td><td>{{ e.tipo === 'salida' ? 'Carta de salida' : 'Manifiesto PDF' }}</td>
+          <tr><td><app-fecha-hora [fecha]="e.createdAt" /></td><td>{{ e.tipo === 'salida' ? 'Carta de salida' : 'Manifiesto PDF' }}</td>
             <td class="destinos">
               <details><summary>{{ e.destinatarios.length }} destinatario(s){{ e.cc?.length ? ' + ' + e.cc.length + ' CC' : '' }}</summary>
                 <ul>@for (d of e.destinatarios; track d) { <li>{{ d }}</li> }@for (d of e.cc || []; track d) { <li>CC: {{ d }}</li> }</ul></details>
@@ -648,6 +648,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
   `],
 })
 export class Manifiestos {
+  readonly momento = momentoViaje;   // hora exacta de la última acción del viaje, debajo de su fecha
   private sanitizer = inject(DomSanitizer);
   private api = inject(Api);
   private avisos = inject(Avisos);

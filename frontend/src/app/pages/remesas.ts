@@ -322,7 +322,7 @@ export class AjusteLogoRemesa {
                   <small>@if (x.cedula) { C.C. {{ x.cedula }} } @else { <span class="chip alerta sin-punto">falta C.C.</span> } · <span class="placa">{{ x.placa }}</span></small></div></td>
                 <td data-etiqueta="Flete" class="num">{{ x.costo | pesos }}</td>
                 <td data-etiqueta="Estado">@if (x.impreso) { <div class="celda-doble"><span><span class="chip ok sin-punto">Impresa</span></span>
-                    <small>{{ x.impreso | dia }}@if (x.impresiones > 1) { · {{ x.impresiones }} veces }@if (x.impresoPor) { · {{ x.impresoPor }} }</small></div> }
+                    <small><app-fecha-hora [fecha]="x.impreso" accion="Impresa" />@if (x.impresiones > 1) { · {{ x.impresiones }} veces }@if (x.impresoPor) { · {{ x.impresoPor }} }</small></div> }
                   @else { <span class="chip info sin-punto">Pendiente</span> }</td>
                 <td class="celda-acciones">
                   @if (puedeGestionar) { <div class="acciones rejilla">
