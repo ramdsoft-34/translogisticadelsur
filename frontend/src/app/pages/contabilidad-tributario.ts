@@ -14,7 +14,7 @@ import { FORMATOS, hoyIso } from '../shared/formato';
 import { VisorPdf } from '../shared/visor-pdf';
 
 type Seccion = '350' | 'ica' | 'vencimientos' | 'exogena' | 'certificados' | 'fe';
-const OBLIGACIONES: [string, string][] = [['retefuente', 'Retención en la fuente (350)'], ['reteiva', 'ReteIVA (350)'], ['reteica', 'ReteICA'], ['ica', 'Industria y comercio'],
+export const OBLIGACIONES: [string, string][] = [['retefuente', 'Retención en la fuente (350)'], ['reteiva', 'ReteIVA (350)'], ['reteica', 'ReteICA'], ['ica', 'Industria y comercio'],
   ['iva', 'IVA (300)'], ['renta', 'Renta (110)'], ['fopat', 'FOPAT y contribuciones']];
 const mesAnterior = () => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); };
 

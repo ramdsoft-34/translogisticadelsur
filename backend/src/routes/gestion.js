@@ -247,10 +247,24 @@ r.get('/contabilidad/asientos', verCont, async (req, res) => {
   res.json(await cont.libroDiario(req.empresaId, desde, hasta));
 });
 r.post('/contabilidad/asientos', gestCont, async (req, res) => {
-  const d = z.object({ fecha: z.string(), debito: z.string(), credito: z.string(), valor: z.coerce.number().positive(), concepto: z.string().trim().min(3).max(200),
-    centroCosto: z.string().max(40).optional().default('') }).parse(req.body);
-  const a = await cont.postear(req.empresaId, { fecha: parseFecha(d.fecha), concepto: d.concepto, centroCosto: d.centroCosto, origen: 'MAN', usuario: req.usuario._id,
-    lineas: [[d.debito, d.valor], [d.credito, -d.valor]] });
+  // Comprobante de varias líneas (cuenta, débito, crédito) o el formato corto de una cuenta débito y una crédito
+  const linea = z.object({ cuenta: z.string().regex(/^\d{4,10}$/), debito: z.coerce.number().min(0).default(0), credito: z.coerce.number().min(0).default(0) });
+  const d = z.object({ fecha: z.string(), concepto: z.string().trim().min(3).max(200), centroCosto: z.string().max(40).optional().default(''),
+    documento: z.string().trim().max(40).optional().default(''), terceroDoc: z.string().trim().max(20).optional().default(''), tercero: z.string().trim().max(120).optional().default(''),
+    lineas: z.array(linea).min(2).max(60).optional(),
+    debito: z.string().optional(), credito: z.string().optional(), valor: z.coerce.number().positive().optional() }).parse(req.body);
+  let lineas;
+  if (d.lineas) {
+    if (d.lineas.some(l => l.debito > 0 && l.credito > 0)) throw new ErrorHttp(400, 'Cada línea lleva débito o crédito, no los dos');
+    lineas = d.lineas.map(l => [l.cuenta, Math.round(l.debito) - Math.round(l.credito)]);
+  } else {
+    if (!d.debito || !d.credito || !d.valor) throw new ErrorHttp(400, 'Escriba las líneas del comprobante');
+    lineas = [[d.debito, d.valor], [d.credito, -d.valor]];
+  }
+  const fecha = parseFecha(d.fecha);
+  if (!fecha) throw new ErrorHttp(400, 'Fecha inválida');
+  const a = await cont.postear(req.empresaId, { fecha, concepto: d.concepto, centroCosto: d.centroCosto, documento: d.documento,
+    terceroDoc: d.terceroDoc.replace(/\D/g, ''), tercero: d.tercero, origen: 'MAN', usuario: req.usuario._id, lineas });
   await auditar(req, 'asiento_manual', { entidad: 'Asiento', entidadId: a._id, detalle: { numero: a.numero } });
   res.status(201).json(a);
 });

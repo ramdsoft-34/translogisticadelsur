@@ -207,3 +207,21 @@ test('Anular la factura libera los viajes', async () => {
   const lista = await s.conta.get(`/api/gestion/contabilidad/facturas/viajes?cliente=${s.cliente}&desde=2026-10-01&hasta=2026-10-31`);
   assert.equal(lista.body.filas.length, 3);
 });
+
+test('Comprobante contable de varias líneas con tercero; el formato corto sigue sirviendo', async () => {
+  const ok = await s.conta.post('/api/gestion/contabilidad/asientos', { fecha: '2026-10-28', concepto: 'Pago de arriendo y servicios', documento: 'CC-77',
+    terceroDoc: '12.345.678', tercero: 'Inmobiliaria Sur', lineas: [{ cuenta: '5120', debito: 800000 }, { cuenta: '5135', debito: 150000 }, { cuenta: '1110', credito: 950000 }] });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  assert.equal(ok.body.lineas.length, 3);
+  assert.equal(ok.body.terceroDoc, '12345678');
+  assert.equal(ok.body.documento, 'CC-77');
+  const descuadre = await s.conta.post('/api/gestion/contabilidad/asientos', { fecha: '2026-10-28', concepto: 'No cuadra',
+    lineas: [{ cuenta: '5120', debito: 100 }, { cuenta: '1110', credito: 90 }] });
+  assert.equal(descuadre.status, 400);
+  const doble = await s.conta.post('/api/gestion/contabilidad/asientos', { fecha: '2026-10-28', concepto: 'Línea doble',
+    lineas: [{ cuenta: '5120', debito: 100, credito: 100 }, { cuenta: '1110', credito: 0 }] });
+  assert.equal(doble.status, 400);
+  const corto = await s.conta.post('/api/gestion/contabilidad/asientos', { fecha: '2026-10-28', concepto: 'Formato corto', debito: '5195', credito: '1105', valor: 5000 });
+  assert.equal(corto.status, 201, JSON.stringify(corto.body));
+  assert.equal((await s.consulta.post('/api/gestion/contabilidad/asientos', { fecha: '2026-10-28', concepto: 'Sin permiso', debito: '5195', credito: '1105', valor: 5000 })).status, 403);
+});

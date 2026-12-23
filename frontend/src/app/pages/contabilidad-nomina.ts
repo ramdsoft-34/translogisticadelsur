@@ -1,6 +1,6 @@
 // Contabilidad fase 4: empleados y nómina (aportes, provisiones, pago, planilla PILA, desprendibles y nómina electrónica),
 // activos fijos con depreciación y venta o baja, y cierre contable del año. Pestaña «Nómina y activos» de Contabilidad.
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../core/api.service';
 import { Auth } from '../core/auth.service';
@@ -22,9 +22,11 @@ const iso = (v: any) => (v ? String(v).slice(0, 10) : '');
   imports: [FormsModule, Icono, Modal, Moneda, Confirmar, VisorPdf, ...FORMATOS],
   template: `
     <app-visor-pdf #visor />
-    <div class="segmentos" style="margin-bottom:12px">
-      @for (s of secciones; track s[0]) { <button type="button" [class.activo]="seccion() === s[0]" (click)="ir(s[0])">{{ s[1] }}</button> }
-    </div>
+    @if (secciones().length > 1) {
+      <div class="segmentos" style="margin-bottom:12px">
+        @for (s of secciones(); track s[0]) { <button type="button" [class.activo]="seccion() === s[0]" (click)="ir(s[0])">{{ s[1] }}</button> }
+      </div>
+    }
 
     @switch (seccion()) {
       @case ('empleados') {
@@ -220,8 +222,10 @@ export class NominaCont {
   // La nómina (salarios, datos personales y bancarios) solo la ve quien tiene permiso de nómina
   readonly puedeVerNomina = this.auth.tiene(P.NOMINA_VER);
   readonly gestNomina = this.auth.tiene(P.NOMINA_GESTIONAR);
-  readonly secciones: [Seccion, string][] = ([['empleados', 'Empleados'], ['nomina', 'Nómina'], ['activos', 'Activos fijos'], ['cierre', 'Cierre del año']] as [Seccion, string][])
-    .filter(([k]) => this.puedeVerNomina || (k !== 'empleados' && k !== 'nomina'));
+  // «nomina»: empleados, nómina y activos fijos · «cierre»: solo el cierre contable del año (va en Configuración → Cierres)
+  readonly vista = input<'nomina' | 'cierre'>('nomina');
+  readonly secciones = computed(() => (this.vista() === 'cierre' ? [['cierre', 'Cierre del año']] as [Seccion, string][]
+    : ([['empleados', 'Empleados'], ['nomina', 'Nómina'], ['activos', 'Activos fijos']] as [Seccion, string][]).filter(([k]) => this.puedeVerNomina || k === 'activos')));
   readonly vida: Record<string, number> = { 1540: 120, 1524: 120, 1528: 60 };
   readonly seccion = signal<Seccion>(this.puedeVerNomina ? 'nomina' : 'activos');
   readonly trabajando = signal(false);
@@ -233,8 +237,8 @@ export class NominaCont {
   periodo = mesActual(); mesDep = mesActual(); anioCierre = new Date().getFullYear() - 1;
   pn: any = { smmlv: 1750905, auxilioTransporte: 249095, exoneradaAportes: true, prefijoDocumentoSoporte: 'DS' };
 
+  ngOnInit() { if (this.vista() === 'cierre') this.seccion.set('cierre'); this.cargar(); }
   constructor() {
-    this.cargar();
     this.api.get<any>('/gestion/contabilidad/parametros').then(p => { this.pn = { smmlv: p.smmlv, auxilioTransporte: p.auxilioTransporte, exoneradaAportes: p.exoneradaAportes, prefijoDocumentoSoporte: p.prefijoDocumentoSoporte }; }).catch(() => {});
   }
   ir(s: Seccion) { this.seccion.set(s); this.cargar(); }
