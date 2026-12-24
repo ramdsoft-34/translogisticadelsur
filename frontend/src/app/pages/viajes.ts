@@ -66,10 +66,15 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
       <div><h1>Viajes</h1><p class="sutil">{{ descripcionPeriodo() }}</p></div>
       <div class="acciones">
         <app-menu-acciones texto="Reportes">
-          <button (click)="abrirWhatsapp()"><app-icono nombre="enviar" [tam]="16" />Reporte por WhatsApp<small>Mensaje por cliente con los viajes seleccionados</small></button>
           <button (click)="descargar()"><app-icono nombre="descargar" [tam]="16" />Exportar Excel o PDF<small>General, por empresa o por placa</small></button>
         </app-menu-acciones>
         @if (puedeRegistrar) { <button (click)="bodegaAbierto.set(true)" title="Lo que reportan los jefes de bodega por el enlace de WhatsApp"><app-icono nombre="enviar" [tam]="16" />Cargues de bodega</button> }
+        <button class="boton-wa" (click)="abrirWhatsapp()"
+          [title]="porReportar() ? porReportar() + ' viaje(s) del ' + (fechaPorReportar() | dia) + ' sin reportar por WhatsApp' : 'Mensaje por cliente con los viajes del día'"
+          [attr.aria-label]="'Reporte por WhatsApp' + (porReportar() ? ', ' + porReportar() + ' viaje(s) por reportar' : '')">
+          <app-icono nombre="enviar" [tam]="16" />Reporte por WhatsApp
+          @if (porReportar()) { <span class="insignia-wa" aria-hidden="true">{{ porReportar() > 99 ? '99+' : porReportar() }}</span> }
+        </button>
         @if (puedeRegistrar) { <button class="primario" (click)="nuevo()"><app-icono nombre="mas" [tam]="16" />Registrar viaje</button> }
       </div>
     </div>
@@ -315,9 +320,9 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
       </div>
     </app-modal>
 
-    <app-modal titulo="Reporte de vehículos por WhatsApp" [abierto]="waAbierto()" (cerrar)="waAbierto.set(false)" [ancho]="true">
+    <app-modal titulo="Reporte de vehículos por WhatsApp" [abierto]="waAbierto()" (cerrar)="waAbierto.set(false); cargarPorReportar()" [ancho]="true">
       <ng-container [ngTemplateOutlet]="panelWa" [ngTemplateOutletContext]="{ enFormulario: false }" />
-      <ng-container pie><button type="button" (click)="waAbierto.set(false)">Cerrar</button></ng-container>
+      <ng-container pie><button type="button" (click)="waAbierto.set(false); cargarPorReportar()">Cerrar</button></ng-container>
     </app-modal>
 
     <!-- Reporte de WhatsApp: en su propia ventana y como columna derecha de «Registrar viaje» -->
@@ -398,6 +403,14 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
       (quitar)="quitarElegido($event)" (aplicado)="trasAccionMasiva($event)" />
     <app-plantillas-whatsapp [abierto]="plantillasAbierto()" [fecha]="waFecha" (cerrar)="plantillasAbierto.set(false)" (cambiadas)="cargarPlantillas()" />`,
   styles: [`
+    .boton-wa { position: relative; border-color: color-mix(in srgb, #25d366 55%, var(--gris-3, #d0d5dd)); color: #128c4b; font-weight: 600; }
+    .boton-wa:hover:not(:disabled) { background: color-mix(in srgb, #25d366 10%, transparent); border-color: #25d366; }
+    :host-context([data-tema="oscuro"]) .boton-wa { color: #4ade80; }
+    .insignia-wa { position: absolute; top: -8px; right: -8px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+      background: #dc2626; color: #fff; font-size: 11.5px; font-weight: 700; line-height: 20px; text-align: center;
+      box-shadow: 0 0 0 2px var(--fondo, #fff); font-variant-numeric: tabular-nums; animation: insignia-entra .25s ease-out; }
+    @keyframes insignia-entra { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .insignia-wa { animation: none; } }
     .col-sel { width: 36px; } .col-sel input { width: 18px; height: 18px; min-height: 0; cursor: pointer; }
     tr.elegido td { background: var(--primario-claro, #FFF8E1); }
     .barra-seleccion { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); width: min(760px, calc(100vw - 32px)); z-index: 40; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between;
@@ -642,9 +655,17 @@ export class Viajes {
   }
 
   // Filtros nuevos: primera página
-  cargar() { return this.lista.recargar(); }
+  cargar() { this.cargarPorReportar(); return this.lista.recargar(); }
   // Datos que cambiaron (guardar, eliminar, cambios de otros usuarios): la misma página, al día
-  actualizar() { return this.lista.refrescar(); }
+  actualizar() { this.cargarPorReportar(); return this.lista.refrescar(); }
+
+  // Viajes del día sin reportar por WhatsApp: el número pequeño del botón (se actualiza en vivo con cada cambio)
+  readonly porReportar = signal(0);
+  readonly fechaPorReportar = signal(hoyIso());
+  cargarPorReportar() {
+    const fecha = this.filtro.hasta || hoyIso();
+    this.api.get<any>('/viajes/por-reportar', { fecha }).then(r => { this.fechaPorReportar.set(fecha); this.porReportar.set(r.cantidad || 0); }).catch(() => {});
+  }
 
   estadoTexto(e: string) { return ESTADOS_VIAJE[e] || e; }
   claseEstado(e: string) { return ({ manifestado: 'marca', cumplido: 'ok', anulado: 'error', remesa: 'alerta' } as Record<string, string>)[e] || ''; }
@@ -1045,6 +1066,7 @@ export class Viajes {
     try {
       await this.api.post('/viajes/reporte-whatsapp/marcar', { viajes: m.viajes });
       this.avisos.ok(`${m.cliente}: ${m.cantidad} vehículo(s) marcados como reportados`);
+      this.cargarPorReportar();
       this.cargarWhatsapp(); this.actualizar();
     } catch (e) { this.avisos.error(e); }
   }

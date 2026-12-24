@@ -175,9 +175,13 @@ test('Reporte de WhatsApp con la estructura del Excel y valores en pesos', async
   assert.equal(decodeURIComponent(m.enlace.split('text=')[1]), m.texto);
   // El 10/10 ya estaba reportado en el Excel: no se repite
   assert.equal((await s.a.get('/api/viajes/reporte-whatsapp?fecha=2026-10-10')).body.mensajes.length, 0);
+  // Número del botón «Reporte por WhatsApp»: viajes del día sin reportar
+  assert.equal((await s.a.get('/api/viajes/por-reportar?fecha=2026-10-11')).body.cantidad, 1);
+  assert.equal((await s.a.get('/api/viajes/por-reportar?fecha=2026-10-10')).body.cantidad, 0);
   // Marcar como reportado
   const mk = await s.a.post('/api/viajes/reporte-whatsapp/marcar', { viajes: m.viajes });
   assert.equal(mk.body.marcados, 1);
+  assert.equal((await s.a.get('/api/viajes/por-reportar?fecha=2026-10-11')).body.cantidad, 0, 'al reportar, el número baja');
   assert.equal((await s.a.get('/api/viajes/reporte-whatsapp?fecha=2026-10-11')).body.mensajes.length, 0);
   // Con número del cliente, el enlace va directo al chat (+57)
   const cli = (await s.a.get('/api/maestros/clientes')).body.find(c => c.nombre === 'Dulces & Dulces');

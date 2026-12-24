@@ -308,6 +308,13 @@ r.get('/reporte-whatsapp', permitir(P.VIAJES_VER), async (req, res) => {
   });
 });
 
+// Cuántos viajes del día faltan por reportar por WhatsApp (el número del botón «Reporte por WhatsApp» en Viajes)
+r.get('/por-reportar', permitir(P.VIAJES_VER), async (req, res) => {
+  const fecha = parseFecha(req.query.fecha) || hoyColombia();
+  const cantidad = await Viaje.countDocuments(deEmpresa(req, { fecha, estado: { $ne: 'anulado' }, 'reporteWhatsapp.fecha': null }));
+  res.json({ fecha, cantidad });
+});
+
 // Vista previa de una plantilla en edición con los viajes de la fecha (no guarda nada).
 r.post('/reporte-whatsapp/vista-previa', permitir(P.VIAJES_VER), async (req, res) => {
   const d = z.object({ fecha: z.string().optional(), plantilla: plantillaSchema.partial({ nombre: true }), unificarAuxiliar: z.boolean().optional().default(false) }).parse(req.body);
