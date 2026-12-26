@@ -349,3 +349,6 @@ input[type="search"] { -webkit-appearance: none; }
 
 /* Marca de campo obligatorio en los formularios */
 .obligatorio { color: var(--rojo); font-weight: 700; }
+
+/* El botón del asistente sube cuando hay una barra fija abajo (viajes seleccionados) */
+body:has(.barra-seleccion) app-asistente-chat .flotante { bottom: 92px; }

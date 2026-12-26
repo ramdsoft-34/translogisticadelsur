@@ -336,6 +336,9 @@ type Pestana = 'rndc' | 'reglas' | 'correo' | 'whatsapp' | 'logo-empresa' | 'log
     .barra-guardar.pendiente { background: var(--primario-claro); border-color: var(--primario-borde); }`],
 })
 export class Configuracion {
+  // El asistente puede abrir otra pestaña estando ya en esta página
+  ngOnChanges() { if (this.lista && this.tab()) this.ir(this.tab() as Pestana); }
+  private lista = false;
   private api = inject(Api);
   readonly auth = inject(Auth);
   private avisos = inject(Avisos);
@@ -386,7 +389,7 @@ export class Configuracion {
 
   // Pestaña inicial desde el enlace (p. ej. Importar datos → ?tab=importar)
   readonly tab = input<Pestana | ''>('');
-  ngOnInit() { this.clave.cargarEstado(true); const t = this.tab(); this.ir(t && ['rndc', 'reglas', 'correo', 'whatsapp', 'logo-empresa', 'logo', 'carnets', 'seguros', 'rastreo', 'usuarios', 'autorizaciones', 'importar', 'auditoria'].includes(t) ? t as Pestana : this.pestana()); }
+  ngOnInit() { this.lista = true; this.clave.cargarEstado(true); const t = this.tab(); this.ir(t && ['rndc', 'reglas', 'correo', 'whatsapp', 'logo-empresa', 'logo', 'carnets', 'seguros', 'rastreo', 'usuarios', 'autorizaciones', 'importar', 'auditoria'].includes(t) ? t as Pestana : this.pestana()); }
 
   constructor() {
     this.api.get<any>('/rndc/catalogos').then(c => this.naturaleza.set(Object.entries(c.naturaleza))).catch(() => {});

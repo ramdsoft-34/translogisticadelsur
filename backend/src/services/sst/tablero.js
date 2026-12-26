@@ -1,5 +1,6 @@
 // Tablero de SG-SST y PESV: todo calculado con datos reales. Lo que no tiene datos sale vacío, nunca con números de ejemplo.
 // Los porcentajes de estándares mínimos y PESV son los de la última autoevaluación del responsable (no se calculan).
+import { deActivos } from '../usoMaestros.js';
 import { SstColaborador, SstFormato } from '../../models/sst.js';
 import { datosEmpresa } from './datos.js';
 import { vencimientosSst } from './vencimientos.js';
@@ -20,7 +21,7 @@ export async function tablero(empresaId, ahora = new Date()) {
     insp.delMes(empresaId).catch(() => null),
     cap.listar(empresaId, anio, ahora),
     cap.proximas(empresaId, 3, ahora),
-    SstColaborador.find({ empresa: empresaId, activo: { $ne: false } }).select('tipo').lean(),
+    SstColaborador.find({ empresa: empresaId, activo: { $ne: false } }).select('tipo tercero').lean().then((l) => deActivos(empresaId, l)),
     SstFormato.countDocuments({ empresa: empresaId, estado: 'final', updatedAt: { $gte: inicioMes } }),
     incidentes(empresaId, 'recibido').catch(() => ({ usaApp: false, items: [] })),
   ]);

@@ -35,7 +35,7 @@ export async function listar(empresaId, { q = '', tipo = '', inactivos = false }
   const f = { empresa: empresaId, ...(tipo ? { tipo } : {}), ...(inactivos ? {} : { activo: { $ne: false } }) };
   const lista = await SstColaborador.find(f).select('-epp.firma').lean();
   const terceros = new Map((await Tercero.find({ empresa: empresaId, _id: { $in: lista.map((c) => c.tercero) } }).select(CAMPOS_TERCERO).lean()).map((t) => [String(t._id), t]));
-  let filas = lista.map((c) => { const t = terceros.get(String(c.tercero)); return t ? resumen(c, t) : null; }).filter(Boolean);
+  let filas = lista.map((c) => { const t = terceros.get(String(c.tercero)); return t && (inactivos || t.activo !== false) ? resumen(c, t) : null; }).filter(Boolean);
   if (q) {
     const re = new RegExp(escapar(q.trim()), 'i');
     filas = filas.filter((x) => re.test(x.nombre) || re.test(x.documento) || re.test(x.placa));

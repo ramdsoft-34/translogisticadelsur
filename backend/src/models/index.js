@@ -317,7 +317,9 @@ const terceroSchema = new Schema({
   placas: { type: [String], default: [] }, placaPrincipal: str({ uppercase: true }),
   banco: { entidad: str(), tipoCuenta: str(), cuenta: str() },
   roles: { type: [String], default: [] },
-  activo: { type: Boolean, default: true },
+  // activo: false = histórico (se conserva y se puede buscar, pero no sale en las listas). ultimoUso: último viaje,
+  // manifiesto o remesa donde apareció (services/usoMaestros.js); null = sin movimientos registrados
+  activo: { type: Boolean, default: true }, ultimoUso: fecha,
   // Registro repetido que se unió a otro (queda archivado: no sale en listas, pero lo radicado lo sigue encontrando)
   unidoA: { type: Schema.Types.ObjectId, ref: 'Tercero', default: null }, unidoEn: fecha,
   rndc: { type: sincronizacion, default: () => ({}) },
@@ -327,6 +329,9 @@ terceroSchema.index({ empresa: 1, tipoId: 1, numId: 1, 'sede.codigo': 1 }, { uni
 // Índices de listas según la regla ESR de MongoDB (igualdad → orden → rango) y con el mismo orden que usa la consulta,
 // para que la página salga del índice sin ordenar en memoria.
 terceroSchema.index({ empresa: 1, nombres: 1, apellido1: 1, _id: 1 });
+// Activos / históricos, en el orden de la lista (primero los activos)
+terceroSchema.index({ empresa: 1, activo: -1, nombres: 1, apellido1: 1, _id: 1 });
+terceroSchema.index({ empresa: 1, ultimoUso: -1 });
 // Una persona (cédula, pasaporte…) no se repite en la empresa; con NIT sí, una por sede
 terceroSchema.pre('save', async function () {
   if (this.tipoId === 'N' || (!this.isNew && !this.isModified('numId') && !this.isModified('tipoId'))) return;
@@ -356,12 +361,14 @@ const vehiculoSchema = new Schema({
   propietario: idTercero(), tenedor: idTercero(),
   conductorHabitual: { type: Schema.Types.ObjectId, ref: 'Tercero', default: null },
   titularHabitual: { type: Schema.Types.ObjectId, ref: 'Tercero', default: null },
-  activo: { type: Boolean, default: true },
+  activo: { type: Boolean, default: true }, ultimoUso: fecha,   // igual que en Tercero
   rndc: { type: sincronizacion, default: () => ({}) },
   surTrack: { choferId: str(), vinculado: fecha },   // conductor de Sur Track que usa este vehículo
 }, { timestamps: true });
 vehiculoSchema.plugin(tenantPlugin);
 vehiculoSchema.index({ empresa: 1, placa: 1 }, { unique: true });
+vehiculoSchema.index({ empresa: 1, activo: -1, placa: 1 });
+vehiculoSchema.index({ empresa: 1, ultimoUso: -1 });
 
 // ── Viaje (bitácora + documentos RNDC del viaje) ────────────────────────────
 const documentoRndc = new Schema({
@@ -646,6 +653,7 @@ const auditoriaSchema = new Schema({
 }, { timestamps: { createdAt: true, updatedAt: false }, minimize: false });
 auditoriaSchema.index({ empresa: 1, createdAt: -1, seq: -1 });
 auditoriaSchema.index({ cadena: 1, seq: 1 }, { unique: true });
+auditoriaSchema.index({ usuario: 1, accion: 1, seq: -1 });   // conversación de cada usuario con el asistente
 // Registro de solo inserción: se bloquea cualquier modificación o borrado desde la aplicación.
 for (const op of ['updateOne', 'updateMany', 'findOneAndUpdate', 'replaceOne', 'findOneAndReplace', 'deleteOne', 'deleteMany', 'findOneAndDelete']) {
   auditoriaSchema.pre(op, function () { throw new Error('La auditoría no se puede modificar ni borrar'); });

@@ -137,7 +137,8 @@ export async function sincronizarMaestros(empresaId, buffer, { aplicar = false, 
     // Lo que el Excel trae y estaba inactivo vuelve a quedar activo
     await Promise.all([
       Cliente.updateMany({ empresa: E, activo: false, _id: { $in: clientes.filter(d => x.clientes.has(normalizar(d.nombre))).map(d => d._id) } }, { $set: { activo: true } }),
-      Vehiculo.updateMany({ empresa: E, activo: false, placa: { $in: [...x.placas.keys()] } }, { $set: { activo: true } }),
+      // Los históricos sin ningún movimiento siguen en históricos aunque el Excel los traiga
+      Vehiculo.updateMany({ empresa: E, activo: false, ultimoUso: { $ne: null }, placa: { $in: [...x.placas.keys()] } }, { $set: { activo: true } }),
     ]);
   }
   const resumen = (o) => Object.fromEntries(Object.entries(o).map(([k, l]) => [k, { total: l.length, ejemplos: muestra(l) }]));

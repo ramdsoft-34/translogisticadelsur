@@ -14,6 +14,7 @@ import { normalizar, parseFecha } from '../../utils/texto.js';
 import { leerLibro, filas, txt, num } from '../importacion/excel.js';
 import { pdfABuffer } from '../reportes/comun.js';
 import { imagenDeDataUrl } from '../reportes/manifiesto.js';
+import { registrarUso } from '../usoMaestros.js';
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 const CAMPOS = ['fecha', 'zona', 'peso', 'manifiesto', 'conductor', 'placa', 'remesa', 'costo'];
@@ -346,6 +347,7 @@ export async function guardar(empresaId, clienteId, buffer, { modo = 'omitir', s
     if (actual) { await RemesaDulces.updateOne({ _id: actual._id, empresa: empresaId }, { $set: d }); reemplazados += 1; }
     else { await RemesaDulces.create({ empresa: empresaId, vpl: x.vpl, ...d }); nuevos += 1; }
   }
+  await registrarUso(empresaId, aGuardar, { fechaDe: (x) => parseFecha(x.fecha), origen: 'Remesas' });
   // Los de antes de la fase 12 que no se reemplazan (omitidos o ya impresos) igual quedan de este cliente
   const adoptar = lista.filter(x => x.legado && x.estado !== 'conflicto' && !aGuardar.includes(x)).map(x => x.vpl);
   if (adoptar.length) await RemesaDulces.updateMany({ empresa: empresaId, cliente: null, vpl: { $in: adoptar } }, { $set: { cliente: clienteId } });

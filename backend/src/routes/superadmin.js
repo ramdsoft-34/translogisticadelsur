@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { Empresa, Usuario, Auditoria, Viaje, PlataformaWhatsapp } from '../models/index.js';
 import { autenticar, permitir, ErrorHttp } from '../middleware/auth.js';
 import { P } from '../config/permisos.js';
-import { auditar, verificarCadena } from '../services/auditoria.js';
+import { auditar, verificarCadena, sinChat } from '../services/auditoria.js';
 import { filtroAuditoria, excelAuditoria } from '../services/reportes/auditoriaExport.js';
 import { claveSegura } from './auth.js';
 import { soloDigitos } from '../utils/texto.js';
@@ -135,7 +135,7 @@ function ambito(req) {
 }
 
 r.get('/auditoria', async (req, res) => {
-  const f = filtroAuditoria(req.query, ambito(req));
+  const f = sinChat(filtroAuditoria(req.query, ambito(req)));
   const p = paginacion(req.query, { porDefecto: 50, maximo: 200 });
   if (p.activa) {
     const { items, total } = await listarPagina(Auditoria, f, p, { orden: { createdAt: -1, seq: -1 }, unico: 'empresa' in f, populate: { path: 'empresa', select: 'nombre' } });

@@ -18,6 +18,7 @@ import { TIPOS_ID_CONDUCTOR, MOTIVOS_REEMPLAZO } from './catalogos.js';
 import { txt, hoyColombia, normalizar, escaparRegex, soloDigitos } from '../../utils/texto.js';
 import { nombreCompleto } from '../../utils/nombres.js';
 import { alCambiarTercero } from '../sincronizarMaestros.js';
+import { registrarUso } from '../usoMaestros.js';
 import { mensajeClaro } from './conocimiento.js';
 
 const BLOQUEO_MS = 3 * 60 * 1000;
@@ -621,6 +622,7 @@ export async function despachar(empresaId, viajeId, clave, usuarioId) {
       if (res.ok && txt(v.numerosManuales?.remesa)) await avanzarConsecutivo(empresa, 'remesa', numR);
       resultado.remesa = doc;
       if (!res.ok) return resultado;
+      await registrarUso(empresaId, v, { origen: `Remesa ${numR}` });
       ctx.REMESA = numR;
     }
 
@@ -639,6 +641,7 @@ export async function despachar(empresaId, viajeId, clave, usuarioId) {
         await Viaje.updateOne({ empresa: empresaId, _id: v._id }, { $set: { manifiesto: radicado, estado: 'manifestado', 'numerosManuales.manifiesto': '', 'anuladoBase.manifiesto': '' } });
         await Contador.updateOne({ empresa: empresa._id, clave: 'manifiesto' }, { $max: { valor: Number(String(radicado.numero).slice(prefijoDe(empresa, 'manifiesto').length)) || 0 } }, { upsert: true });
         resultado.manifiesto = radicado;
+        await registrarUso(empresaId, v, { origen: `Manifiesto ${radicado.numero}` });
         return resultado;
       }
     }
@@ -663,6 +666,7 @@ export async function despachar(empresaId, viajeId, clave, usuarioId) {
     }
     await Viaje.updateOne({ empresa: empresaId, _id: v._id }, { $set: { manifiesto: doc, ...(res.ok ? { estado: 'manifestado', 'numerosManuales.manifiesto': '', 'anuladoBase.manifiesto': '' } : {}) } });
     if (res.ok && txt(v.numerosManuales?.manifiesto)) await avanzarConsecutivo(empresa, 'manifiesto', numM);
+    if (res.ok) await registrarUso(empresaId, v, { origen: `Manifiesto ${numM}` });
     resultado.manifiesto = doc;
     return resultado;
   } finally {

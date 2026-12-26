@@ -7,7 +7,7 @@ import { Usuario, Empresa, Auditoria, SesionApp } from '../models/index.js';
 import { env } from '../config/env.js';
 import { autenticar, firmarToken, firmarTokenApp, ponerSesion, quitarSesion, ErrorHttp } from '../middleware/auth.js';
 import { ROLES, permisosDe } from '../config/permisos.js';
-import { auditar } from '../services/auditoria.js';
+import { auditar, sinChat } from '../services/auditoria.js';
 import QRCode from 'qrcode';
 import { nuevoSecreto, verificarTotp, urlOtpauth } from '../services/totp.js';
 import { cifrar, descifrar } from '../utils/cifrado.js';
@@ -138,7 +138,7 @@ r.get('/mi-cuenta', autenticar, async (req, res) => {
     ? await Empresa.findById(req.usuario.empresa).select('nombre nit dv ciudad direccion telefono correo rndc.ambiente rndc.usuario').lean() : null;
   const filtro = { usuario: req.usuario._id, ...(req.usuario.empresa ? { empresa: req.usuario.empresa } : {}) };
   const [actividad, ultimoCambioClave, fallidos30] = await Promise.all([
-    Auditoria.find(filtro).sort({ createdAt: -1 }).limit(15).select('accion resultado createdAt ip entidad detalle').lean(),
+    Auditoria.find(sinChat(filtro)).sort({ createdAt: -1 }).limit(15).select('accion resultado createdAt ip entidad detalle').lean(),
     Auditoria.findOne({ ...filtro, accion: 'cambiar_clave' }).sort({ createdAt: -1 }).select('createdAt').lean(),
     Auditoria.countDocuments({ ...filtro, accion: 'login_fallido', createdAt: { $gte: new Date(Date.now() - 30 * 86400000) } }),
   ]);

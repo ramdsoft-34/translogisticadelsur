@@ -17,7 +17,7 @@ import { nombreTercero } from '../core/modelos';
         <ul class="lista" [id]="idCampo + '-lista'" role="listbox">
           @for (t of opciones(); track t._id; let i = $index) {
             <li role="option" [class.activa]="i === indice()" [attr.aria-selected]="i === indice()" (mousedown)="elegir(t)">
-              <span class="nom">{{ nombre(t) }}<small>{{ t.tipoId }} {{ t.numId }}</small></span>
+              <span class="nom">{{ nombre(t) }}<small>{{ t.tipoId }} {{ t.numId }}@if (t.activo === false) { <span class="inactivo" title="Está en históricos: vuelve a activos al guardar">Inactivo</span> }</small></span>
               @if (t.placas?.length) { <span class="placas">@for (p of t.placas; track p) { <span class="placa">{{ p }}</span> }</span> }</li>
           } @empty { <li class="nada">{{ buscando() ? 'Buscando…' : 'Sin resultados' }}</li> }
         </ul>
@@ -37,6 +37,7 @@ import { nombreTercero } from '../core/modelos';
     li .nom { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
     li .placas { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; }
     li .placa { font-size: 12px; font-weight: 650; padding: 1px 6px; border-radius: 5px; background: var(--primario-claro, #fff3c4); border: 1px solid var(--gris-2); }
+    li .inactivo { margin-left: 6px; padding: 0 6px; border-radius: 5px; font-size: 11px; font-weight: 650; background: var(--gris-15); color: var(--gris-6); }
     li.activa, li:hover { background: var(--primario-claro); }
     li.nada { color: var(--gris-5); cursor: default; }
   `],
@@ -85,7 +86,7 @@ export class BuscarTercero {
   private async buscar(q: string) {
     this.buscando.set(true);
     try {
-      this.opciones.set(await this.api.get<any[]>('/maestros/terceros', { q, rol: this.rol(), activos: 1, limite: 20, ...(this.conPlacas() ? { conPlacas: 1 } : {}) }));
+      this.opciones.set(await this.api.get<any[]>('/maestros/terceros', { q, rol: this.rol(), activos: 1, ...(q ? { incluirInactivos: true } : {}), limite: 20, ...(this.conPlacas() ? { conPlacas: 1 } : {}) }));
       this.indice.set(0);
     } catch { this.opciones.set([]); } finally { this.buscando.set(false); }
   }

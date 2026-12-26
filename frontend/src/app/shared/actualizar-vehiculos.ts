@@ -198,7 +198,7 @@ export class ActualizarVehiculos {
 
   private async contar() {
     if (this.esTercero()) return;
-    try { const r = await this.api.get<any>('/maestros/vehiculos', { pagina: 1, limite: 1 }); this.info.set({ total: r.total }); } catch { /* opcional */ }
+    try { const r = await this.api.get<any>('/maestros/vehiculos', { pagina: 1, limite: 1, incluirInactivos: true }); this.info.set({ total: r.total }); } catch { /* opcional */ }
   }
 
   buscarPlacas() {
@@ -206,7 +206,7 @@ export class ActualizarVehiculos {
     const q = this.placa.trim();
     if (q.length < 2) return;
     this.temporizador = setTimeout(async () => {
-      const r = await this.api.get<any>('/maestros/vehiculos', { q, pagina: 1, limite: 10 }).catch(() => null);
+      const r = await this.api.get<any>('/maestros/vehiculos', { q, pagina: 1, limite: 10, incluirInactivos: true }).catch(() => null);
       this.sugerencias.set((r?.items || []).map((v: any) => v.placa));
     }, 200);
   }

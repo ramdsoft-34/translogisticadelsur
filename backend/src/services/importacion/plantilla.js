@@ -20,6 +20,7 @@ import { normalizar, nombrePropio, soloDigitos } from '../../utils/texto.js';
 import { leerLibro, filas, txt, entero, num, fecha, fechaHoraTexto, partirNombre, buscadorMunicipios, camposFaltantes } from './excel.js';
 import { variablesTercero, variablesVehiculo, huella } from '../rndc/documentos.js';
 import { importarGestion } from './gestion.js';
+import { registrarUso } from '../usoMaestros.js';
 
 const NIT_CORBETA = '8909009431';
 const telefonoValido = (t) => { const d = soloDigitos(t); return d && !/^0+$/.test(d) && !/^9+$/.test(d) ? d : ''; };
@@ -406,6 +407,7 @@ export async function importarPlantillaViajes(empresaId, buffer, { usuario = nul
     nuevosVi.push(v);
   }
   if (nuevosVi.length) await Viaje.insertMany(nuevosVi, { ordered: false });
+  await registrarUso(E, nuevosVi, { fechaDe: (v) => v.fecha, origen: 'Importación de la plantilla' });
   await fijarMinimo(E, 'viaje', maxNumero);
   res.viajes = { nuevos: nuevosVi.length, conManifiestoRndc: conRndc, historicos: nuevosVi.length - conRndc, sinConductorEnMaestro: sinConductor };
   if (sinConductor) res.avisos.push(`${sinConductor} viaje(s) sin conductor identificado en los maestros: conservan el nombre escrito en la bitácora.`);

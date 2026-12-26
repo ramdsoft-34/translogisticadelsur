@@ -9,6 +9,7 @@ import { ErrorHttp } from '../../middleware/auth.js';
 import { txt } from '../../utils/texto.js';
 import { nombreCompleto } from '../../utils/nombres.js';
 import { contenido } from './relaciones.js';
+import { registrarUso } from '../usoMaestros.js';
 import { directorioConductores, prepararIndices, reservar } from './remesasDulces.js';
 
 export const PESO_RARO = 50000;   // kg: más que eso en un viaje urbano suele ser un error al escribirlo
@@ -112,6 +113,7 @@ export async function generarDesdeRelacion(empresaId, relId, elegidos) {
       archivo: `Relación ${p.relacion.numero}`, viaje: x.viaje });
     creadas.push({ _id: doc._id, remesa: doc.remesa, viaje: x.numero });
   }
+  await registrarUso(empresaId, lista, { fechaDe: (x) => new Date(`${x.fecha}T00:00:00Z`), origen: 'Remesas' });
   return { nuevos: creadas.length, sinVpl: lista.filter(x => !x.vpl).length, remesas: creadas,
     desde: creadas[0]?.remesa, hasta: creadas.at(-1)?.remesa, sinCedula: [...new Set(lista.filter(x => !x.cedula).map(x => x.conductor))] };
 }

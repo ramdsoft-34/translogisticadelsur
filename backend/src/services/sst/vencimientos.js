@@ -59,7 +59,7 @@ export async function vencimientosSst(empresaId, { dias = 30, kmPreoperacional =
     }
   }
 
-  const terceros = new Map((await Tercero.find({ empresa: empresaId, _id: { $in: colaboradores.map((c) => c.tercero) } }).select('nombres apellido1 apellido2').lean())
+  const terceros = new Map((await Tercero.find({ empresa: empresaId, activo: { $ne: false }, _id: { $in: colaboradores.map((c) => c.tercero) } }).select('nombres apellido1 apellido2').lean())
     .map((t) => [String(t._id), nombreTercero(t)]));
   for (const c of colaboradores) {
     const nombre = terceros.get(String(c.tercero));

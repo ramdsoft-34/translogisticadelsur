@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { permitir, ErrorHttp } from '../middleware/auth.js';
 import { P } from '../config/permisos.js';
 import { auditar } from '../services/auditoria.js';
+import { registrarUso } from '../services/usoMaestros.js';
 import { RemesaDulces, Empresa, Cliente } from '../models/index.js';
 import * as R from '../services/gestion/remesasDulces.js';
 import * as RR from '../services/gestion/remesasRelacion.js';
@@ -147,6 +148,7 @@ r.put('/remesas/:id', gestionar, async (req, res) => {
   for (const [k, v] of Object.entries(resto)) if (v !== undefined) x[k] = k === 'fecha' ? (R.fechaValida(v) || x.fecha) : k === 'cedula' ? v.replace(/\D/g, '') : k === 'placa' ? v.replace(/[\s-]/g, '').toUpperCase() : v;
   if (d.remesa !== undefined) x.remesaNum = d.remesa ? Number(d.remesa) : null;
   await x.save();
+  await registrarUso(req.empresaId, x, { req, origen: `Remesa ${x.remesa || ''}`.trim() });
   if (d.remesa) await Empresa.updateOne({ _id: req.empresaId, 'remesaFormato.siguiente': { $lte: Number(d.remesa) } }, { $set: { 'remesaFormato.siguiente': Number(d.remesa) + 1 } });
   await auditar(req, 'remesa_editar', { entidad: 'RemesaDulces', entidadId: x._id, detalle: { vpl: x.vpl, ...d } });
   res.json(x);

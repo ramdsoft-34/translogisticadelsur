@@ -7,6 +7,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Auth } from '../core/auth.service';
 import { RndcClave } from '../core/rndc-clave.service';
 import { Icono } from '../shared/icono';
+import { AsistenteChatComponent } from '../shared/asistente-chat';
 import { TemaService } from '../core/tema.service';
 import { MODULOS, OTRAS, Pagina } from '../core/navegacion';
 
@@ -20,7 +21,7 @@ const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 // - Buscador de páginas (Ctrl + K).
 @Component({
   selector: 'app-layout',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono, AsistenteChatComponent],
   host: { '[class.suelto]': '!fijo()' },
   template: `
     <a class="saltar" href="#contenido">Saltar al contenido</a>
@@ -87,6 +88,8 @@ const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 
     @if (navegando()) { <div class="barra-navegacion" role="progressbar" aria-label="Cargando la página"></div> }
     <main id="contenido"><router-outlet /></main>
+    <!-- Se descarga aparte, cuando la página ya está lista -->
+    @if (!u()?.debeCambiarClave) { @defer (on idle) { <app-asistente-chat /> } }
 
     <!-- Buscador de páginas (Ctrl + K) -->
     @if (buscador()) {
@@ -177,7 +180,7 @@ const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 
     .barra-navegacion { position: fixed; inset: 0 0 auto 0; height: 3px; z-index: 1000; background: var(--primario); transform-origin: left; animation: navegar 1.2s ease-out infinite; }
     @keyframes navegar { from { transform: scaleX(0); } to { transform: scaleX(1); opacity: .35; } }
-    main { margin-left: var(--ancho-lateral); padding: 28px 32px 56px; animation: entrar .22s ease-out; }
+    main { margin-left: var(--ancho-lateral); padding: 28px 32px 92px; animation: entrar .22s ease-out; }
     main > :not(router-outlet) { display: block; max-width: var(--ancho-pagina); margin-left: auto; margin-right: auto; }
     @keyframes entrar { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
@@ -250,7 +253,7 @@ const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
       .lateral { z-index: calc(var(--z-cabecera) + 2); width: min(300px, 86vw); transform: translateX(-100%); transition: transform .22s ease-out; box-shadow: var(--sombra-menu); }
       .lateral.abierto { transform: none; }
       .solo-movil { display: inline-flex; }
-      main { margin-left: 0; padding: 18px 14px 40px; }
+      main { margin-left: 0; padding: 18px 14px 84px; }
     }
     @media (prefers-reduced-motion: reduce) { .lateral, .lateral * { transition: none !important; } }
   `],

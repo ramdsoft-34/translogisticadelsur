@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { EnVivo } from '../core/en-vivo.service';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -18,6 +18,7 @@ import { TraerRndc } from '../shared/traer-rndc';
 import { ActualizarVehiculos } from '../shared/actualizar-vehiculos';
 import { Paginador } from '../shared/paginador';
 import { ListaServidor } from '../shared/lista-servidor';
+import { EstadoMaestro, FiltroHistoricos } from '../shared/filtro-historicos';
 import { mensajeError } from '../core/api.service';
 import { VistaRndc } from '../shared/vista-rndc';
 import { CuentaAppConductor } from '../shared/cuenta-app-conductor';
@@ -45,7 +46,7 @@ const placasDe = (t: string) => [...new Set(String(t || '').toUpperCase().split(
 
 @Component({
   selector: 'app-terceros',
-  imports: [FormsModule, Modal, Icono, MenuAcciones, SelectorMunicipio, ImportarExcel, TraerRndc, ActualizarVehiculos, Paginador, VistaRndc, CuentaAppConductor, DuplicadosTerceros, ...FORMATOS],
+  imports: [FormsModule, Modal, Icono, MenuAcciones, SelectorMunicipio, ImportarExcel, TraerRndc, ActualizarVehiculos, Paginador, VistaRndc, CuentaAppConductor, DuplicadosTerceros, FiltroHistoricos, ...FORMATOS],
   template: `
     <div class="pagina-cab">
       <div><h1>Conductores y terceros</h1><p class="sutil">Conductores, titulares, propietarios, tenedores y destinatarios que se registran en el RNDC.</p></div>
@@ -75,16 +76,16 @@ const placasDe = (t: string) => [...new Set(String(t || '').toUpperCase().split(
       <div class="campo crece"><label for="t-q">Buscar</label><input id="t-q" type="search" placeholder="Nombre o número de documento" [(ngModel)]="q" (input)="buscarDiferido()" /></div>
       <div class="campo"><label for="t-rndc">En el RNDC</label><select id="t-rndc" [(ngModel)]="rndc" (change)="cargar()"><option value="">Todos</option>
         <option value="enviado">Registrados</option><option value="importado">Importados sin confirmar</option><option value="error">Con error</option><option value="sin_enviar">Sin registrar</option></select></div>
-      <div class="campo"><label for="t-act">Estado</label><select id="t-act" [(ngModel)]="activos" (change)="cargar()"><option value="">Todos</option>
-        <option value="1">Activos</option><option value="0">Inactivos</option></select></div>
+      <div class="campo"><span class="etiqueta" style="font-size:12px;color:var(--gris-5)">Estado</span><app-filtro-historicos tipo="terceros" [(estado)]="estado" (cambio)="cambiarEstado()" /></div>
     </div>
+    @if (avisoHistoricos()) { <p class="sutil" style="margin:-4px 0 12px">{{ avisoHistoricos() }}</p> }
     <div class="tabla-caja">
       <table>
         <thead><tr><th>Documento</th><th>Nombre</th>@if (verSede()) { <th>Sede RNDC</th> }<th>Roles</th><th>Celular</th>@if (verLicencia()) { <th>Licencia vence</th> }<th>RNDC</th><th></th></tr></thead>
         <tbody>
           @for (t of lista(); track t._id) {
             <tr [class.sutil]="!t.activo">
-              <td>{{ t.tipoId }} {{ t.numId }}</td><td><strong>{{ nombre(t) }}</strong>@if (!t.activo) { <span class="chip">inactivo</span> }
+              <td>{{ t.tipoId }} {{ t.numId }}</td><td><strong>{{ nombre(t) }}</strong>@if (!t.activo) { <span class="chip sin-punto" style="margin-left:8px" title="Sin movimientos recientes: vuelve a activos al usarlo en un viaje">Histórico</span> }
                 @if (t.edad !== null && t.edad !== undefined) { <small class="sutil"> · {{ t.edad }} años</small> }
                 @if (t.placaPrincipal) { <small class="sutil"> · {{ t.placaPrincipal }}</small> }</td>
               @if (verSede()) {
@@ -97,6 +98,10 @@ const placasDe = (t: string) => [...new Set(String(t || '').toUpperCase().split(
               }
               <td><span class="chip" [class]="chip(t.rndc?.estado)" [title]="t.rndc?.mensaje || ''">{{ estadoRndc(t.rndc?.estado) }}</span></td>
               <td><div class="acciones" style="justify-content:flex-end">
+                @if (puedeEditar) {
+                  <button class="pequeno" (click)="alternarActivo(t)" [disabled]="cambiandoEstado() === t._id" [title]="t.activo ? 'Deja de salir en la lista; no se borra' : 'Vuelve a la lista de activos'">
+                    {{ t.activo ? 'Pasar a histórico' : 'Activar' }}</button>
+                }
                 <button class="pequeno" (click)="editar(t)">{{ puedeEditar ? 'Editar' : 'Ver' }}</button>
                 @if (appConductores() && t.roles.includes('conductor') && t.tipoId === 'C') {
                   <button class="pequeno" (click)="cuentaApp.abrir(t)" title="Cuenta del conductor en la app Sur Track"><app-icono nombre="ubicacion" [tam]="15" />App</button>
@@ -106,7 +111,7 @@ const placasDe = (t: string) => [...new Set(String(t || '').toUpperCase().split(
             </tr>
           } @empty {
             @if (cargando()) { @for (i of [1, 2, 3]; track i) { <tr><td colspan="8"><span class="esqueleto"></span></td></tr> } }
-            @else { <tr><td colspan="8" class="vacio"><strong>Sin resultados</strong>Pruebe con otro nombre o documento.</td></tr> }
+            @else { <tr><td colspan="8" class="vacio"><strong>Sin resultados</strong>{{ estado() === 'inactivos' ? 'No hay históricos con esos datos.' : 'Pruebe con otro nombre o documento.' }}</td></tr> }
           }
         </tbody>
       </table>
@@ -270,7 +275,7 @@ export class Terceros {
   readonly tipos = Object.entries(TIPOS_ID);
   // Lista por páginas desde el servidor (filtros conservados al cambiar de página; al filtrar, primera página)
   readonly listaPag = new ListaServidor<any>({
-    pedir: (p) => this.api.get<any>('/maestros/terceros', { q: this.q, rol: this.rol, rndc: this.rndc, activos: this.activos, ...p }),
+    pedir: (p) => this.api.get<any>('/maestros/terceros', { q: this.q, rol: this.rol, rndc: this.rndc, estado: this.estadoPedido(), ...p }),
     alError: (e) => this.avisos.error(e),
   });
   readonly lista = this.listaPag.items;
@@ -301,11 +306,27 @@ export class Terceros {
   buscarDiferido() { clearTimeout(this.temporizador); this.temporizador = setTimeout(() => this.cargar(), 300); }
 
   rndc = '';
-  activos = '';
+  // Activos (por defecto) o históricos. Al buscar desde «Activos» también salen los históricos, marcados.
+  readonly estado = signal<EstadoMaestro>('activos');
+  private filtroH = viewChild.required(FiltroHistoricos);
+  readonly cambiandoEstado = signal('');
+  readonly avisoHistoricos = signal('');
+  private estadoPedido() { return this.estado() === 'activos' && this.q.trim() ? '' : this.estado(); }
+  cambiarEstado() { this.listaPag.limpiar(); this.cargar(); }
+  async alternarActivo(t: any) {
+    this.cambiandoEstado.set(t._id);
+    if (await this.filtroH().cambiar(t._id, !t.activo, nombreTercero(t))) await this.refrescarLista();
+    this.cambiandoEstado.set('');
+  }
+  private alDiaHistoricos() {
+    setTimeout(() => this.filtroH().contar({ rol: this.rol }));
+    this.avisoHistoricos.set(this.estado() === 'inactivos' ? 'Sin movimientos en los últimos 6 meses. No se borran: vuelven a activos al usarlos en un viaje, manifiesto o remesa.'
+      : this.q.trim() ? 'La búsqueda incluye los históricos; salen después de los activos.' : '');
+  }
   irRol(rol: string) { this.rol = rol; this.listaPag.limpiar(); this.cargar(); }
   // Filtros nuevos: primera página. Datos que cambiaron (guardar, RNDC, otros usuarios): la misma página al día.
-  cargar() { return this.listaPag.recargar(); }
-  refrescarLista() { return this.listaPag.refrescar(); }
+  cargar() { this.alDiaHistoricos(); return this.listaPag.recargar(); }
+  refrescarLista() { this.alDiaHistoricos(); return this.listaPag.refrescar(); }
 
   vencida(f: string) { return new Date(f) < new Date(); }
   chip(e: string) { return ({ enviado: 'ok', error: 'error' } as Record<string, string>)[e] || 'alerta'; }

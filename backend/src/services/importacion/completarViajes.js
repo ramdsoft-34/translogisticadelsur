@@ -12,6 +12,7 @@ import { variablesEnviadas } from '../rndc/operaciones.js';
 import { bloqueadosPorRelacion } from '../gestion/relaciones.js';
 import { normalizar, txt } from '../../utils/texto.js';
 import { nombreCompleto } from '../../utils/nombres.js';
+import { registrarUso } from '../usoMaestros.js';
 
 const palabras = (s) => normalizar(s).split(' ').filter((p) => p.length > 1);
 const nombreDe = (t) => nombreCompleto(t);
@@ -113,6 +114,8 @@ export async function completarViajes(empresaId, { aplicar = false } = {}) {
     const ops = cambios.flatMap(({ _id, set }) => Object.entries(set).map(([k, val]) => ({
       updateOne: { filter: { empresa: empresaId, _id, ...(k === 'conductorNombre' ? {} : { [k]: k === 'codDestino' ? { $in: ['', null] } : null }) }, update: { $set: { [k]: val } } } })));
     await Viaje.bulkWrite(ops, { ordered: false });
+    const fechas = new Map(viajes.map((v) => [String(v._id), v.fecha]));
+    await registrarUso(empresaId, cambios.map((c) => ({ ...c.set, _id: c._id })), { fechaDe: (x) => fechas.get(String(x._id)), origen: 'Completar viajes' });
   }
   return { revisados: viajes.length, viajesConCambios: cambios.length, cambios: cuenta, aplicado: !!aplicar, pendientes };
 }
@@ -122,5 +125,6 @@ export async function ponerConductor(empresaId, viajeId, conductorId) {
   const t = await Tercero.findOne({ empresa: empresaId, _id: conductorId }).select('_id nombres apellido1 apellido2').lean();
   if (!t) return { ok: false, error: 'El conductor no existe en esta empresa' };
   const r = await Viaje.updateOne({ empresa: empresaId, _id: viajeId, conductor: null }, { $set: { conductor: t._id, conductorNombre: nombreDe(t) } });
+  if (r.modifiedCount) await registrarUso(empresaId, { conductor: t._id }, { origen: 'Conductor de un viaje' });
   return r.modifiedCount ? { ok: true } : { ok: false, error: 'El viaje ya tiene conductor o no existe' };
 }

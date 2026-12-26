@@ -26,6 +26,9 @@ export class Api {
   put<T>(url: string, body: unknown = {}) {
     return firstValueFrom(this.http.put<T>(this.base + url, body));
   }
+  patch<T>(url: string, body: unknown = {}) {
+    return firstValueFrom(this.http.patch<T>(this.base + url, body));
+  }
   delete<T>(url: string) {
     return firstValueFrom(this.http.delete<T>(this.base + url));
   }

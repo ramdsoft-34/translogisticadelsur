@@ -25,6 +25,7 @@ import { bloqueoCambio, bloqueoDocumento, exigirSinDocumento, soporteVigente } f
 import { exigirNoFacturado, bloqueadosPorRelacion } from '../services/gestion/relaciones.js';
 import { datosSeguro, limiteSeguro } from '../services/gestion/seguros.js';
 import { nombreCompleto } from '../utils/nombres.js';
+import { registrarUso } from '../services/usoMaestros.js';
 
 const r = Router();
 r.use(autenticar, soloEmpresa);
@@ -425,6 +426,7 @@ r.post('/', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
     creadoPor: req.usuario._id, actualizadoPor: req.usuario._id });
   // Sin manifiesto del RNDC: el soporte interno es obligatorio y se numera al registrar
   await asegurarSoporte(req.empresaId, v._id);
+  await registrarUso(req.empresaId, v, { req, origen: `Viaje N° ${numero}` });
   await auditar(req, 'crear_viaje', { entidad: 'Viaje', entidadId: v._id, detalle: { numero, placa: v.placa, destino: v.destino } });
   if (autorizado) {
     await registrarAutorizacion(req.empresaId, autorizado, [v], req.usuario);
@@ -482,6 +484,7 @@ r.put('/:id', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
   v.set({ ...d, actualizadoPor: req.usuario._id });
   await v.save();
   await asegurarSoporte(req.empresaId, v._id);
+  await registrarUso(req.empresaId, v, { req, origen: `Viaje N° ${v.numero}` });
   await auditar(req, 'editar_viaje', { entidad: 'Viaje', entidadId: v._id,
     detalle: { numero: v.numero, cambios: cambios(antes, v.toObject(), Object.keys(d)) } });
   res.json(presentar(await Viaje.findOne(deEmpresa(req, { _id: v._id })).populate(POBLAR(req)).lean()));
@@ -621,7 +624,7 @@ r.post('/masivo', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
   const resumen = (l) => l.map(({ _c, _v, ...resto }) => resto);
   if (d.simular) return res.json({ aplicables: resumen(aplicables), omitidos, noEncontrados: ids.length - viajes.length });
 
-  const aplicados = []; const fallidos = [];
+  const aplicados = []; const fallidos = []; const editados = [];
   for (const a of aplicables) {
     try {
       if (a._c.eliminar) {
@@ -632,12 +635,14 @@ r.post('/masivo', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
         const antes = a._v.toObject();
         a._v.set({ ...a._c.set, actualizadoPor: req.usuario._id });
         await a._v.save();
+        editados.push(a._v);
         if (a._c.set.requiereManifiesto === false || a._v.soporteInterno?.mc) await asegurarSoporte(req.empresaId, a._v._id);
         await auditar(req, 'editar_viaje', { entidad: 'Viaje', entidadId: a._v._id, detalle: { numero: a.numero, masivo: d.accion, cambios: cambios(antes, a._v.toObject(), Object.keys(a._c.set)) } });
       }
       aplicados.push({ _id: a._id, numero: a.numero, cambio: a.cambio, eliminado: !!a._c.eliminar });
     } catch (e) { fallidos.push({ _id: a._id, numero: a.numero, motivo: e.message }); }
   }
+  await registrarUso(req.empresaId, editados, { req, origen: 'Cambio de varios viajes' });
   res.json({ aplicados, fallidos, omitidos });
 });
 

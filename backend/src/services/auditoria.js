@@ -6,6 +6,13 @@
 import crypto from 'node:crypto';
 import { Auditoria } from '../models/index.js';
 
+// Conversación con el asistente de ayuda. Va en la auditoría (sin colección propia), pero no se mezcla con ella en
+// pantalla: solo la ve su dueño en el chat. Sí cuenta en la cadena de integridad y sale en la exportación.
+export const CHAT = { MENSAJE: 'ASISTENTE_MENSAJE', LIMPIAR: 'ASISTENTE_LIMPIAR' };
+const ACCIONES_CHAT = Object.values(CHAT);
+export const sinChat = (filtro) => ({ ...filtro, accion: filtro.accion
+  ? (ACCIONES_CHAT.includes(filtro.accion) ? { $in: [] } : filtro.accion) : { $nin: ACCIONES_CHAT } });
+
 const claveCadena = (empresa) => (empresa ? String(empresa) : 'global');
 
 // Serialización estable (claves ordenadas) para que el hash no dependa del orden.
@@ -73,9 +80,10 @@ function limpiarDetalle(d) {
 }
 
 // Registra una acción. `empresa` null solo para acciones globales del SuperAdmin.
+// Devuelve el registro guardado (null si no se pudo): lo usa quien necesita confirmar que quedó, como el asistente.
 export async function auditar(req, accion, { entidad = '', entidadId = '', detalle = {}, empresa, resultado = 'exito', usuario } = {}) {
   try {
-    await insertar({
+    return await insertar({
       empresa: empresa !== undefined ? empresa : (req?.empresaId || null),
       usuario: usuario !== undefined ? usuario : (req?.usuario?._id || null),
       usuarioNombre: req?.usuario?.nombre || detalle?.email || '',
@@ -85,6 +93,7 @@ export async function auditar(req, accion, { entidad = '', entidadId = '', detal
     });
   } catch (e) {
     console.error('No se pudo auditar:', e.message);
+    return null;
   }
 }
 

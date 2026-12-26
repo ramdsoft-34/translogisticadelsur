@@ -23,6 +23,7 @@ import sst from './routes/sst.js';
 import avisosConductores from './routes/avisosConductores.js';
 import appVersion from './routes/appVersion.js';
 import eventos from './routes/eventos.js';
+import asistente from './routes/asistente.js';
 import { avisarCambios } from './services/eventos.js';
 import bodega, { publico as bodegaPublico } from './routes/bodega.js';
 
@@ -69,6 +70,7 @@ export function crearApp() {
   app.use('/api/sst', sst);
   app.use('/api/carnets', carnets);
   app.use('/api/avisos-conductores', avisosConductores);
+  app.use('/api/asistente', asistente);
   app.use('/api/admin/app-version', appVersion);
 
   app.use(noEncontrado);

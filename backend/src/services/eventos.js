@@ -18,7 +18,7 @@ export function suscribir(empresaId, fn) {
 
 // Middleware: al terminar una petición que modifica datos, avisa qué recurso cambió (viajes, rndc, maestros…)
 const METODOS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const IGNORAR = new Set(['auth', 'eventos']);
+const IGNORAR = new Set(['auth', 'eventos', 'asistente']);
 export function avisarCambios(req, res, next) {
   if (!METODOS.has(req.method)) return next();
   res.on('finish', () => {

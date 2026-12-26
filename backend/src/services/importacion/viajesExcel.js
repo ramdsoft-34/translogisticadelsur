@@ -16,6 +16,7 @@ import { valoresDesdeTarifa } from '../calculos.js';
 import { asegurarMesAbierto } from '../gestion/cierre.js';
 import { soporteInterno } from '../gestion/soporteInterno.js';
 import { nombreCompleto } from '../../utils/nombres.js';
+import { registrarUso } from '../usoMaestros.js';
 
 // [título, campo, obligatoria, ayuda, otros títulos que se aceptan]
 export const COLUMNAS_VIAJES = [
@@ -243,7 +244,7 @@ export async function analizarViajes(empresaId, buffer, { cliente: clienteDefect
 /** Registra los viajes elegidos. Cada uno se valida de nuevo; los repetidos solo con confirmación. */
 export async function registrarViajes(empresaId, usuario, filasElegidas) {
   const empresa = await Empresa.findById(empresaId).lean();
-  const creados = []; const fallidos = [];
+  const creados = []; const fallidos = []; const usados = [];
   for (const x of filasElegidas) {
     try {
       const fechaV = new Date(`${x.fecha}T00:00:00Z`);
@@ -282,10 +283,13 @@ export async function registrarViajes(empresaId, usuario, filasElegidas) {
       });
       // Sin manifiesto del RNDC: soporte interno numerado, como al registrar (sin enviarlo por WhatsApp: es un viaje pasado)
       if (v.requiereManifiesto === false) await soporteInterno(empresa, v._id);
+      usados.push(v);
       creados.push({ fila: x.fila, numero, _id: v._id });
     } catch (e) {
       fallidos.push({ fila: x.fila, error: e.message || String(e) });
     }
   }
+  // Son viajes de días pasados: cuenta la fecha de cada viaje, no la de la importación
+  await registrarUso(empresaId, usados, { fechaDe: (v) => v.fecha, origen: 'Importación de viajes' });
   return { creados, fallidos };
 }

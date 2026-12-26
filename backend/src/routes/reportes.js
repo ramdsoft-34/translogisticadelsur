@@ -9,7 +9,7 @@ import { manifiestoExpedido, remesaExpedida } from '../services/documentos/exped
 import { pdfGuardado, cabecerasDocumento } from '../services/documentos/guardados.js';
 import { libroExcel, nuevoPdf, encabezadoPdf, tablaPdf, numerarPaginas, pdfABuffer } from '../services/reportes/comun.js';
 import { parseFecha, fmtFecha, fmtMiles } from '../utils/texto.js';
-import { auditar, verificarCadena } from '../services/auditoria.js';
+import { auditar, verificarCadena, sinChat } from '../services/auditoria.js';
 import { filtroAuditoria, excelAuditoria } from '../services/reportes/auditoriaExport.js';
 import { saldoViaje, utilidadViaje } from '../services/calculos.js';
 import { nombreCompleto } from '../utils/nombres.js';
@@ -149,7 +149,7 @@ r.get('/liquidacion/:id.pdf', permitir(P.LIQUIDACION_VER), async (req, res) => {
 // ── Auditoría de la empresa ─────────────────────────────────────────────────
 r.get('/auditoria', permitir(P.AUDITORIA_VER), async (req, res) => {
   const p = paginacion(req.query, { porDefecto: 50, maximo: 200 });
-  const f = filtroAuditoria(req.query, { empresa: req.empresaId });
+  const f = sinChat(filtroAuditoria(req.query, { empresa: req.empresaId }));
   if (p.activa) {
     const { items, total } = await listarPagina(Auditoria, f, p, { orden: { createdAt: -1, seq: -1 }, unico: true });
     return res.json(pagina(items, total, p));

@@ -204,7 +204,8 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
         <div>
           <input id="v-placa" name="placa" list="lista-placas" [(ngModel)]="f.placa" (input)="buscarPlacas(f.placa)" (change)="sugerirPorPlaca(); revisarDocumentos()"
             [disabled]="bloqueado()" required style="text-transform:uppercase" placeholder="ABC123" />
-          <datalist id="lista-placas">@for (x of placas(); track x._id) { <option [value]="x.placa"></option> }</datalist>
+          <datalist id="lista-placas">@for (x of placas(); track x._id) { <option [value]="x.placa" [label]="x.activo === false ? x.placa + ' · Inactivo' : x.placa"></option> }</datalist>
+          @if (placaInactiva()) { <small>Inactivo: al guardar el viaje vuelve a la lista de activos.</small> }
           @if (placasConductor().length > 1 && !bloqueado()) {
             <div class="placas-conductor" role="group" aria-label="Placas del conductor">
               @for (p of placasConductor(); track p) { <button type="button" class="pequeno" [class.primario]="f.placa === p" (click)="usarPlaca(p)">{{ p }}</button> }
@@ -861,11 +862,13 @@ export class Viajes {
       anticipo: t.anticipoHabitual, pesoKg: t.pesoKg || f.pesoKg }));
   }
 
+  // La placa escrita está en históricos
+  placaInactiva() { const p = String(this.form().placa || '').toUpperCase().replace(/[\s-]/g, ''); return this.placas().some(x => x.placa === p && x.activo === false); }
   buscarPlacas(q: string) {
     clearTimeout(this.temporizadorPlacas);
     if (!q || q.length < 2) return;
     this.temporizadorPlacas = setTimeout(async () => {
-      this.placas.set(await this.api.get<any[]>('/maestros/vehiculos', { q, activos: 1, limite: 15 }).catch(() => []));
+      this.placas.set(await this.api.get<any[]>('/maestros/vehiculos', { q, activos: 1, incluirInactivos: true, limite: 15 }).catch(() => []));
     }, 200);
   }
 

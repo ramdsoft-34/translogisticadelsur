@@ -30,6 +30,7 @@ import { disponibilidad as disponibilidadIa } from '../services/rndc/ia.js';
 import { esAplicable } from '../services/rndc/conocimiento.js';
 import { TIPOS_MANIFIESTO } from '../services/rndc/documentos.js';
 import { nombreCompleto } from '../utils/nombres.js';
+import { registrarUso } from '../services/usoMaestros.js';
 
 const r = Router();
 r.use(autenticar, soloEmpresa);
@@ -386,6 +387,7 @@ r.put('/viajes/:id/datos', operar, async (req, res) => {
   v.set({ ...d, actualizadoPor: req.usuario._id });
   await v.save();
   if (d.requiereManifiesto === false) await asegurarSoporte(req.empresaId, v._id);
+  await registrarUso(req.empresaId, v, { req, origen: `Manifiesto del viaje N° ${v.numero}` });
   await auditar(req, 'editar_viaje_rndc', { entidad: 'Viaje', entidadId: v._id, detalle: { numero: v.numero, cambios: cambios(antes, v.toObject(), Object.keys(d)) } });
   res.json(await op.vistaPrevia(req.empresaId, v._id));
 });

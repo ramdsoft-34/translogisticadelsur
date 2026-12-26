@@ -2,6 +2,7 @@
 // Es una sugerencia con su motivo: la calificación final la confirma el responsable del SG-SST, que es quien firma.
 // Lo que la plataforma no puede saber (política firmada, matriz legal escrita, curso de 50 horas…) no se sugiere.
 // Fuentes: Datos y membrete, Colaboradores, Flota, Capacitaciones, Formatos, Planillas y Preoperacional (app de conductores).
+import { deActivos } from '../usoMaestros.js';
 import { Vehiculo } from '../../models/index.js';
 import { SstEmpresa, SstColaborador, SstVehiculo, SstCapacitacion, SstFormato } from '../../models/sst.js';
 import { SstActividad } from '../../models/sstPlanes.js';
@@ -74,8 +75,9 @@ export async function datosVigencia(empresaId, vigencia, ahora = new Date()) {
     SstVehiculo.find({ empresa: empresaId }).select('vehiculo historial.tipo historial.fecha').lean(),
     SstActividad.find({ empresa: empresaId, anio: vigencia, origen: 'norma' }).select('clave estado fecha').lean(),
     SstActividad.find({ empresa: empresaId, origen: 'mejora' }).select('estado fecha').lean(),
-    SstColaborador.find({ empresa: empresaId, activo: { $ne: false } }).select('examenes epp.firmadoEn').lean(),
+    SstColaborador.find({ empresa: empresaId, activo: { $ne: false } }).select('tercero examenes epp.firmadoEn').lean(),
   ]);
+  const activos = await deActivos(empresaId, colaboradores);
   const actividades = {};
   // Solo cuenta lo que ya debía estar hecho a la fecha (lo que vence más adelante no es incumplimiento)
   for (const a of acts.filter((x) => x.estado === 'hecha' || new Date(x.fecha) <= hasta)) { const ob = a.clave.split('@')[0]; actividades[ob] ||= { total: 0, hechas: 0 }; actividades[ob].total += 1; if (a.estado === 'hecha') actividades[ob].hechas += 1; }
@@ -100,7 +102,7 @@ export async function datosVigencia(empresaId, vigencia, ahora = new Date()) {
     responsable: r0.responsableSst || '', licencia: r0.licenciaSst || '', planillas: pl, actas,
     capacitaciones: { programadas: caps.length, vencidas: caps.filter((k) => new Date(k.fecha) <= hasta).length,
       ejecutadas: caps.filter((k) => k.ejecutada).length, induccion: caps.filter((k) => k.ejecutada && /inducci/i.test(k.tema)).length },
-    personas: { total: colaboradores.length, conExamen: colaboradores.filter(vigente).length },
+    personas: { total: activos.length, conExamen: activos.filter(vigente).length },
     eppFirmados: eppForm + eppPerfil, inspecciones: inspForm + preop,
     mantenimiento: { vehiculos: ids.size, conPreventivo }, simulacros, actividades,
     mejora: { total: mejora.length, abiertasVencidas: mejora.filter((x) => ['pendiente', 'en_curso'].includes(x.estado) && new Date(x.fecha) < ahora).length },

@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { EnVivo } from '../core/en-vivo.service';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../core/api.service';
@@ -15,6 +15,7 @@ import { TraerRndc } from '../shared/traer-rndc';
 import { ActualizarVehiculos } from '../shared/actualizar-vehiculos';
 import { Paginador } from '../shared/paginador';
 import { ListaServidor } from '../shared/lista-servidor';
+import { EstadoMaestro, FiltroHistoricos } from '../shared/filtro-historicos';
 import { mensajeError } from '../core/api.service';
 import { BuscarTercero } from '../shared/buscar-tercero';
 import { VistaRndc } from '../shared/vista-rndc';
@@ -30,7 +31,7 @@ const vacio = () => ({
 
 @Component({
   selector: 'app-vehiculos',
-  imports: [FormsModule, Modal, Icono, MenuAcciones, ImportarExcel, TraerRndc, ActualizarVehiculos, Paginador, BuscarTercero, VistaRndc, ...FORMATOS],
+  imports: [FormsModule, Modal, Icono, MenuAcciones, ImportarExcel, TraerRndc, ActualizarVehiculos, Paginador, BuscarTercero, VistaRndc, FiltroHistoricos, ...FORMATOS],
   template: `
     <div class="pagina-cab">
       <div><h1>Vehículos</h1><p class="sutil">Vehículos y remolques con sus documentos. Los códigos (configuración, marca, línea…) son los de las tablas del RNDC.</p></div>
@@ -55,20 +56,24 @@ const vacio = () => ({
         <option value="vehiculo">Vehículos</option><option value="remolque">Remolques</option></select></div>
       <div class="campo"><label for="v-so">SOAT</label><select id="v-so" [(ngModel)]="soat" (change)="cargar()"><option value="">Todos</option>
         <option value="vencido">Vencido</option><option value="por_vencer">Vence en 30 días</option><option value="sin">Sin datos</option></select></div>
-      <div class="campo"><label for="v-act">Estado</label><select id="v-act" [(ngModel)]="activos" (change)="cargar()"><option value="">Todos</option>
-        <option value="1">Activos</option><option value="0">Inactivos</option></select></div></div>
+      <div class="campo"><span class="etiqueta" style="font-size:12px;color:var(--gris-5)">Estado</span><app-filtro-historicos tipo="vehiculos" [(estado)]="estado" (cambio)="cambiarEstado()" /></div></div>
+    @if (avisoHistoricos()) { <p class="sutil" style="margin:-4px 0 12px">{{ avisoHistoricos() }}</p> }
     <div class="tabla-caja">
       <table>
         <thead><tr><th>Placa</th><th>Clase</th><th>Config.</th><th>Conductor habitual</th><th>SOAT vence</th><th>Tecnomecánica</th><th>RNDC</th><th></th></tr></thead>
         <tbody>
           @for (v of lista(); track v._id) {
             <tr [class.sutil]="!v.activo">
-              <td><span class="placa">{{ v.placa }}</span></td><td>{{ v.clase === 'remolque' ? 'Remolque' : 'Vehículo' }}</td><td>{{ v.configuracionNombre || v.configuracion }}</td>
+              <td><span class="placa">{{ v.placa }}</span>@if (!v.activo) { <span class="chip sin-punto" style="margin-left:8px" title="Sin movimientos recientes: vuelve a activos al usarlo en un viaje">Histórico</span> }</td><td>{{ v.clase === 'remolque' ? 'Remolque' : 'Vehículo' }}</td><td>{{ v.configuracionNombre || v.configuracion }}</td>
               <td>{{ nombre(v.conductorHabitual) }}</td>
               <td><span [class.chip]="vencida(v.soat?.vence)" [class.error]="vencida(v.soat?.vence)">{{ v.soat?.vence | dia }}</span></td>
               <td><span [class.chip]="vencida(v.venceTecnomecanica)" [class.error]="vencida(v.venceTecnomecanica)">{{ v.venceTecnomecanica | dia }}</span></td>
               <td><span class="chip" [class]="chip(v.rndc?.estado)" [title]="v.rndc?.mensaje || ''">{{ estadoRndc(v.rndc?.estado) }}</span></td>
               <td><div class="acciones" style="justify-content:flex-end">
+                @if (puedeEditar) {
+                  <button class="pequeno" (click)="alternarActivo(v)" [disabled]="cambiandoEstado() === v._id" [title]="v.activo ? 'Deja de salir en la lista; no se borra' : 'Vuelve a la lista de activos con su propietario, tenedor y titular'">
+                    {{ v.activo ? 'Pasar a histórico' : 'Activar' }}</button>
+                }
                 <button class="pequeno" (click)="editar(v)">{{ puedeEditar ? 'Editar' : 'Ver' }}</button>
                 @if (puedeRndc) { <button class="pequeno" (click)="enviar(v)" [disabled]="trabajando()"><app-icono nombre="enviar" [tam]="15" />RNDC</button> }
               </div></td>
@@ -191,7 +196,7 @@ export class Vehiculos {
   sincronizar = false;
   // Lista por páginas desde el servidor (filtros conservados al cambiar de página; al filtrar, primera página)
   readonly listaPag = new ListaServidor<any>({
-    pedir: (p) => this.api.get<any>('/maestros/vehiculos', { q: this.q, clase: this.clase, soat: this.soat, activos: this.activos, ...p }),
+    pedir: (p) => this.api.get<any>('/maestros/vehiculos', { q: this.q, clase: this.clase, soat: this.soat, estado: this.estadoPedido(), ...p }),
     alError: (e) => this.avisos.error(e),
   });
   readonly lista = this.listaPag.items;
@@ -251,10 +256,26 @@ export class Vehiculos {
 
   clase = '';
   soat = '';
-  activos = '';
+  // Activos (por defecto) o históricos. Al buscar una placa desde «Activos» también salen las históricas, marcadas.
+  readonly estado = signal<EstadoMaestro>('activos');
+  private filtroH = viewChild.required(FiltroHistoricos);
+  readonly cambiandoEstado = signal('');
+  readonly avisoHistoricos = signal('');
+  private estadoPedido() { return this.estado() === 'activos' && this.q.trim() ? '' : this.estado(); }
+  cambiarEstado() { this.listaPag.limpiar(); this.cargar(); }
+  async alternarActivo(v: any) {
+    this.cambiandoEstado.set(v._id);
+    if (await this.filtroH().cambiar(v._id, !v.activo, v.placa)) await this.refrescarLista();
+    this.cambiandoEstado.set('');
+  }
+  private alDiaHistoricos() {
+    setTimeout(() => this.filtroH().contar({ clase: this.clase }));
+    this.avisoHistoricos.set(this.estado() === 'inactivos' ? 'Sin movimientos en los últimos 6 meses. No se borran: vuelven a activos, con su propietario, tenedor y titular, al usarlos en un viaje, manifiesto o remesa.'
+      : this.q.trim() ? 'La búsqueda incluye los históricos; salen después de los activos.' : '');
+  }
   // Filtros nuevos: primera página. Datos que cambiaron (guardar, RNDC, otros usuarios): la misma página al día.
-  cargar() { return this.listaPag.recargar(); }
-  refrescarLista() { return this.listaPag.refrescar(); }
+  cargar() { this.alDiaHistoricos(); return this.listaPag.recargar(); }
+  refrescarLista() { this.alDiaHistoricos(); return this.listaPag.refrescar(); }
 
   vencida(f: string) { return !!f && new Date(f) < new Date(); }
   chip(e: string) { return ({ enviado: 'ok', error: 'error' } as Record<string, string>)[e] || 'alerta'; }

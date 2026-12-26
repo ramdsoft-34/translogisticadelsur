@@ -30,6 +30,7 @@ import { avisarLiquidacion } from '../services/rastreo/surtrack.js';
 import { avisarDocumentosApp } from '../services/rastreo/documentosApp.js';
 import { prepararEnvio as prepararWhatsapp, descartarEnvios as descartarWhatsapp } from '../services/whatsappBusiness.js';
 import { nombreCompleto } from '../utils/nombres.js';
+import { registrarUso } from '../services/usoMaestros.js';
 import { programarEnvios as programarEnviosCorreo } from '../services/correo.js';
 import * as compras from '../services/gestion/compras.js';
 import rutasCompras from './contabilidadCompras.js';
@@ -745,6 +746,7 @@ r.post('/relaciones/masivo', permitir(P.VIAJES_REGISTRAR), async (req, res) => {
     await registrarAutorizacion(req.empresaId, autorizado, creados, req.usuario);
     await auditar(req, 'autorizar_documentos_vencidos', { detalle: { viajes: creados.map(v => v.numero), administrador: autorizado.admin.email, motivo: autorizado.motivo } });
   }
+  await registrarUso(req.empresaId, creados, { req, origen: 'Registro de varios días' });
   await auditar(req, 'registro_masivo', { detalle: { placa, viajes: creados.map(v => v.numero) } });
   res.status(201).json({ creados: creados.map(v => v.numero), omitidos: dias.length - creados.length });
 });
@@ -763,6 +765,7 @@ r.post('/relaciones/copiar/:id', permitir(P.VIAJES_REGISTRAR), async (req, res) 
   const nuevo = await Viaje.create({ ...Object.fromEntries(campos.map(k => [k, v[k]])), empresa: req.empresaId, numero: await sig(req.empresaId, 'viaje'), fecha: f,
     creadoPor: req.usuario._id, actualizadoPor: req.usuario._id });
   await asegurarSoporte(req.empresaId, nuevo._id);
+  await registrarUso(req.empresaId, nuevo, { req, origen: `Viaje N° ${nuevo.numero}` });
   await auditar(req, 'copiar_viaje', { entidad: 'Viaje', entidadId: nuevo._id, detalle: { de: v.numero, a: nuevo.numero } });
   res.status(201).json({ numero: nuevo.numero, _id: nuevo._id });
 });

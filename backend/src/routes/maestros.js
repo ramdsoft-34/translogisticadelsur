@@ -19,6 +19,7 @@ import { nombreCompleto } from '../utils/nombres.js';
 import { libroExcel } from '../services/reportes/comun.js';
 import { alCambiarTercero, alCambiarVehiculo } from '../services/sincronizarMaestros.js';
 import { alUnirTerceros } from '../services/carnets/carnets.js';
+import { reactivarVinculados } from '../services/usoMaestros.js';
 import { buscarDuplicados, unirTerceros, corregirNombres } from '../services/duplicados.js';
 
 const r = Router();
@@ -33,6 +34,21 @@ const buscar = (q) => new RegExp(escaparRegex(String(q || '').trim()), 'i');
 const VOCALES = { a: '[aáàä]', e: '[eéèë]', i: '[iíìï]', o: '[oóòö]', u: '[uúùü]', n: '[nñ]' };
 const buscarSinTildes = (q) => new RegExp(escaparRegex(quitarTildes(String(q || '').trim()).toLowerCase())
   .replace(/[aeioun]/g, c => VOCALES[c]), 'i');
+
+// Activos e históricos (activo: false). Nada se borra: los históricos solo dejan de salir en la lista.
+//   ?estado=activos | inactivos | todos  ·  ?incluirInactivos=true  ·  ?activos=1|0 (forma anterior, la usa la app)
+//   Sin indicar nada: solo activos; al buscar por nombre, documento o placa se busca en todos, primero los activos.
+//   Los selectores (activos=1 con texto y sin página) también encuentran históricos: al guardar el viaje se reactivan.
+function filtrarEstado(req, filtro, conTexto) {
+  const { estado, activos } = req.query;
+  const incluir = ['true', '1'].includes(String(req.query.incluirInactivos || ''));
+  if (estado === 'inactivos' || estado === 'historicos' || (!estado && activos === '0')) filtro.activo = false;
+  else if (estado === 'todos' || incluir) return;
+  else if (estado === 'activos') filtro.activo = true;
+  else if (activos === '1') { if (!conTexto || req.query.pagina !== undefined) filtro.activo = true; }
+  else if (!conTexto) filtro.activo = true;
+}
+const textoBuscado = (req) => String(req.query.buscar || req.query.q || '').trim();
 
 // Paginación opcional: con ?pagina=N responde { total, pagina, limite, items };
 // sin ella conserva la respuesta de arreglo (búsquedas y listas cortas).
@@ -250,17 +266,17 @@ r.get('/terceros', ver, async (req, res) => {
   // Los repetidos ya unidos a otro registro no se listan
   const filtro = deEmpresa(req, { unidoA: null });
   if (req.query.rol) filtro.roles = req.query.rol;
-  if (req.query.activos === '1') filtro.activo = true;
-  if (req.query.activos === '0') filtro.activo = false;
+  const texto = textoBuscado(req);
+  filtrarEstado(req, filtro, !!texto);
   if (req.query.rndc === 'importado') filtro['rndc.mensaje'] = /^Importado/i;
   else if (req.query.rndc === 'enviado') { filtro['rndc.estado'] = 'enviado'; filtro['rndc.mensaje'] = { $not: /^Importado/i }; }
   else if (['error', 'sin_enviar'].includes(req.query.rndc)) filtro['rndc.estado'] = req.query.rndc;
   // Cada palabra escrita debe estar en el nombre, los apellidos o el documento («jose castellano»)
-  const palabras = String(req.query.q || '').trim().split(/\s+/).filter(Boolean).slice(0, 5);
+  const palabras = texto.split(/\s+/).filter(Boolean).slice(0, 5);
   if (palabras.length) filtro.$and = palabras.map(w => { const re = buscarSinTildes(w); return { $or: [{ nombres: re }, { apellido1: re }, { apellido2: re }, { numId: re }] }; });
   if (req.query.conPlacas === '1' && req.query.pagina === undefined) return res.json(await conductoresConPlacas(req, filtro, !palabras.length));
   // Orden con desempate por _id (dos terceros con el mismo nombre no se repiten ni se pierden entre páginas)
-  await listar(req, res, Tercero.find(filtro).sort({ nombres: 1, apellido1: 1, _id: 1 }), Tercero.countDocuments(filtro), x => x.toJSON());
+  await listar(req, res, Tercero.find(filtro).sort({ activo: -1, nombres: 1, apellido1: 1, _id: 1 }), Tercero.countDocuments(filtro), x => x.toJSON());
 });
 // Conductores con sus placas: la del vehículo donde es conductor habitual y la de su último viaje.
 // Sin texto de búsqueda, primero los que manejaron más recientemente.
@@ -277,7 +293,7 @@ async function conductoresConPlacas(req, filtro, recientes) {
       lista = [...lista, ...mas];
     }
   } else {
-    lista = await Tercero.find(filtro).sort({ nombres: 1, apellido1: 1 }).limit(limite);
+    lista = await Tercero.find(filtro).sort({ activo: -1, nombres: 1, apellido1: 1 }).limit(limite);
   }
   const ids = lista.map(t => t._id);
   const [habituales, ultimos] = await Promise.all([
@@ -302,6 +318,41 @@ r.get('/terceros/sedes', ver, async (req, res) => {
   const lista = await Tercero.find(deEmpresa(req, { numId })).select('tipoId numId nombres apellido1 apellido2 sede codMunicipio direccion telefono celular rndc.estado').sort({ 'sede.codigo': 1 }).lean();
   const codigos = lista.filter(t => t.sede?.codigo).map(t => Number(t.sede.codigo)).filter(n => Number.isFinite(n));
   res.json({ sedes: lista, siguiente: String(codigos.length ? Math.max(...codigos) + 1 : 1) });
+});
+// Cuántos hay en cada pestaña (con el mismo rol de la lista)
+r.get('/terceros/conteo', ver, async (req, res) => {
+  const base = deEmpresa(req, { unidoA: null, ...(req.query.rol ? { roles: String(req.query.rol) } : {}) });
+  const [activos, historicos] = await Promise.all([Tercero.countDocuments({ ...base, activo: true }), Tercero.countDocuments({ ...base, activo: false })]);
+  res.json({ activos, historicos });
+});
+r.get('/vehiculos/conteo', ver, async (req, res) => {
+  const base = deEmpresa(req, ['vehiculo', 'remolque'].includes(req.query.clase) ? { clase: req.query.clase } : {});
+  const [activos, historicos] = await Promise.all([Vehiculo.countDocuments({ ...base, activo: true }), Vehiculo.countDocuments({ ...base, activo: false })]);
+  res.json({ activos, historicos });
+});
+
+// Activar o pasar a histórico a mano (no se borra nada)
+const cambioEstado = z.object({ activo: z.boolean() });
+const idValido = (req) => { if (!mongoose.isValidObjectId(req.params.id)) throw new ErrorHttp(400, 'Identificador inválido'); return req.params.id; };
+r.patch('/terceros/:id/estado', editar, async (req, res) => {
+  const { activo } = cambioEstado.parse(req.body);
+  const x = await Tercero.findOne(deEmpresa(req, { _id: idValido(req) })).select('numId nombres apellido1 apellido2 activo unidoA').lean();
+  if (!x) throw new ErrorHttp(404, 'Tercero no encontrado');
+  if (x.unidoA) throw new ErrorHttp(409, 'Este registro repetido ya se unió a otro: use el que se conservó');
+  // Al activarlo a mano cuenta como uso de hoy: la próxima clasificación no lo vuelve a pasar a históricos
+  await Tercero.updateOne(deEmpresa(req, { _id: x._id }), { $set: { activo, ...(activo ? { ultimoUso: new Date() } : {}) } });
+  await auditar(req, activo ? 'activar_tercero' : 'pasar_a_historico_tercero', { entidad: 'Tercero', entidadId: x._id, detalle: { numId: x.numId, nombre: nombreCompleto(x) } });
+  res.json({ _id: x._id, activo });
+});
+r.patch('/vehiculos/:id/estado', editar, async (req, res) => {
+  const { activo } = cambioEstado.parse(req.body);
+  const x = await Vehiculo.findOne(deEmpresa(req, { _id: idValido(req) })).select('placa activo propietario tenedor titularHabitual').lean();
+  if (!x) throw new ErrorHttp(404, 'Vehículo no encontrado');
+  await Vehiculo.updateOne(deEmpresa(req, { _id: x._id }), { $set: { activo, ...(activo ? { ultimoUso: new Date() } : {}) } });
+  // Con el vehículo vuelven su propietario, tenedor y titular, que van en el manifiesto
+  const vinculados = activo ? (await reactivarVinculados(req.empresaId, x)).map(t => ({ _id: t._id, nombre: nombreCompleto(t), numId: t.numId })) : [];
+  await auditar(req, activo ? 'activar_vehiculo' : 'pasar_a_historico_vehiculo', { entidad: 'Vehiculo', entidadId: x._id, detalle: { placa: x.placa, vinculados: vinculados.map(v => `${v.nombre} (${v.numId})`) } });
+  res.json({ _id: x._id, activo, vinculados });
 });
 // «Solo mostrar lo que se enviaría»: variables del RNDC sin guardar ni enviar nada
 r.get('/terceros/:id', ver, async (req, res) => {
@@ -375,15 +426,15 @@ async function validarConductor(req, id) {
 
 r.get('/vehiculos', ver, async (req, res) => {
   const filtro = deEmpresa(req);
-  if (req.query.activos === '1') filtro.activo = true;
-  if (req.query.activos === '0') filtro.activo = false;
+  const texto = textoBuscado(req).replace(/[\s-]/g, '');
+  filtrarEstado(req, filtro, !!texto);
   if (['vehiculo', 'remolque'].includes(req.query.clase)) filtro.clase = req.query.clase;
   const hoy = new Date(); const pronto = new Date(Date.now() + 30 * 86400000);
   if (req.query.soat === 'vencido') filtro['soat.vence'] = { $ne: null, $lt: hoy };
   if (req.query.soat === 'por_vencer') filtro['soat.vence'] = { $gte: hoy, $lte: pronto };
   if (req.query.soat === 'sin') filtro.$or = [{ 'soat.numero': { $in: ['', null] } }, { 'soat.vence': null }];
-  if (req.query.q) filtro.placa = buscar(String(req.query.q).replace(/[\s-]/g, ''));
-  await listar(req, res, Vehiculo.find(filtro).sort({ placa: 1 }).populate(pob(req.empresaId, 'conductorHabitual', 'nombres apellido1 apellido2 numId')).lean(),
+  if (texto) filtro.placa = buscar(texto);
+  await listar(req, res, Vehiculo.find(filtro).sort({ activo: -1, placa: 1 }).populate(pob(req.empresaId, 'conductorHabitual', 'nombres apellido1 apellido2 numId')).lean(),
     Vehiculo.countDocuments(filtro));
 });
 r.post('/vehiculos', editar, async (req, res) => {
