@@ -352,3 +352,30 @@ input[type="search"] { -webkit-appearance: none; }
 
 /* El botón del asistente sube cuando hay una barra fija abajo (viajes seleccionados) */
 body:has(.barra-seleccion) app-asistente-chat .flotante { bottom: 92px; }
+
+/* ── Semáforo del RNDC (Manifiestos): sin cumplir frente al límite del 20 % ── */
+.semaforo { --tono: var(--verde); --tono-claro: var(--verde-claro); --tono-borde: var(--verde-borde); --tono-texto: var(--verde-texto);
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px 26px; align-items: center; margin: 0 0 16px; padding: 14px 18px;
+  border: 1px solid var(--tono-borde); border-radius: var(--radio-l); background: linear-gradient(100deg, var(--tono-claro), var(--gris-0) 46%); box-shadow: var(--sombra); }
+.semaforo.amarillo { --tono: var(--ambar); --tono-claro: var(--ambar-claro); --tono-borde: var(--ambar-borde); --tono-texto: var(--ambar-texto); }
+.semaforo.rojo { --tono: var(--rojo); --tono-claro: var(--rojo-claro); --tono-borde: var(--rojo-borde); --tono-texto: var(--rojo-texto); }
+.semaforo-cifra { display: flex; align-items: center; gap: 14px; color: var(--tono-texto); }
+.semaforo-cifra strong { display: block; font-size: 28px; line-height: 1.1; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.semaforo-nivel { font-size: 12.5px; font-weight: 700; }
+.semaforo-luz { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--tono); box-shadow: 0 0 0 5px var(--tono-claro), 0 0 0 6px var(--tono-borde); }
+.semaforo-texto { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px; font-size: 14px; }
+.semaforo-texto span { font-weight: 650; font-variant-numeric: tabular-nums; }
+.semaforo-barra { position: relative; height: 10px; margin: 8px 0; border-radius: 999px; background: var(--gris-2); overflow: hidden; }
+.semaforo-uso { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--tono); transition: width var(--transicion); }
+.semaforo-barra i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--gris-0); }
+.semaforo-centro p { margin: 0; font-size: 12.5px; color: var(--gris-5); }
+.semaforo-filtros { display: flex; gap: 10px; }
+.semaforo-filtros button { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 14px; text-align: left; line-height: 1.25; }
+.semaforo-filtros b { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.semaforo-filtros small { display: block; font-size: 11.5px; font-weight: 500; color: var(--gris-5); }
+.semaforo-filtros .vencidos:not(:disabled) b { color: var(--rojo); }
+.semaforo-filtros .por-vencer:not(:disabled) b { color: var(--ambar); }
+.semaforo-filtros .activo { border-color: var(--primario-borde); background: var(--primario-claro); box-shadow: inset 0 0 0 1px var(--primario-borde); }
+@media (max-width: 1180px) { .semaforo { grid-template-columns: auto minmax(0, 1fr); } .semaforo-filtros { grid-column: 1 / -1; } .semaforo-filtros button { flex: 1; } }
+@media (max-width: 560px) { .semaforo { grid-template-columns: minmax(0, 1fr); padding: 14px; } .semaforo-filtros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .semaforo-filtros button { min-width: 0; padding: 6px 8px; gap: 8px; white-space: normal; } }
+@media (prefers-reduced-motion: reduce) { .semaforo-uso { transition: none; } }

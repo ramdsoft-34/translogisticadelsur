@@ -26,6 +26,8 @@ import { PdfLienzo, pdfEnLienzo } from '../shared/pdf-lienzo';
 
 type Pestana = 'pendientes' | 'anulados' | 'manifestados' | 'cumplidos' | 'soporte' | 'correos' | 'historial';
 type PestanaViajes = 'pendientes' | 'anulados' | 'manifestados' | 'cumplidos' | 'soporte';
+interface SemaforoRndc { expedidos: number; pendientes: number; vencidos: number; porVencer: number; porcentaje: number; cupo: number; limite: number;
+  nivel: 'verde' | 'amarillo' | 'rojo'; dias: number; plazo: number }
 type PeriodoM = 'todos' | 'hoy' | 'ayer' | 'semana' | 'mes' | 'rango';
 // Fecha (AAAA-MM-DD) de hace n días en Colombia
 const diasAtras = (n: number) => { const d = new Date(`${hoyIso()}T12:00:00`); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
@@ -109,6 +111,30 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
       </section>
     }
 
+    @if (!vista() && semaforo(); as s) {
+      <section class="semaforo {{ s.nivel }}" aria-label="Límite del RNDC para manifiestos sin cumplir">
+        <div class="semaforo-cifra">
+          <span class="semaforo-luz" aria-hidden="true"></span>
+          <div><strong>{{ s.porcentaje.toLocaleString('es-CO') }} %</strong><span class="semaforo-nivel">{{ nombreNivel[s.nivel] }}</span></div>
+        </div>
+        <div class="semaforo-centro">
+          <div class="semaforo-texto"><strong>Manifiestos vencidos sin cumplir</strong>
+            <span>{{ s.vencidos }} de {{ s.cupo }} cupos usados</span></div>
+          <div class="semaforo-barra" role="img" [attr.aria-label]="s.porcentaje + ' % usado de un límite del ' + s.limite + ' %'">
+            <span class="semaforo-uso" [style.width.%]="anchoSemaforo()"></span><i style="left:60%"></i><i style="left:85%"></i></div>
+          <p>El RNDC no deja expedir si los vencidos pasan del {{ s.limite }} % de los {{ s.expedidos }} manifiestos de los últimos {{ s.dias }} días.</p>
+        </div>
+        <div class="semaforo-filtros" role="group" aria-label="Ver los manifiestos por plazo">
+          <button type="button" class="vencidos" [class.activo]="plazo() === 'vencidos'" [attr.aria-pressed]="plazo() === 'vencidos'" (click)="verPlazo('vencidos')"
+            [disabled]="!s.vencidos && plazo() !== 'vencidos'" title="Más de 5 días hábiles desde la expedición">
+            <b>{{ s.vencidos }}</b><span>Vencidos<small>más de {{ s.plazo }} días hábiles</small></span></button>
+          <button type="button" class="por-vencer" [class.activo]="plazo() === 'porVencer'" [attr.aria-pressed]="plazo() === 'porVencer'" (click)="verPlazo('porVencer')"
+            [disabled]="!s.porVencer && plazo() !== 'porVencer'" title="Van en el día hábil 4 o 5 desde la expedición">
+            <b>{{ s.porVencer }}</b><span>Por vencer<small>quedan 1 o 2 días hábiles</small></span></button>
+        </div>
+      </section>
+    }
+
     @if (!vista()) {
     <div class="pestanas">
       <button [class.activa]="pestana() === 'pendientes'" (click)="ir('pendientes')">Por enviar</button>
@@ -139,7 +165,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
             @for (e of estadosPestana(); track e[0]) { <option [value]="e[0]">{{ e[1] }}</option> }</select></div>
         <div class="campo crece"><label for="m-q">Buscar</label>
           <input id="m-q" type="search" placeholder="Placa, destino, remesa o manifiesto" [(ngModel)]="filtro.q" (keyup.enter)="cargar()" (search)="cargar()" /></div>
-        @if (periodo() !== 'todos' || filtro.cliente || filtro.q || estadoFiltro()) { <button type="button" class="pequeno texto" (click)="limpiarFiltros()">Quitar filtros</button> }
+        @if (periodo() !== 'todos' || filtro.cliente || filtro.q || estadoFiltro() || plazo()) { <button type="button" class="pequeno texto" (click)="limpiarFiltros()">Quitar filtros</button> }
       } @else {
         @if (pestana() === 'historial') {
           <div class="campo"><label for="m-res">Resultado</label>
@@ -758,9 +784,10 @@ export class Manifiestos {
     // El estado elegido afina el de la pestaña (p. ej. «Por enviar» → solo los que ya tienen remesa)
     const e = this.estadoFiltro();
     if (e && ['pendientes', 'anulados'].includes(this.pestana())) f['estado'] = e;
+    if (this.plazo() && this.pestana() === 'manifestados') f['plazoRndc'] = this.plazo();
     return f;
   }
-  limpiarFiltros() { this.filtro = { desde: '', hasta: '', cliente: '', q: '' }; this.periodo.set('todos'); this.estadoFiltro.set(''); this.soporteEstado.set(''); this.cargar(); }
+  limpiarFiltros() { this.filtro = { desde: '', hasta: '', cliente: '', q: '' }; this.periodo.set('todos'); this.estadoFiltro.set(''); this.soporteEstado.set(''); this.plazo.set(''); this.cargar(); }
 
   // ── Periodo (como en Viajes). «Todos» es el inicial: lo pendiente de días anteriores no se esconde ──
   readonly periodos: [PeriodoM, string][] = [['todos', 'Todos'], ['hoy', 'Hoy'], ['ayer', 'Ayer'], ['semana', '7 días'], ['mes', 'Este mes'], ['rango', 'Rango']];
@@ -872,9 +899,26 @@ export class Manifiestos {
   }
 
   ir(p: Pestana) {
-    this.pestana.set(p); this.seleccion.set(new Set()); this.texto.set(''); this.buscarTexto.cancelar(); this.estadoFiltro.set(''); this.soporteEstado.set('');
+    this.pestana.set(p); this.seleccion.set(new Set()); this.texto.set(''); this.buscarTexto.cancelar(); this.estadoFiltro.set(''); this.soporteEstado.set(''); this.plazo.set('');
     this.listaViajes.limpiar(); this.listaHist.limpiar(); this.listaCorreos.limpiar();
     this.cargar();
+  }
+
+  // ── Semáforo del RNDC: manifiestos sin cumplir frente al límite del 20 % ──
+  readonly puedeVerSemaforo = this.auth.tiene(P.RNDC_OPERAR) || this.auth.tiene(P.RNDC_CONSULTAR);
+  readonly semaforo = signal<SemaforoRndc | null>(null);
+  readonly plazo = signal<'' | 'vencidos' | 'porVencer'>('');
+  readonly nombreNivel = { verde: 'Normal', amarillo: 'Precaución', rojo: 'Riesgo de bloqueo' };
+  readonly anchoSemaforo = computed(() => { const s = this.semaforo(); return s ? Math.min(100, (s.porcentaje / s.limite) * 100) : 0; });
+  private cargarSemaforo() {
+    if (this.puedeVerSemaforo && !this.vista()) this.api.get<SemaforoRndc>('/rndc/alertas').then(s => this.semaforo.set(s)).catch(() => {});
+  }
+  // Deja en «Manifestados» solo los vencidos o por vencer (otro clic lo quita). Limpia los demás filtros para no esconder ninguno.
+  verPlazo(p: 'vencidos' | 'porVencer') {
+    const nuevo = this.plazo() === p ? '' : p;
+    this.filtro = { desde: '', hasta: '', cliente: '', q: '' }; this.periodo.set('todos');
+    this.pestana.set('manifestados'); this.seleccion.set(new Set()); this.estadoFiltro.set(''); this.soporteEstado.set('');
+    this.plazo.set(nuevo); this.listaViajes.limpiar(); this.cargar();
   }
 
   // Seguros por anular (alerta arriba de las pestañas)
@@ -897,7 +941,7 @@ export class Manifiestos {
   // Datos que cambiaron (manifestar, cumplir, anular, otros usuarios): la misma página al día
   actualizar() { return this.traer(true); }
   private traer(mismaPagina: boolean) {
-    this.cargarSeguros();
+    this.cargarSeguros(); this.cargarSemaforo();
     if (this.pestana() === 'correos') this.contarPendientesCorreo();
     const l = this.listaActual();
     return mismaPagina ? l.refrescar() : l.recargar();

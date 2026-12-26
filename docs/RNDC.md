@@ -85,6 +85,19 @@ Fuentes: guía «Cumplido de remesa y manifiesto» (junio de 2026), manual del W
 - **Revisión previa** (`validarCumplido.js`): se revisan los dos documentos antes de enviar el primero. No se bloquea por cantidades (CRE240, CRE243) ni por CRE260, porque el RNDC aceptó cumplidos reales así.
 - **Sin probar con un envío real:** el primer cumplido, la suspensión y los valores adicionales enviados desde la plataforma.
 
+## Semáforo de manifiestos sin cumplir
+
+En **Manifiestos**, arriba de las pestañas (permisos `rndc.operar` o `rndc.consultar`). `GET /api/rndc/alertas`, en `services/alertasRndc.js`.
+
+- **Regla del RNDC** (Resolución 20263040016075 de 2026): no deja expedir manifiestos si los pendientes de cumplir con más de 5 días hábiles
+  superan el 20 % de los expedidos en los últimos 30 días calendario.
+- El plazo se cuenta desde la **expedición**. El RNDC lo cuenta desde la entrega (salida del descargue o cita), así que el semáforo avisa antes.
+- Días hábiles de lunes a viernes, sin festivos de Colombia (`utils/festivos.js`). Colores: verde < 12 %, amarillo desde 12 %, rojo desde 17 %.
+- «Vencidos» y «Por vencer» (días 4 y 5) filtran la lista con `GET /api/viajes?plazoRndc=vencidos|porVencer`, con las mismas condiciones del conteo.
+- Cuenta solo los manifiestos que están en la plataforma.
+- **No es el error MAN025.** Ese mide las remesas **ya cumplidas** sin el flete de la factura electrónica registrado en el RNDC (proceso 86),
+  también con tope del 20 %. El semáforo no lo anticipa.
+
 ## Cumplidos y anulaciones hechos en el portal
 
 `services/rndc/sincronizacion.js` consulta los procesos 5 y 6 (cumplidos) y 9 y 32 (anulaciones) y anota en el viaje lo que se registró por fuera de la plataforma. Nunca registra ni anula nada en el RNDC.

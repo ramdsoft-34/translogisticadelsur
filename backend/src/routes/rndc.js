@@ -24,6 +24,7 @@ import { estadoLimitador } from '../services/rndc/limitador.js';
 import { verificarViaje, verificarConsecutivos, verificacionVigente } from '../services/rndc/verificacion.js';
 import * as claveRndc from '../services/rndc/claveGuardada.js';
 import * as sinc from '../services/rndc/sincronizacion.js';
+import { alertasCumplido } from '../services/alertasRndc.js';
 import { verificarTotp } from '../services/totp.js';
 import { descifrar } from '../utils/cifrado.js';
 import { revisarViaje, revisarViajes } from '../services/rndc/revision.js';
@@ -166,6 +167,9 @@ const configSchema = z.object({
   // Por qué se cambia el consecutivo: queda en la auditoría
   motivoConsecutivo: z.string().trim().min(10, 'escriba el motivo del cambio de consecutivo (mínimo 10 caracteres)').max(300).optional(),
 });
+
+// Semáforo de manifiestos sin cumplir (límite del 20 % del RNDC): solo lee los viajes de la empresa
+r.get('/alertas', permitir(P.RNDC_OPERAR, P.RNDC_CONSULTAR), async (req, res) => { res.json(await alertasCumplido(req.empresaId)); });
 
 r.get('/config', permitir(P.CONFIG_GESTIONAR, P.RNDC_OPERAR), async (req, res) => {
   const e = await Empresa.findById(req.empresaId).select('nombre nit dv rndc').lean();

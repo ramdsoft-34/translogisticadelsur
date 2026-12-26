@@ -8,6 +8,7 @@ import { Viaje, Cliente, Tarifa, Tercero, Vehiculo, PlantillaWhatsapp, siguiente
 import { autenticar, permitir, soloEmpresa, deEmpresa, ErrorHttp } from '../middleware/auth.js';
 import { P, tienePermiso } from '../config/permisos.js';
 import { auditar, cambios } from '../services/auditoria.js';
+import { filtroPlazo } from '../services/alertasRndc.js';
 import { mensajesPorCliente, PLANTILLA_BASE, MARCADORES } from '../services/whatsapp.js';
 import { asegurarMesAbierto } from '../services/gestion/cierre.js';
 import { exigirDocumentosVigentes, registrarAutorizacion } from '../services/gestion/documentos.js';
@@ -138,6 +139,9 @@ function filtroLista(req) {
   if (req.query.reportados === '1') (f.$and ||= []).push({ $or: LISTOS_PARA_MANIFIESTO });
   if (req.query.anulados === '0') f.$nor = anulado;
   if (req.query.anulados === '1') (f.$and ||= []).push({ $or: anulado });
+  // Semáforo del RNDC: manifiestos sin cumplir vencidos (más de 5 días hábiles) o por vencer (días 4 y 5)
+  const plazo = filtroPlazo(req.query.plazoRndc);
+  if (plazo) (f.$and ||= []).push(plazo);
   if (req.query.q) {
     const re = new RegExp(escaparRegex(req.query.q), 'i');
     f.$or = [{ destino: re }, { placa: re }, { 'manifiesto.numero': re }, { 'remesa.numero': re }, { observaciones: re }, { conductorNombre: re }, { planilla: re }];

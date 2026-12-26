@@ -1709,6 +1709,27 @@ test('RNDC: tras un DUPLICADO se escriben a mano los números de remesa y manifi
   assert.equal(cfg2.siguienteManifiesto, cfg.siguienteManifiesto + 1);
 });
 
+test('RNDC: semáforo de manifiestos sin cumplir (20 %), solo de la empresa y con el mismo filtro de la lista', async () => {
+  const { corteHabiles, alertasCumplido: alertasDe } = await import('../src/services/alertasRndc.js');
+  const antes = (await s.manif.get('/api/rndc/alertas')).body;
+  const n0 = 990000; const venc = corteHabiles(5); const pronto = corteHabiles(3);
+  const casos = [['manifestado', 'aceptado', new Date(venc - 1)], ['manifestado', 'aceptado', venc], ['manifestado', 'aceptado', new Date(pronto - 1)], ['manifestado', 'aceptado', pronto],
+    ['cumplido', 'aceptado', new Date(venc - 1)], ['remesa', 'anulado', new Date(venc - 1)], ['manifestado', 'aceptado', new Date(Date.now() - 60 * 86400000)]];
+  await M.Viaje.insertMany(casos.map(([estado, doc, fecha], i) => ({ empresa: s.empresaA, numero: n0 + i, fecha, cliente: s.cliente, destino: 'Tumaco', placa: 'ABC123', estado,
+    manifiesto: { numero: `SEM${i}`, radicado: `9${i}`, estado: doc, fecha } })));
+  try {
+    const r = await s.manif.get('/api/rndc/alertas'); const x = r.body;
+    assert.equal(r.status, 200, JSON.stringify(x));
+    // El anulado no cuenta; el de hace 60 días está vencido pero no entra en los expedidos del mes
+    assert.deepEqual([x.expedidos - antes.expedidos, x.pendientes - antes.pendientes, x.vencidos - antes.vencidos, x.porVencer - antes.porVencer], [5, 5, 2, 2]);
+    assert.equal(x.cupo, Math.floor(x.expedidos * 0.2));
+    // La lista filtrada trae exactamente los mismos que cuenta el panel
+    for (const p of ['vencidos', 'porVencer']) assert.equal((await s.manif.get(`/api/viajes?estado=manifestado&historico=0&plazoRndc=${p}`)).body.total, x[p], p);
+    assert.equal((await s.reportero.get('/api/rndc/alertas')).status, 403);
+    assert.equal((await alertasDe(s.empresaB)).vencidos, 0, 'otra empresa no ve estos manifiestos');
+  } finally { await M.Viaje.deleteMany({ empresa: s.empresaA, numero: { $gte: n0, $lt: n0 + casos.length } }); }
+});
+
 test('RNDC: cumplir y anular varios viajes a la vez', async () => {
   const nuevo = async (placa) => {
     const v = await s.reportero.post('/api/viajes', { fecha: '2026-11-10', cliente: s.cliente, tarifaRef: s.tarifa, destino: 'Tumaco', placa, conductor: s.conductor });
