@@ -58,7 +58,7 @@ const empresaSchema = new Schema({
     usuario: str(),                       // usuario web service asignado por el Ministerio
     razonSocial: str(),                   // nombre de la empresa tal como está registrada en el RNDC (encabezado del manifiesto)
     prefijoRemesa: str(), prefijoManifiesto: str(),
-    // Marca que se agrega al número anulado para expedir el reemplazo (R100 → R100A, M100 → M100.)
+    // Sin uso desde el 26/12/2026: la marca del reemplazo la pone el sistema (numeroReemplazo en services/rndc/operaciones.js)
     marcaReemplazoRemesa: str({ default: 'A' }), marcaReemplazoManifiesto: str({ default: '.' }),
     codOrigen: str(),                     // DIVIPOLA (8 dígitos) del origen habitual
     poliza: { numero: str(), vence: fecha, aseguradoraNit: str(), dueno: str({ default: 'E' }) },
@@ -84,8 +84,8 @@ const empresaSchema = new Schema({
       activa: { type: Boolean, default: false },   // la enciende el administrador de cada empresa
       alDia: fecha,                                // hasta cuándo se han traído los cumplidos del RNDC
       proximo: fecha, ultima: fecha, error: str(),
-      ultimoResultado: { cumplidos: Number, parciales: Number, pendientes: Number },
-      cargaInicial: { fecha, usuario: str(), cumplidos: Number, parciales: Number },
+      ultimoResultado: { cumplidos: Number, parciales: Number, anulados: Number, pendientes: Number },
+      cargaInicial: { fecha, usuario: str(), cumplidos: Number, parciales: Number, anulados: Number },
     },
   },
   // Cuenta de correo para enviar documentos (la contraseña se guarda cifrada con AES-256-GCM)
@@ -429,7 +429,7 @@ const viajeSchema = new Schema({
   cumplidoManifiesto: { type: documentoRndc, default: nuevoDoc },
   // Última vez que se consultó en el RNDC si el manifiesto ya está cumplido, y lo que respondió
   consultaCumplido: {
-    fecha, resultado: { type: String, enum: ['', 'cumplido', 'parcial', 'pendiente'], default: '' },
+    fecha, resultado: { type: String, enum: ['', 'cumplido', 'parcial', 'pendiente', 'anulado'], default: '' },
     alerta: str(),                      // diferencia que debe revisar una persona (no cambia nada por sí sola)
   },
   liquidacion: { type: Schema.Types.ObjectId, ref: 'Liquidacion', default: null },
@@ -475,7 +475,7 @@ const viajeSchema = new Schema({
     resumen: { km: Number, velocidadMaxima: Number, puntos: Number, inicio: Date, fin: Date, excesos: Number, limiteVelocidad: Number, paradas: Number, minutosParados: Number, minutosLentos: Number },
   },
   // Números escritos a mano para el próximo envío (p. ej. tras un DUPLICADO del RNDC)
-  numerosManuales: { remesa: str({ uppercase: true }), manifiesto: str({ uppercase: true }) },
+  numerosManuales: { remesa: str(), manifiesto: str() },   // la marca del final puede ir en minúscula (R100a)
   // No todos los viajes generan remesa y manifiesto (p. ej. carga propia o urbana).
   requiereManifiesto: { type: Boolean, default: true },
   // Dónde se creó: en Viajes (bitácora) o directamente en Manifiestos RNDC

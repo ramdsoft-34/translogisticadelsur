@@ -240,6 +240,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                 <td data-etiqueta="Remesa">@if (v.remesa.numero) { {{ v.remesa.numero }}<br /><span class="chip" [class]="chip(v.remesa.estado)">{{ v.remesa.estado || 'sin enviar' }}</span> }</td>
                 <td data-etiqueta="Manifiesto">@if (v.manifiesto.numero) { {{ v.manifiesto.numero }}<br /><span class="chip" [class]="chip(v.manifiesto.estado)">{{ v.manifiesto.estado || 'sin enviar' }}</span> }
                   @if (v.manifiesto.radicado && v.manifiesto.estado === 'aceptado') { <br /><span class="sutil">Rad. {{ v.manifiesto.radicado }}</span> }
+                  @if (pestana() === 'anulados' && $any(v).manifiesto.estado === 'anulado' && $any(v).manifiesto.mensaje) { <div class="sutil">{{ $any(v).manifiesto.mensaje }}</div> }
                   @if (pestana() === 'cumplidos' || pestana() === 'manifestados') {
                     @if (pestana() === 'cumplidos' && $any(v).cumplidoManifiesto?.radicado) { <div class="sutil">Cumplido rad. {{ v.cumplidoManifiesto.radicado }}{{ v.cumplidoManifiesto.origen === 'portal' ? ' · en el portal' : '' }}</div> }
                     @if (pestana() === 'manifestados' && $any(v).cumplidoRemesa?.estado === 'aceptado') { <div><span class="chip alerta sin-punto" [title]="'Radicado ' + v.cumplidoRemesa.radicado + ': falta el cumplido del manifiesto'">Remesa ya cumplida</span></div> }
@@ -781,6 +782,7 @@ export class Manifiestos {
       if (r?.enCurso) { this.avisos.mostrar('El RNDC no terminó de responder. Vuelva a verificar en unos minutos.', 'error'); return; }
       const m = v.manifiesto.numero;
       if (r.consultaCumplido?.alerta) this.avisos.mostrar(r.consultaCumplido.alerta, 'error', 9000);
+      else if (r.resultado === 'anulado') this.avisos.mostrar(`El manifiesto ${m} está anulado en el RNDC: pasó a «Anulados»`, 'info', 8000);
       else if (r.resultado === 'cumplido') this.avisos.ok(r.cambio ? `El manifiesto ${m} ya estaba cumplido en el RNDC: quedó cumplido aquí (radicado ${r.cumplidoManifiesto.radicado})` : `El manifiesto ${m} está cumplido en el RNDC`);
       else if (r.resultado === 'parcial') this.avisos.mostrar(`En el RNDC está cumplida la remesa, pero falta el cumplido del manifiesto ${m}`, 'info', 8000);
       else this.avisos.mostrar(`El manifiesto ${m} todavía no está cumplido en el RNDC`, 'info');

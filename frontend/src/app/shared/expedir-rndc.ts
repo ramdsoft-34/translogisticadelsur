@@ -32,7 +32,7 @@ const div8 = (c: any) => { const x = String(c ?? '').trim(); return /^\d{8}$/.te
           <span>Remesa: <span class="chip" [class]="chip(p.documentos.remesa.estado)">{{ p.documentos.remesa.numero || 'nueva' }} · {{ p.documentos.remesa.estado || 'sin enviar' }}</span></span>
           <span>Manifiesto: <span class="chip" [class]="chip(p.documentos.manifiesto.estado)">{{ p.documentos.manifiesto.numero || 'nuevo' }} · {{ p.documentos.manifiesto.estado || 'sin enviar' }}</span></span>
           @if (p.reemplazo?.remesa || p.reemplazo?.manifiesto) {
-            <span class="chip ok sin-punto" title="El reemplazo conserva el número anulado con «A» (remesa) o «.» (manifiesto)">Reemplazo:
+            <span class="chip ok sin-punto" title="El reemplazo conserva el número anulado con la marca que sigue: A, a… en la remesa y puntos en el manifiesto. La pone el sistema">Reemplazo:
               {{ p.reemplazo.remesa }}{{ p.reemplazo.remesa && p.reemplazo.manifiesto ? ' · ' : '' }}{{ p.reemplazo.manifiesto }}</span>
           }
           @if (p.ambiente !== 'PRODUCCION') { <span class="chip alerta sin-punto">Ambiente {{ p.ambiente === 'SIMULADO' ? 'simulador' : 'de pruebas' }}</span> }
@@ -212,10 +212,10 @@ const div8 = (c: any) => { const x = String(c ?? '').trim(); return /^\d{8}$/.te
                 @if (p.documentos.manifiesto.estado !== 'aceptado') {
                   <fieldset [class.resaltar]="duplicado()"><legend>Número de remesa</legend><div class="formulario">
                     <div class="campo"><label for="ex-nr">N° de remesa</label>
-                      <input id="ex-nr" name="nr" maxlength="15" [(ngModel)]="f.numeroRemesa" [disabled]="p.remesaAceptada" style="text-transform:uppercase"
+                      <input id="ex-nr" name="nr" maxlength="15" [(ngModel)]="f.numeroRemesa" [disabled]="p.remesaAceptada" autocapitalize="off" autocomplete="off" spellcheck="false"
                         [placeholder]="p.remesaAceptada ? p.documentos.remesa.numero : 'Automático: ' + p.numeros?.remesa" />
                       @if (p.remesaAceptada) { <small>Aceptada con este número.</small> }
-                      @else { <small>Vacío = numeración automática. Escríbalo solo si el RNDC respondió DUPLICADO.</small> }</div>
+                      @else { <small>{{ p.reemplazo?.remesa ? 'Vacío = el sistema pone la marca que sigue. Se respetan mayúsculas y minúsculas.' : 'Vacío = numeración automática. Escríbalo solo si el RNDC respondió DUPLICADO.' }}</small> }</div>
                   </div></fieldset>
                 }
                 @if (!p.remesaAceptada) {
@@ -275,8 +275,8 @@ const div8 = (c: any) => { const x = String(c ?? '').trim(); return /^\d{8}$/.te
                 @if (p.documentos.manifiesto.estado !== 'aceptado') {
                   <fieldset [class.resaltar]="duplicado()"><legend>Número de manifiesto</legend><div class="formulario">
                     <div class="campo"><label for="ex-nm">N° de manifiesto</label>
-                      <input id="ex-nm" name="nm" maxlength="15" [(ngModel)]="f.numeroManifiesto" style="text-transform:uppercase" [placeholder]="'Automático: ' + p.numeros?.manifiesto" />
-                      <small>Vacío = numeración automática. Escríbalo solo si el RNDC respondió DUPLICADO.</small></div>
+                      <input id="ex-nm" name="nm" maxlength="15" [(ngModel)]="f.numeroManifiesto" autocapitalize="off" autocomplete="off" spellcheck="false" [placeholder]="'Automático: ' + p.numeros?.manifiesto" />
+                      <small>{{ p.reemplazo?.manifiesto ? 'Vacío = el sistema pone la marca que sigue. Se respetan mayúsculas y minúsculas.' : 'Vacío = numeración automática. Escríbalo solo si el RNDC respondió DUPLICADO.' }}</small></div>
                   </div></fieldset>
                 }
                 <fieldset><legend>Valores</legend><div class="formulario">
@@ -827,8 +827,8 @@ export class ExpedirRndc {
     if (!p.remesaAceptada) { c.fecha = f.fecha; c.pesoKg = Number(f.pesoKg) || 0; c.destinatario = f.destinatario.tipoId ? f.destinatario : { tipoId: '', numId: '', sede: '' }; }
     if (this.puedeValores) { c.flete = Number(f.flete) || 0; c.anticipo = Number(f.anticipo) || 0; }
     if (f.codDestinoManifiesto !== undefined) c.codDestinoManifiesto = f.codDestinoManifiesto || '';
-    if (!p.remesaAceptada) c.numeroRemesa = String(f.numeroRemesa || '').trim().toUpperCase();
-    if (p.documentos.manifiesto.estado !== 'aceptado') c.numeroManifiesto = String(f.numeroManifiesto || '').trim().toUpperCase();
+    if (!p.remesaAceptada) c.numeroRemesa = String(f.numeroRemesa || '').trim();
+    if (p.documentos.manifiesto.estado !== 'aceptado') c.numeroManifiesto = String(f.numeroManifiesto || '').trim();
     c.ajustes = { ...(p.remesaAceptada ? {} : { remesa: this.ajustes().remesa }), ...(p.documentos.manifiesto.estado !== 'aceptado' ? { manifiesto: this.ajustes().manifiesto } : {}) };
     return c;
   }

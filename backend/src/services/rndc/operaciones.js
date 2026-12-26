@@ -136,7 +136,7 @@ export async function cargarViaje(empresaId, viajeId) {
 // Bloqueo optimista: evita que dos personas envíen el mismo viaje a la vez.
 // Manifiesto y remesa en la app del conductor: se actualizan después de despachar, cumplir o anular.
 // Import dinámico: los reportes PDF importan este archivo.
-function documentosAlaApp(empresaId, viajeId) {
+export function documentosAlaApp(empresaId, viajeId) {
   import('../rastreo/documentosApp.js').then((m) => m.avisarDocumentosApp(empresaId, viajeId)).catch(() => {});
 }
 
@@ -292,8 +292,9 @@ export async function vistaPrevia(empresaId, viajeId) {
   const { v, vehiculo } = await cargarViaje(empresaId, viajeId);
   const ctx = contextoViaje(empresa, v, vehiculo);
   const revDestino = await revisarDestino(v, ctx);
-  const manual = { remesa: txt(v.numerosManuales?.remesa), manifiesto: txt(v.numerosManuales?.manifiesto) };
   const baseR = baseReemplazo(v, 'remesa'); const baseM = baseReemplazo(v, 'manifiesto');
+  const manual = { remesa: baseR ? manualDeReemplazo(baseR, v.numerosManuales?.remesa) : txt(v.numerosManuales?.remesa),
+    manifiesto: baseM ? manualDeReemplazo(baseM, v.numerosManuales?.manifiesto) : txt(v.numerosManuales?.manifiesto) };
   const numR = manual.remesa || (baseR ? await numeroDeReemplazo(empresa, 'remesa', baseR, v._id) : v.remesa?.numero || 'el siguiente disponible en el RNDC');
   const parM = v.manifiesto?.estado === 'aceptado' ? '' : numeroParejo(empresa, v.remesa?.estado === 'aceptado' ? v.remesa.numero : '');
   const numM = manual.manifiesto || (baseM ? await numeroDeReemplazo(empresa, 'manifiesto', baseM, v._id)
@@ -387,13 +388,24 @@ export async function numeroUsado(empresaId, clave, numero, excepto = null) {
   return Viaje.findOne(f).select('numero').lean();
 }
 
-// Reemplazo de un documento anulado: conserva el número original con una marca al final,
-// «A» en la remesa (R10062959 → R10062959A) y «.» en el manifiesto (M10062959 → M10062959.).
-export const MARCA_REEMPLAZO = { remesa: 'A', manifiesto: '.' };
-// Marca configurable por empresa (Configuración → RNDC); por defecto «A» para la remesa y «.» para el manifiesto
-export const marcaReemplazo = (empresa, clave) =>
-  txt(clave === 'remesa' ? empresa?.rndc?.marcaReemplazoRemesa : empresa?.rndc?.marcaReemplazoManifiesto) || MARCA_REEMPLAZO[clave];
-export const numeroReemplazo = (clave, anulado, empresa = null) => `${anulado}${marcaReemplazo(empresa, clave)}`;
+// Reemplazo de un documento anulado: conserva el número original con una marca que pone el sistema (no se configura):
+// - manifiesto: un punto más por cada anulación (M100 → M100. → M100.. → M100...);
+// - remesa: R100 → R100A → R100a → R100Aa → R100Aaa… El RNDC distingue mayúscula de minúscula (R10062885A anulada, R10062885a aceptada).
+export function numeroReemplazo(clave, anulado) {
+  const n = txt(anulado);
+  if (clave === 'manifiesto') return `${n}.`;
+  if (/\dA$/.test(n)) return `${n.slice(0, -1)}a`;
+  if (/\da$/.test(n)) return `${n.slice(0, -1)}Aa`;
+  return `${n}${/[A-Za-z]$/.test(n) ? 'a' : 'A'}`;
+}
+// Las letras de la serie van en mayúscula; la marca del final se respeta como se escribió (R100a no es R100A)
+export const normalizarNumero = (n) => txt(n).replace(/^\D*\d+/, x => x.toUpperCase());
+// Número escrito a mano para un reemplazo: sirve si es el anulado con otra marca (R100A → R100a). Cualquier otro (p. ej. uno
+// que quedó escrito antes de anular) no cuenta y sigue la marca automática.
+export const manualDeReemplazo = (base, numero) => {
+  const raiz = /^\D*\d+/.exec(base)?.[0]; const n = txt(numero);
+  return raiz && n !== base && n.startsWith(raiz) && /^\D+$/.test(n.slice(raiz.length)) ? n : '';
+};
 // Número anulado del que sale el reemplazo: el documento anulado o, si ya se intentó el reemplazo y no fue aceptado, el guardado
 export const baseReemplazo = (v, clave) => {
   const doc = v[clave] || {};
@@ -401,9 +413,15 @@ export const baseReemplazo = (v, clave) => {
   return doc.estado === 'aceptado' ? '' : txt(v.anuladoBase?.[clave]);
 };
 async function numeroDeReemplazo(empresa, clave, anulado, viajeId = null) {
-  let numero = numeroReemplazo(clave, anulado, empresa);
-  for (let i = 0; i < 20 && (await numeroUsado(empresa._id, clave, numero, viajeId)); i += 1) numero = numeroReemplazo(clave, numero, empresa);
+  let numero = numeroReemplazo(clave, anulado);
+  for (let i = 0; i < 20 && (await numeroUsado(empresa._id, clave, numero, viajeId)); i += 1) numero = numeroReemplazo(clave, numero);
   return numero;
+}
+// ¿Ese número ya se anuló en el RNDC (p. ej. en el portal)? No se puede volver a radicar, y la consulta normal no lo muestra
+async function anuladoEnRndc(empresa, claveRndc, usuarioId, clave, numero) {
+  const [que, filtro, campo] = clave === 'remesa' ? ['anulacionRemesa', 'CONSECUTIVOREMESA', 'consecutivoremesa'] : ['anulacionManifiesto', 'NUMMANIFIESTOCARGA', 'nummanifiestocarga'];
+  const q = await consultar(empresa._id, claveRndc, usuarioId, { que, filtros: { [filtro]: numero }, confirmar: true });
+  return (q.documentos || []).some(d => txt(d[campo]) === numero);   // sin respuesta se sigue: el RNDC valida al radicar
 }
 
 // Número del manifiesto parejo con su remesa: mismos dígitos, prefijo del manifiesto (R10063118 → M10063118).
@@ -552,13 +570,21 @@ export function numeroDesdeRndc(empresa, claveRndc, usuarioId, clave) {
 }
 
 // Número con el que sale un documento, siempre confirmado libre en el RNDC:
+// - reemplazo de uno anulado: el mismo número con la marca que sigue (ver numeroReemplazo), o la que se escribió a mano;
 // - escrito a mano: se usa si está libre (si no, se avisa);
-// - reemplazo de uno anulado: el mismo número con «A» o «.» (y otra marca si ya existe);
 // - manifiesto: el mismo número de su remesa con el prefijo del manifiesto (R10063118 → M10063118);
 // - reintento de uno rechazado: el mismo número si sigue libre; si no (p. ej. DUPLICADO), el siguiente del RNDC;
 // - nuevo: el siguiente disponible en el RNDC.
 async function numeroParaEnviar(empresa, claveRndc, usuarioId, clave, v, numRemesa = '') {
   const doc = v[clave] || {};
+  // Viaje con el documento anulado: el nuevo siempre lleva el número anulado + la marca, aunque un intento anterior haya sido rechazado
+  const base = baseReemplazo(v, clave);
+  if (base) {
+    const escrito = manualDeReemplazo(base, v.numerosManuales?.[clave]);
+    let numero = escrito && !(await numeroUsado(empresa._id, clave, escrito, v._id)) ? escrito : await numeroDeReemplazo(empresa, clave, base, v._id);
+    for (let i = 0; i < 10 && ((await existeEnRndc(empresa, claveRndc, usuarioId, clave, numero)) || (await anuladoEnRndc(empresa, claveRndc, usuarioId, clave, numero))); i += 1) numero = numeroReemplazo(clave, numero);
+    return numero;
+  }
   const manual = txt(v.numerosManuales?.[clave]);
   if (manual) {
     const m = manual.match(patronSerie(prefijoDe(empresa, clave)));
@@ -572,13 +598,6 @@ async function numeroParaEnviar(empresa, claveRndc, usuarioId, clave, v, numReme
     }
     if (await existeEnRndc(empresa, claveRndc, usuarioId, clave, manual)) throw new ErrorHttp(409, `El número ${manual} ya está radicado en el RNDC: escriba otro o deje el campo vacío para usar el siguiente disponible`);
     return manual;
-  }
-  // Viaje con el documento anulado: el nuevo siempre lleva el número anulado + la marca, aunque un intento anterior haya sido rechazado
-  const base = baseReemplazo(v, clave);
-  if (base) {
-    let numero = await numeroDeReemplazo(empresa, clave, base, v._id);
-    for (let i = 0; i < 10 && (await existeEnRndc(empresa, claveRndc, usuarioId, clave, numero)); i += 1) numero = numeroReemplazo(clave, numero, empresa);
-    return numero;
   }
   const par = clave === 'manifiesto' ? numeroParejo(empresa, numRemesa) : '';
   if (par && !(await numeroUsado(empresa._id, clave, par, v._id)) && !(await existeEnRndc(empresa, claveRndc, usuarioId, clave, par))) {
@@ -816,11 +835,15 @@ const CONSULTAS = {
   manifiesto:{ tipo: 3, proceso: 4, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'FECHAEXPEDICIONMANIFIESTO', 'CODMUNICIPIOORIGENMANIFIESTO', 'CODMUNICIPIODESTINOMANIFIESTO', 'NUMIDTITULARMANIFIESTO', 'NUMPLACA', 'NUMIDCONDUCTOR', 'VALORFLETEPACTADOVIAJE'] },
   cumplidoRemesa:    { tipo: 3, proceso: 5, campos: ['INGRESOID', 'FECHAING', 'CONSECUTIVOREMESA', 'TIPOCUMPLIDOREMESA', 'CANTIDADCARGADA', 'CANTIDADENTREGADA'] },
   cumplidoManifiesto:{ tipo: 3, proceso: 6, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'TIPOCUMPLIDOMANIFIESTO', 'VALORADICIONALFLETE', 'VALORDESCUENTOFLETE'] },
+  // Anulaciones radicadas (comprobado en el RNDC real el 26/12/2026: responden por número y por rango de fechas)
+  anulacionRemesa:    { tipo: 3, proceso: 9, campos: ['INGRESOID', 'FECHAING', 'CONSECUTIVOREMESA', 'MOTIVOANULACIONREMESA'] },
+  anulacionManifiesto:{ tipo: 3, proceso: 32, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'MOTIVOANULACIONMANIFIESTO'] },
 };
 const FILTROS = {
   tercero: ['CODTIPOIDTERCERO', 'NUMIDTERCERO'], vehiculo: ['NUMPLACA'], remesa: ['CONSECUTIVOREMESA', 'INGRESOID'],
   manifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID', 'NUMPLACA'], cumplidoRemesa: ['CONSECUTIVOREMESA', 'INGRESOID'],
   cumplidoManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'],
+  anulacionRemesa: ['CONSECUTIVOREMESA', 'INGRESOID'], anulacionManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'],
 };
 export const TIPOS_CONSULTA = Object.keys(CONSULTAS);
 
@@ -1088,7 +1111,8 @@ export async function consultar(empresaId, clave, usuarioId, { que, filtros = {}
   const empresa = await empresaConRndc(empresaId);
   const cred = credenciales(empresa, clave);
   const f = { NUMNITEMPRESATRANSPORTE: `${empresa.nit}${empresa.dv || ''}` };
-  for (const k of FILTROS[que]) if (txt(filtros[k])) f[k] = txt(filtros[k]).toUpperCase();
+  // En los números se respeta la marca del final (R100A y R100a son documentos distintos)
+  for (const k of FILTROS[que]) if (txt(filtros[k])) f[k] = /^(CONSECUTIVOREMESA|NUMMANIFIESTOCARGA)$/.test(k) ? normalizarNumero(filtros[k]) : txt(filtros[k]).toUpperCase();
   const rango = desde && hasta ? { desde: desde.replace(/-/g, '/'), hasta: hasta.replace(/-/g, '/') } : {};
   if (Object.keys(f).length < 2 && !rango.desde) throw new ErrorHttp(400, 'Indique un filtro o un rango de fechas');
   const xml = xmlConsulta({ usuario: cred.usuario, clave: cred.clave, tipo: def.tipo, proceso: def.proceso, campos: def.campos, filtros: f, ...rango });

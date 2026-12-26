@@ -42,7 +42,7 @@ export interface Viaje {
   estado: 'registrado' | 'remesa' | 'manifestado' | 'cumplido' | 'anulado';
   remesa: DocRndc; manifiesto: DocRndc; cumplidoRemesa: DocRndc; cumplidoManifiesto: DocRndc;
   // Última consulta al RNDC de si el manifiesto ya está cumplido
-  consultaCumplido?: { fecha: string | null; resultado: '' | 'cumplido' | 'parcial' | 'pendiente'; alerta?: string };
+  consultaCumplido?: { fecha: string | null; resultado: '' | 'cumplido' | 'parcial' | 'pendiente' | 'anulado'; alerta?: string };
   liquidacion: string | null; manifiestoReemplazado?: string; creadoPor: string;
   historico?: boolean; reporteWhatsapp?: { fecha: string | null }; requiereManifiesto?: boolean; origen?: 'viajes' | 'manifiesto';
 }

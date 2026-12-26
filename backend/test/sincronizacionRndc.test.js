@@ -23,6 +23,7 @@ const { crearApp } = await import('../src/app.js');
 const M = await import('../src/models/index.js');
 const S = await import('../src/services/rndc/sincronizacion.js');
 const claveRndc = await import('../src/services/rndc/claveGuardada.js');
+const { numeroReemplazo } = await import('../src/services/rndc/operaciones.js');
 const { urlsProduccion, ENDPOINTS } = await import('../src/services/rndc/catalogos.js');
 
 const CLAVE = 'ClavePrueba-Larga-1'; const NIT = '9003334445'; const app = crearApp();
@@ -46,6 +47,11 @@ async function abierto({ dias = 3, de = empresa, extra = {} } = {}) {
 const enPortal = (v, { remesa = true, manifiesto = true, dias = 1, nit = NIT } = {}) => {
   if (remesa) sim.cumplir(`CR|${nit}|${v.remesa.numero}`, { fechaing: ddmm(hace(dias)) });
   if (manifiesto) sim.cumplir(`CM|${nit}|${v.manifiesto.numero}`, { fechaing: ddmm(hace(dias)) });
+};
+const anularPortal = (v, { remesa = true, manifiesto = true, dias = 1, motivo = 'D', nit = NIT } = {}) => {
+  const f = { fechaing: ddmm(hace(dias)) };
+  if (manifiesto) { sim.estado.manifiestos.delete(`${nit}|${v.manifiesto.numero}`); sim.anular(`M|${nit}|${v.manifiesto.numero}`, { ...f, MOTIVOANULACIONMANIFIESTO: motivo }); }
+  if (remesa) { sim.estado.remesas.delete(`${nit}|${v.remesa.numero}`); sim.anular(`R|${nit}|${v.remesa.numero}`, f); }
 };
 const leer = (v) => M.Viaje.findOne({ empresa: v.empresa, _id: v._id }).lean();
 const verificar = (v, quien = 'ops', clave = 'clave-simulador') => s[quien].post(`/api/rndc/viajes/${v._id}/verificar-cumplido`, { clave });
@@ -86,6 +92,22 @@ test('Fechas del RNDC en sus formatos, en hora de Colombia', () => {
   assert.equal(S.momentoRndc('26/12/2026').toISOString(), '2026-12-26T05:00:00.000Z');
   assert.equal(S.momentoRndc('11/10/2026 9:16:48 a. m.').toISOString(), '2026-10-11T14:16:48.000Z', 'como responde el RNDC real');
   assert.equal(S.momentoRndc('sin fecha'), null);
+});
+
+test('Marca del reemplazo: la pone el sistema y distingue mayúscula de minúscula', () => {
+  const serie = (clave, n0) => { const r = []; let x = n0; for (let i = 0; i < 4; i += 1) { x = numeroReemplazo(clave, x); r.push(x); } return r; };
+  assert.deepEqual(serie('remesa', 'R100'), ['R100A', 'R100a', 'R100Aa', 'R100Aaa']);
+  assert.deepEqual(serie('manifiesto', 'M100'), ['M100.', 'M100..', 'M100...', 'M100....']);
+});
+
+test('Anulada la R…A, la vigente R…a no se toca', async () => {
+  const v = await abierto(); const vieja = `${v.remesa.numero}A`; const nueva = `${v.remesa.numero}a`; const k = `${NIT}|${nueva}`;
+  await M.Viaje.updateOne({ empresa: empresa._id, _id: v._id }, { $set: { estado: 'remesa', 'remesa.numero': nueva, manifiesto: {} } });
+  sim.estado.remesas.set(k, { ...sim.estado.remesas.get(`${NIT}|${v.remesa.numero}`), CONSECUTIVOREMESA: nueva }); sim.anular(`R|${NIT}|${vieja}`);
+  await claveRndc.guardar(empresa._id, 'SINC@1', 'clave-simulador', { _id: null, nombre: 'Prueba' });
+  assert.equal((await S.sincronizar(empresa._id)).anulados, 0); assert.equal((await leer(v)).remesa.estado, 'aceptado');
+  await claveRndc.quitar?.(empresa._id); await M.Empresa.updateOne({ _id: empresa._id }, { $unset: { 'rndc.sincronizacion': 1 } });
+  await M.Viaje.deleteOne({ empresa: empresa._id, _id: v._id }); sim.estado.remesas.delete(k);
 });
 
 test('Franjas: cada 4 horas en hora de Colombia', () => {
@@ -131,6 +153,34 @@ test('Botón: manifiesto que el RNDC ya no devuelve → alerta, sin cambiar el v
   const f = await leer(v); assert.equal(f.estado, 'manifestado'); assert.equal(f.manifiesto.estado, 'aceptado');
 });
 
+test('Botón: anulado en el portal → pasa a «Anulados» con radicado y auditoría, y no a «Por enviar»', async () => {
+  const v = await abierto(); anularPortal(v);
+  const r = await verificar(v);
+  assert.equal(r.body.resultado, 'anulado', JSON.stringify(r.body)); assert.equal(r.body.cambio, true);
+  const f = await leer(v);
+  assert.equal(f.estado, 'registrado'); assert.equal(f.manifiesto.estado, 'anulado'); assert.equal(f.remesa.estado, 'anulado');
+  assert.match(f.manifiesto.mensaje, /portal del RNDC \(radicado \d+\)/); assert.equal(f.manifiesto.anuladoEn.toISOString().slice(11, 16), '14:30');
+  assert.equal(f.manifiesto.numero, v.manifiesto.numero); assert.equal(f.manifiesto.radicado, v.manifiesto.radicado, 'no se borra nada');
+  assert.deepEqual({ ...f.anuladoBase }, { remesa: v.remesa.numero, manifiesto: v.manifiesto.numero }); assert.equal(f.manifiestoReemplazado, '');
+  assert.equal(await M.Auditoria.countDocuments({ empresa: empresa._id, accion: 'rndc_anulacion_detectada', entidadId: String(v._id) }), 1);
+  const lista = async (q) => (await s.ops.get(`/api/viajes?estado=registrado,remesa&${q}&porPagina=100`)).body;
+  const tiene = (b) => JSON.stringify(b).includes(String(v._id));
+  assert.equal(tiene(await lista('anulados=1')), true); assert.equal(tiene(await lista('anulados=0&reportados=1')), false);
+});
+
+test('Botón: solo el manifiesto anulado para reemplazo; la remesa sigue vigente', async () => {
+  const v = await abierto(); anularPortal(v, { remesa: false, motivo: 'V' });
+  assert.equal((await verificar(v)).body.resultado, 'anulado');
+  const f = await leer(v);
+  assert.equal(f.estado, 'remesa'); assert.equal(f.remesa.estado, 'aceptado'); assert.equal(f.manifiestoReemplazado, v.manifiesto.numero);
+});
+
+test('Una anulación con el manifiesto todavía vigente en el RNDC no cambia el viaje', async () => {
+  const v = await abierto(); sim.anular(`M|${NIT}|${v.manifiesto.numero}`);
+  assert.equal((await verificar(v)).body.resultado, 'pendiente'); assert.equal((await leer(v)).manifiesto.estado, 'aceptado');
+  await M.Viaje.deleteOne({ empresa: empresa._id, _id: v._id });
+});
+
 test('Un cumplido anulado desde la plataforma no revive aunque la consulta lo devuelva', async () => {
   const v = await abierto({ extra: { cumplidoManifiesto: { numero: 'x', radicado: '777', estado: 'anulado' } } });
   sim.cumplir(`CM|${NIT}|${v.manifiesto.numero}`, { ingresoid: '777' });
@@ -162,21 +212,22 @@ test('Primera carga: el informe no guarda nada; al confirmar guarda lo mismo que
   const cambia = await abierto({ dias: 10 }); enPortal(cambia, { dias: 5 });
   const rep1 = await abierto({ dias: 9 }); enPortal(rep1);
   await abierto({ dias: 9, extra: { manifiesto: { ...rep1.manifiesto.toObject(), estado: 'aceptado' } } });
+  const anu = await abierto({ dias: 30 }); anularPortal(anu, { dias: 20 });
   const r = await s.admin.post('/api/rndc/sincronizacion/carga', { clave: 'clave-simulador' });
   assert.equal(r.status, 202, JSON.stringify(r.body));
   const c = await esperarCarga(['informe', 'error']);
   assert.equal(c.estado, 'informe', c.mensaje);
-  assert.deepEqual({ ...c.resumen, enRndc: undefined }, { cumplidos: 2, parciales: 1, pendientes: 1, repetidos: 2, pendientesMas30: 1, enRndc: undefined });
+  assert.deepEqual({ ...c.resumen, enRndc: undefined }, { cumplidos: 2, parciales: 1, anulados: 1, pendientes: 1, repetidos: 2, pendientesMas30: 1, enRndc: undefined });
   assert.ok(c.total >= 10, 'recorre los meses por semanas');
   assert.equal('cruce' in c, false);
-  for (const v of [viejo, parcial, sigue, cambia]) { const f = await leer(v); assert.equal(f.estado, 'manifestado'); assert.equal(f.consultaCumplido?.fecha ?? null, null, 'el informe no escribe'); }
+  for (const v of [viejo, parcial, sigue, cambia, anu]) { const f = await leer(v); assert.equal(f.estado, 'manifestado'); assert.equal(f.consultaCumplido?.fecha ?? null, null, 'el informe no escribe'); }
   // Mientras se revisaba el informe, alguien anuló uno: no se toca
   await M.Viaje.updateOne({ empresa: empresa._id, _id: cambia._id }, { $set: { estado: 'remesa', 'manifiesto.estado': 'anulado' } });
   assert.equal((await s.admin.post('/api/rndc/sincronizacion/carga/guardar', {})).status, 400, 'exige confirmar');
   assert.equal((await s.admin.post('/api/rndc/sincronizacion/carga/guardar', { confirmar: true })).status, 202);
   const g = await esperarCarga(['guardada', 'error']);
-  assert.deepEqual(g.guardado, { cumplidos: 1, parciales: 1, omitidos: 1 }, g.mensaje);
-  assert.equal((await leer(viejo)).estado, 'cumplido'); assert.equal((await leer(parcial)).cumplidoRemesa.estado, 'aceptado');
+  assert.deepEqual(g.guardado, { cumplidos: 1, parciales: 1, anulados: 1, omitidos: 1 }, g.mensaje);
+  assert.equal((await leer(anu)).manifiesto.estado, 'anulado'); assert.equal((await leer(viejo)).estado, 'cumplido'); assert.equal((await leer(parcial)).cumplidoRemesa.estado, 'aceptado');
   assert.equal((await leer(cambia)).manifiesto.estado, 'anulado'); assert.equal((await leer(rep1)).estado, 'manifestado', 'un número repetido no se decide solo');
   const f = await leer(sigue); assert.equal(f.estado, 'manifestado'); assert.equal(f.consultaCumplido.resultado, 'pendiente');
   assert.equal((await s.admin.post('/api/rndc/sincronizacion/carga/guardar', { confirmar: true })).status, 409, 'no se guarda dos veces');
@@ -202,10 +253,17 @@ test('Tarea programada: apagada no consulta; encendida trae lo nuevo de su empre
   const antes = sim.estado.log.length;
   assert.deepEqual(await S.pasada(new Date(Date.now() + 1000)), [], 'sin contraseña guardada no consulta'); assert.equal(sim.estado.log.length, antes);
   assert.match((await s.admin.get('/api/rndc/sincronizacion')).body.error, /Guarde la contraseña/);
+  // Anulados en el portal: uno abierto, uno que aquí figura cumplido (el RNDC aún lista su cumplido por fechas) y una remesa sola
+  const an = await abierto(); anularPortal(an);
+  const cu = await abierto({ extra: { estado: 'cumplido', cumplidoManifiesto: { numero: 'x', radicado: '881', estado: 'aceptado', origen: 'portal' }, cumplidoRemesa: { numero: 'y', radicado: '882', estado: 'aceptado', origen: 'portal' } } });
+  enPortal(cu); anularPortal(cu);
+  const re = await abierto({ extra: { estado: 'remesa', manifiesto: {} } }); sim.estado.remesas.delete(`${NIT}|${re.remesa.numero}`); sim.anular(`R|${NIT}|${re.remesa.numero}`);
   await claveRndc.guardar(empresa._id, 'SINC@1', 'clave-simulador', { _id: null, nombre: 'Prueba' });
   await S.activar(empresa._id, true);
   const h = await S.pasada(new Date(Date.now() + 1000));
-  assert.equal(h.length, 1); assert.ok(h[0].cumplidos >= 1, JSON.stringify(h));
+  assert.equal(h.length, 1); assert.ok(h[0].cumplidos >= 1, JSON.stringify(h)); assert.equal(h[0].anulados, 3, JSON.stringify(h));
+  for (const x of [an, cu, re]) { const f = await leer(x); assert.equal(f.estado, 'registrado', String(x.numero)); assert.equal(f.remesa.estado, 'anulado'); }
+  assert.equal((await leer(cu)).cumplidoManifiesto.estado, 'anulado'); assert.equal((await leer(cu)).cumplidoManifiesto.radicado, '881');
   assert.equal((await leer(v)).estado, 'cumplido'); assert.equal((await auditorias(v))[0].detalle.via, 'automatica');
   assert.equal((await leer(p)).consultaCumplido.resultado, 'pendiente');
   assert.deepEqual(await S.pasada(new Date(Date.now() + 2000)), [], 'hasta la siguiente franja no repite');

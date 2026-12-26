@@ -302,8 +302,8 @@ const datosExpedicion = z.object({
   // Correcciones a mano del formulario del RNDC (variable → valor)
   ajustes: z.object({ remesa: z.record(z.string(), z.string().trim().max(250)).optional(), manifiesto: z.record(z.string(), z.string().trim().max(250)).optional() }).optional(),
   // Número escrito a mano (vacío = automático); letras, números, punto o guion
-  numeroRemesa: z.string().trim().toUpperCase().regex(/^([A-Z0-9.-]{1,15})?$/, 'número de remesa inválido').optional(),
-  numeroManifiesto: z.string().trim().toUpperCase().regex(/^([A-Z0-9.-]{1,15})?$/, 'número de manifiesto inválido').optional(),
+  numeroRemesa: z.string().trim().transform(op.normalizarNumero).pipe(z.string().regex(/^([A-Za-z0-9.-]{1,15})?$/, 'número de remesa inválido')).optional(),
+  numeroManifiesto: z.string().trim().transform(op.normalizarNumero).pipe(z.string().regex(/^([A-Za-z0-9.-]{1,15})?$/, 'número de manifiesto inválido')).optional(),
 });
 const CAMPOS_REMESA = ['fecha', 'pesoKg', 'destinatario', 'remitente'];
 
@@ -345,6 +345,10 @@ r.put('/viajes/:id/datos', operar, async (req, res) => {
     const numero = d[campo];
     delete d[campo];
     if (numero === (v.numerosManuales?.[clave] || '')) continue;
+    const base = numero && op.baseReemplazo(v, clave);
+    if (base && !op.manualDeReemplazo(base, numero)) {
+      throw new ErrorHttp(400, `Para reemplazar ${base} escriba el mismo número con otra marca al final (p. ej. ${op.numeroReemplazo(clave, base)}) o deje el campo vacío: el sistema la pone solo`);
+    }
     if (numero && v[clave]?.estado === 'aceptado') throw new ErrorHttp(409, `La ${clave} ya fue aceptada con el número ${v[clave].numero}`);
     if (numero) {
       const usado = await op.numeroUsado(req.empresaId, clave, numero, v._id);

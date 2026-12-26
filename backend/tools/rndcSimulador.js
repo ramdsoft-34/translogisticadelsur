@@ -17,7 +17,7 @@ const entre = (t, tag) => { const m = String(t).match(new RegExp(`<${tag}>([\\s\
 
 export function crearSimulador() {
   let radicado = 1000;
-  const estado = { remesas: new Map(), manifiestos: new Map(), maestros: new Map(), cumplidos: new Set(), datosCumplido: new Map(), anulados: new Set(), exigeFopat: new Set(), facturas: new Set(), log: [] };
+  const estado = { remesas: new Map(), manifiestos: new Map(), maestros: new Map(), cumplidos: new Set(), datosCumplido: new Map(), anulados: new Set(), datosAnulacion: new Map(), exigeFopat: new Set(), facturas: new Set(), log: [] };
   const ok = (extra = '') => `<?xml version="1.0" encoding="ISO-8859-1" ?><root><ingresoid>${++radicado}</ingresoid>${extra}</root>`;
   const error = (m) => `<?xml version="1.0" encoding="ISO-8859-1" ?><root><ErrorMSG>SIMULADOR: ${esc(m)}</ErrorMSG></root>`;
 
@@ -31,6 +31,15 @@ export function crearSimulador() {
       ...(k.startsWith('CR') ? { CONSECUTIVOREMESA: numero, TIPOCUMPLIDOREMESA: 'C' } : { NUMMANIFIESTOCARGA: numero, TIPOCUMPLIDOMANIFIESTO: 'C' }), ...datos });
   }
   const vigentes = (prefijo) => [...estado.cumplidos].filter(k => k.startsWith(prefijo)).map(k => { if (!estado.datosCumplido.has(k)) cumplir(k); return estado.datosCumplido.get(k); });
+  // Anulación con los datos que devuelven las consultas 9 y 32 (k: «R|nit|número» o «M|nit|número»)
+  function anular(k, datos = {}) {
+    estado.anulados.add(k);
+    const [tipo, nit, numero] = k.split('|');
+    const c = new Date(Date.now() - 5 * 3600000).toISOString();
+    estado.datosAnulacion.set(k, { NUMNITEMPRESATRANSPORTE: nit, ingresoid: ++radicado, fechaing: `${c.slice(8, 10)}/${c.slice(5, 7)}/${c.slice(0, 4)} ${c.slice(11, 19)}`,
+      ...(tipo === 'R' ? { CONSECUTIVOREMESA: numero, MOTIVOANULACIONREMESA: 'D' } : { NUMMANIFIESTOCARGA: numero, MOTIVOANULACIONMANIFIESTO: 'D' }), ...datos });
+  }
+  const anulaciones = (prefijo) => [...estado.anulados].filter(k => k.startsWith(prefijo)).map(k => { if (!estado.datosAnulacion.has(k)) anular(k); return estado.datosAnulacion.get(k); });
   // Fecha de ingreso (cualquiera de los formatos) → aaaa/mm/dd, para el filtro documentorango
   const diaIngreso = (f) => { const t = String(f || ''); const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(t); return m ? `${m[3]}/${m[2]}/${m[1]}` : t.slice(0, 10).replace(/-/g, '/'); };
 
@@ -95,14 +104,14 @@ export function crearSimulador() {
         if (estado.anulados.has(`R|${k}`)) return error('DUPLICADO:3375837 Error ANR010: La Remesa Terrestre de Carga que reportó ya se encuentra anulada');
         if (!estado.remesas.has(k)) return error('La remesa no existe');
         for (const m of estado.manifiestos.values()) if (m.remesas.includes(v.CONSECUTIVOREMESA)) return error('La remesa está en un manifiesto vigente');
-        estado.remesas.delete(k); estado.anulados.add(`R|${k}`);
+        estado.remesas.delete(k); anular(`R|${k}`, { ...v, ingresoid: radicado + 1 });
         return ok();
       }
       case 32: {
         const k = `${nit}|${v.NUMMANIFIESTOCARGA}`;
         if (!estado.manifiestos.has(k)) return error('El manifiesto no existe');
         if (estado.cumplidos.has(`CM|${k}`)) return error('El manifiesto está cumplido');
-        estado.manifiestos.delete(k); estado.anulados.add(`M|${k}`);
+        estado.manifiestos.delete(k); anular(`M|${k}`, { ...v, ingresoid: radicado + 1 });
         return ok();
       }
       case 86: {
@@ -129,12 +138,12 @@ export function crearSimulador() {
     const maestros = (pref) => [...estado.maestros.entries()].filter(([k]) => k.startsWith(pref)).map(([, x]) => ({ ...x, MUNICIPIORNDC: x.CODMUNICIPIORNDC }));
     const fuente = proceso === 3 ? [...estado.remesas.values()] : proceso === 4 ? [...estado.manifiestos.values()]
       : proceso === 11 ? maestros('T|') : proceso === 12 ? maestros('V|')
-      : proceso === 5 ? vigentes('CR|') : proceso === 6 ? vigentes('CM|') : [];
+      : proceso === 5 ? vigentes('CR|') : proceso === 6 ? vigentes('CM|') : proceso === 9 ? anulaciones('R|') : proceso === 32 ? anulaciones('M|') : [];
     const rango = entre(xml, 'documentorango'); const ini = entre(rango, 'iniFECHAING').replace(/'/g, ''); const fin = entre(rango, 'finFECHAING').replace(/'/g, '');
     const docs = fuente.filter(d => Object.entries(filtros).every(([k, val]) => k === 'NUMNITEMPRESATRANSPORTE' ? d.NUMNITEMPRESATRANSPORTE === val : String(d[k] ?? d[k.toLowerCase()] ?? '') === val))
-      .filter(d => !ini || ![5, 6].includes(proceso) || (diaIngreso(d.fechaing) >= ini && diaIngreso(d.fechaing) < fin));   // el RNDC real no incluye el día final
+      .filter(d => !ini || ![5, 6, 9, 32].includes(proceso) || (diaIngreso(d.fechaing) >= ini && diaIngreso(d.fechaing) < fin));   // el RNDC real no incluye el día final
     // Como el RNDC real cuando la consulta no trae nada
-    if (!docs.length && [5, 6].includes(proceso)) return error('Error RNDC11: Documento no encontrado');
+    if (!docs.length && [5, 6, 9, 32].includes(proceso)) return error('Error RNDC11: Documento no encontrado');
     const cuerpo = docs.map(d => `<documento>${campos.map(c => `<${c.toLowerCase()}>${esc(d[c] ?? d[c.toLowerCase()] ?? '')}</${c.toLowerCase()}>`).join('')}</documento>`).join('');
     return `<?xml version="1.0" encoding="ISO-8859-1" ?><root>${cuerpo}</root>`;
   }
@@ -167,7 +176,7 @@ export function crearSimulador() {
         `<return xsi:type="xsd:string">${esc(respuesta)}</return></NS1:AtenderMensajeRNDCResponse></SOAP-ENV:Body></SOAP-ENV:Envelope>`);
     });
   });
-  return { servidor, estado, cumplir };
+  return { servidor, estado, cumplir, anular };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

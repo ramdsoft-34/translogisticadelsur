@@ -117,12 +117,7 @@ type Pestana = 'rndc' | 'reglas' | 'correo' | 'whatsapp' | 'logo-empresa' | 'log
                     <input id="mcon" name="mcon" maxlength="300" [(ngModel)]="motivoConsecutivo" placeholder="Por qué cambia la numeración" autocomplete="off" />
                     <small>Queda en la auditoría con su usuario. Saltar números debe estar justificado.</small></div>
                 }
-                <div class="campo"><label for="mr">Marca de reemplazo de remesa</label>
-                  <input id="mr" name="mr" maxlength="3" [(ngModel)]="c.marcaReemplazoRemesa" placeholder="A" style="text-transform:uppercase" autocomplete="off" />
-                  <small>Al expedir de nuevo una remesa anulada: R100 → R100{{ c.marcaReemplazoRemesa || 'A' }}.</small></div>
-                <div class="campo"><label for="mm">Marca de reemplazo de manifiesto</label>
-                  <input id="mm" name="mm" maxlength="3" [(ngModel)]="c.marcaReemplazoManifiesto" placeholder="." style="text-transform:uppercase" autocomplete="off" />
-                  <small>Al expedir de nuevo un manifiesto anulado: M100 → M100{{ c.marcaReemplazoManifiesto || '.' }}. Se usa siempre, aunque un intento anterior haya sido rechazado.</small></div>
+                <div class="ancho mensaje info"><span>Al expedir de nuevo un documento anulado, el sistema pone solo la marca que sigue: remesa <strong>R100A</strong>, luego <strong>R100a</strong>; manifiesto <strong>M100.</strong>, luego <strong>M100..</strong></span></div>
                 <div class="ancho mensaje info">Cada remesa y manifiesto nuevo toma el <strong>siguiente de este consecutivo</strong>, y el RNDC solo confirma que esté libre.
                   Los números mayores que existan en el RNDC no adelantan la numeración. Si el siguiente ya está usado, el envío se detiene y queda en la auditoría:
                   para seguir, escriba aquí el número y el motivo. Esa es la autorización del salto.</div>
@@ -438,7 +433,7 @@ export class Configuracion {
     const campos = ['ambiente', 'usuario', 'razonSocial', 'codOrigen', 'poliza', 'mercancia', 'naturalezaCarga', 'tipoEmpaque',
       'unidadMedida', 'operacion', 'retefuentePct', 'reteIca', 'responsablePagoCargue', 'responsablePagoDescargue', 'horaCitaCargue',
       'horaCitaDescargue', 'horasPactoCargue', 'horasPactoDescargue', 'aceptacionElectronica', 'pagoSaldo', 'diasPagoSaldo',
-      'codMunicipioPagoSaldo', 'nitMonitoreoFlota', 'aplicarFopat', 'extras', 'consecutivoRemesa', 'consecutivoManifiesto', 'marcaReemplazoRemesa', 'marcaReemplazoManifiesto'];
+      'codMunicipioPagoSaldo', 'nitMonitoreoFlota', 'aplicarFopat', 'extras', 'consecutivoRemesa', 'consecutivoManifiesto'];
     const cuerpo: any = Object.fromEntries(campos.map(k => [k, c[k]]));
     cuerpo.poliza = { ...c.poliza, vence: c.poliza.vence || null };
     cuerpo.extras = (c.extras || []).filter((x: any) => x.variable);

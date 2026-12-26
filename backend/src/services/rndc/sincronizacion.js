@@ -1,5 +1,6 @@
-// Cumplidos hechos por fuera de la plataforma (p. ej. en el portal del RNDC): se consultan los procesos 5 (cumplido de
-// remesa) y 6 (cumplido de manifiesto) y se anotan en el viaje. Solo consulta: nunca registra ni anula nada en el RNDC.
+// Cumplidos y anulaciones hechos por fuera de la plataforma (p. ej. en el portal del RNDC): se consultan los procesos 5
+// (cumplido de remesa), 6 (cumplido de manifiesto), 9 (anular remesa) y 32 (anular manifiesto) y se anotan en el viaje.
+// Solo consulta: nunca registra ni anula nada en el RNDC.
 //
 // Tres entradas, con las mismas reglas:
 //  - verificarCumplido:  botón «Verificar en RNDC» de un manifiesto (dos o tres consultas por número).
@@ -11,7 +12,9 @@
 //  - El viaje pasa a «cumplido» únicamente con el cumplido del MANIFIESTO; con solo el de la remesa queda como parcial.
 //  - No se borra ni se reemplaza un cumplido ya aceptado, ni se toca un viaje que se esté enviando en ese momento.
 //  - Lo que el RNDC no devuelve sigue abierto: solo se anota la fecha de la consulta.
-//  - Una diferencia que podría ser una anulación en el portal es una alerta para revisar, no un cambio automático.
+//  - Una anulación se anota solo con su radicado Y si el RNDC ya no devuelve el documento como vigente. Le gana al cumplido:
+//    la consulta por fechas puede traer el cumplido de un manifiesto anulado (visto en el RNDC real).
+//  - Si el manifiesto no aparece y tampoco su anulación, es una alerta para revisar, no un cambio automático.
 import { Empresa, Viaje } from '../../models/index.js';
 import { ErrorHttp } from '../../middleware/auth.js';
 import { env } from '../../config/env.js';
@@ -20,7 +23,8 @@ import { publicar } from '../eventos.js';
 import { RECHAZO_CLAVE } from '../gestion/rndcFactura.js';
 import * as claveRndc from './claveGuardada.js';
 import { conPrioridadBaja } from './limitador.js';
-import { consultar, errorDeClave, sinDatosRndc, sinEnvioEnCurso, RESPUESTA_DUDOSA } from './operaciones.js';
+import { MOTIVOS_REEMPLAZO } from './catalogos.js';
+import { consultar, documentosAlaApp, errorDeClave, sinDatosRndc, sinEnvioEnCurso, RESPUESTA_DUDOSA } from './operaciones.js';
 
 const DIA = 86400000;
 const COLOMBIA = 5 * 3600000;                      // UTC-5 todo el año
@@ -30,7 +34,7 @@ const DIAS_TRAMO = 7;                              // cada consulta pide una sem
 export const ajustes = { reintentos: [5000, 20000] };   // esperas cuando no hay conexión (trabajos de fondo)
 
 const txt = (v) => String(v ?? '').trim();
-const igual = (a, b) => txt(a).toUpperCase() === txt(b).toUpperCase();
+const igual = (a, b) => txt(a) === txt(b);              // el RNDC distingue R100A de R100a
 const dormir = (ms) => new Promise(r => setTimeout(r, ms));
 const diaColombia = (f) => new Date(new Date(f).getTime() - COLOMBIA).toISOString().slice(0, 10);
 const sumarDias = (iso, n) => new Date(Date.parse(iso) + n * DIA).toISOString().slice(0, 10);
@@ -85,7 +89,7 @@ const cumplidoDe = (v, docsRemesa, docsManifiesto) => ({
 
 // ── Guardar lo encontrado ───────────────────────────────────────────────────
 const ABIERTO = { estado: 'manifestado', 'manifiesto.estado': 'aceptado', 'cumplidoManifiesto.estado': { $ne: 'aceptado' } };
-const CAMPOS = 'numero fecha placa estado remesa manifiesto cumplidoRemesa cumplidoManifiesto consultaCumplido';
+const CAMPOS = 'numero fecha placa estado remesa manifiesto cumplidoRemesa cumplidoManifiesto consultaCumplido anuladoBase manifiestoReemplazado';
 
 function documento(numero, d, previo, tipo) {
   // Si un envío nuestro se cortó antes de recibir la respuesta, el cumplido que aparece es el de la plataforma
@@ -120,22 +124,61 @@ async function guardar(empresaId, v, hallado, { via, usuario = null, req = null 
   return resultado;
 }
 
+// ── Anulaciones hechas en el portal ─────────────────────────────────────────
+const ultimo = (docs, campo, numero) => elegir(docs, campo, numero, null);
+
+// La anulación vale si el RNDC ya no tiene vigente el documento. Devuelve { manifiesto, remesa } con las que se confirman.
+async function confirmarAnulacion(v, { manifiesto, remesa }, preguntar) {
+  const vigente = async (que, filtro, campo, numero) => (await preguntar(que, { [filtro]: numero })).some(d => igual(d[campo], numero));
+  const r = { manifiesto: null, remesa: null };
+  if (manifiesto && v.manifiesto?.estado === 'aceptado' && !(await vigente('manifiesto', 'NUMMANIFIESTOCARGA', 'nummanifiestocarga', v.manifiesto.numero))) r.manifiesto = manifiesto;
+  // Una remesa no se anula con su manifiesto vigente
+  if (remesa && v.remesa?.estado === 'aceptado' && (r.manifiesto || v.manifiesto?.estado !== 'aceptado')
+    && !(await vigente('remesa', 'CONSECUTIVOREMESA', 'consecutivoremesa', v.remesa.numero))) r.remesa = remesa;
+  return r.manifiesto || r.remesa ? r : null;
+}
+
+// Deja el viaje igual que una anulación hecha desde la plataforma: queda en «Anulados». Devuelve 'anulado' | 'ocupado'.
+async function guardarAnulacion(empresaId, v, a, { via, usuario = null, req = null }) {
+  const set = { consultaCumplido: { fecha: new Date(), resultado: 'anulado', alerta: '' } };
+  const marcar = (doc, d, texto) => { Object.assign(set, { [`${doc}.estado`]: 'anulado', [`${doc}.anuladoEn`]: momentoRndc(d.fechaing) || new Date(), [`${doc}.mensaje`]: texto }); };
+  for (const [doc, d, cumplido, campoMotivo] of [['manifiesto', a.manifiesto, 'cumplidoManifiesto', 'motivoanulacionmanifiesto'], ['remesa', a.remesa, 'cumplidoRemesa', 'motivoanulacionremesa']]) {
+    if (!d) continue;
+    marcar(doc, d, `Anulado en el portal del RNDC (radicado ${txt(d.ingresoid)})`);
+    set[`anuladoBase.${doc}`] = v[doc].numero;
+    set.estado = doc === 'manifiesto' ? 'remesa' : 'registrado';
+    if (doc === 'manifiesto' && MOTIVOS_REEMPLAZO.includes(txt(d[campoMotivo]))) set.manifiestoReemplazado = v.manifiesto.numero;
+    if (v[cumplido]?.estado === 'aceptado') marcar(cumplido, d, `Sin efecto: ${doc === 'manifiesto' ? 'el manifiesto' : 'la remesa'} se anuló en el RNDC (radicado ${txt(d.ingresoid)})`);
+  }
+  const r = await Viaje.updateOne({ empresa: empresaId, _id: v._id, estado: v.estado, 'manifiesto.numero': v.manifiesto?.numero, 'manifiesto.estado': v.manifiesto?.estado,
+    'remesa.numero': v.remesa?.numero, 'remesa.estado': v.remesa?.estado, ...sinEnvioEnCurso() }, { $set: set });
+  if (!r.matchedCount) return 'ocupado';
+  await auditar(req, 'rndc_anulacion_detectada', { empresa: empresaId, usuario: req ? undefined : usuario, entidad: 'Viaje', entidadId: v._id,
+    detalle: { via, viaje: v.numero, estadoAnterior: v.estado, ...Object.fromEntries(['manifiesto', 'remesa'].filter(k => a[k]).map(k => [k, { numero: v[k].numero, radicado: txt(a[k].ingresoid),
+      fecha: momentoRndc(a[k].fechaing), motivo: txt(a[k].motivoanulacionmanifiesto || a[k].motivoanulacionremesa) }])) } });
+  documentosAlaApp(empresaId, v._id);
+  return 'anulado';
+}
+
 // ── Botón «Verificar en RNDC» ───────────────────────────────────────────────
 export async function verificarCumplido(empresaId, viajeId, clave, usuarioId, req = null) {
   const v = await Viaje.findOne({ empresa: empresaId, _id: viajeId }).select(CAMPOS).lean();
   if (!v) throw new ErrorHttp(404, 'Viaje no encontrado');
   if (v.manifiesto?.estado !== 'aceptado' || !['manifestado', 'cumplido'].includes(v.estado)) throw new ErrorHttp(409, 'El viaje no tiene un manifiesto aceptado para verificar');
   const q = (que, filtros) => pedir(empresaId, clave, usuarioId, { que, filtros, viaje: v._id });
-  let hallado;
+  let hallado; let anulacion = null;
   try {
     // Una tras otra: si la contraseña está mala, no se intenta dos veces
     const m = await q('cumplidoManifiesto', { NUMMANIFIESTOCARGA: v.manifiesto.numero });
     const r = v.remesa?.numero ? await q('cumplidoRemesa', { CONSECUTIVOREMESA: v.remesa.numero }) : [];
     hallado = cumplidoDe(v, r, m);
-    // Sin cumplido: ¿el RNDC sigue teniendo el manifiesto?
-    if (!hallado.manifiesto && v.estado === 'manifestado') {
-      const docs = await q('manifiesto', { NUMMANIFIESTOCARGA: v.manifiesto.numero });
-      if (!docs.some(d => igual(d.nummanifiestocarga, v.manifiesto.numero))) {
+    // Sin cumplido: ¿se anuló? Se busca la anulación y se confirma que el manifiesto ya no esté vigente
+    if (!hallado.manifiesto) {
+      const am = ultimo(await q('anulacionManifiesto', { NUMMANIFIESTOCARGA: v.manifiesto.numero }), 'nummanifiestocarga', v.manifiesto.numero);
+      if (am) {
+        const ar = v.remesa?.numero ? ultimo(await q('anulacionRemesa', { CONSECUTIVOREMESA: v.remesa.numero }), 'consecutivoremesa', v.remesa.numero) : null;
+        anulacion = await confirmarAnulacion(v, { manifiesto: am, remesa: ar }, q);
+      } else if (v.estado === 'manifestado' && !(await q('manifiesto', { NUMMANIFIESTOCARGA: v.manifiesto.numero })).some(d => igual(d.nummanifiestocarga, v.manifiesto.numero))) {
         hallado.alerta = `El RNDC no devuelve el manifiesto ${v.manifiesto.numero}: revise en el portal si fue anulado`;
       }
     }
@@ -145,7 +188,10 @@ export async function verificarCumplido(empresaId, viajeId, clave, usuarioId, re
     throw e;
   }
   let resultado;
-  if (v.estado === 'cumplido') {
+  if (anulacion) {
+    resultado = await guardarAnulacion(empresaId, v, anulacion, { via: 'boton', usuario: usuarioId, req });
+    if (resultado === 'ocupado') throw new ErrorHttp(409, 'El viaje cambió o se está enviando al RNDC en este momento: actualice y vuelva a verificar');
+  } else if (v.estado === 'cumplido') {
     // Ya cumplido aquí: no se cambia nada; si el RNDC no lo tiene, se avisa
     const alerta = hallado.manifiesto ? '' : `El RNDC no devuelve el cumplido del manifiesto ${v.manifiesto.numero}: revise en el portal si fue anulado`;
     resultado = hallado.manifiesto ? 'cumplido' : 'pendiente';
@@ -156,7 +202,7 @@ export async function verificarCumplido(empresaId, viajeId, clave, usuarioId, re
   }
   const f = await Viaje.findOne({ empresa: empresaId, _id: v._id }).select(CAMPOS).lean();
   return { resultado, cambio: f.estado !== v.estado || f.cumplidoRemesa?.estado !== v.cumplidoRemesa?.estado, viaje: v._id, numero: v.numero, estado: f.estado,
-    cumplidoRemesa: f.cumplidoRemesa, cumplidoManifiesto: f.cumplidoManifiesto, consultaCumplido: f.consultaCumplido };
+    cumplidoRemesa: f.cumplidoRemesa, cumplidoManifiesto: f.cumplidoManifiesto, consultaCumplido: f.consultaCumplido, anulado: f.manifiesto?.estado === 'anulado' ? f.manifiesto.mensaje : '' };
 }
 
 // ── Consulta por rango ──────────────────────────────────────────────────────
@@ -166,32 +212,60 @@ function tramosDe(desde, hasta) {
   for (let d = desde; d < hasta; d = sumarDias(d, DIAS_TRAMO)) { const h = sumarDias(d, DIAS_TRAMO); t.push([d, h < hasta ? h : hasta]); }
   return t.length ? t : [[desde, hasta]];
 }
-const agrupar = (mapa, docs, campo) => { for (const d of docs) { const k = txt(d[campo]).toUpperCase(); if (k) mapa.set(k, [...(mapa.get(k) || []), d]); } };
+const agrupar = (mapa, docs, campo) => { for (const d of docs) { const k = txt(d[campo]); if (k) mapa.set(k, [...(mapa.get(k) || []), d]); } };
 
-// Cumplidos radicados entre dos días (aaaa-mm-dd). Corre con prioridad baja: cede el turno a quien esté expidiendo.
-async function cumplidosEntre(empresaId, clave, usuarioId, desde, hasta, { alAvanzar, cancelado } = {}) {
-  const remesas = new Map(); const manifiestos = new Map();
+// Cumplidos y anulaciones radicados entre dos días (aaaa-mm-dd). Corre con prioridad baja: cede el turno a quien esté expidiendo.
+async function radicadosEntre(empresaId, clave, usuarioId, desde, hasta, { alAvanzar, cancelado } = {}) {
+  const remesas = new Map(); const manifiestos = new Map(); const anulManifiestos = new Map(); const anulRemesas = new Map();
   const tramos = tramosDe(desde, hasta);
   await conPrioridadBaja(async () => {
     for (const [i, [d, h]] of tramos.entries()) {
       if (cancelado?.()) return;
       agrupar(manifiestos, await pedirConReintentos(empresaId, clave, usuarioId, { que: 'cumplidoManifiesto', desde: d, hasta: h }), 'nummanifiestocarga');
       agrupar(remesas, await pedirConReintentos(empresaId, clave, usuarioId, { que: 'cumplidoRemesa', desde: d, hasta: h }), 'consecutivoremesa');
+      agrupar(anulManifiestos, await pedirConReintentos(empresaId, clave, usuarioId, { que: 'anulacionManifiesto', desde: d, hasta: h }), 'nummanifiestocarga');
+      agrupar(anulRemesas, await pedirConReintentos(empresaId, clave, usuarioId, { que: 'anulacionRemesa', desde: d, hasta: h }), 'consecutivoremesa');
       alAvanzar?.(i + 1, tramos.length, h);
     }
   });
-  return { remesas, manifiestos };
+  return { remesas, manifiestos, anulManifiestos, anulRemesas };
 }
 
-// Cruza los manifiestos abiertos con lo que devolvió el RNDC. Un número repetido en dos viajes no se decide solo.
-async function cruzar(empresaId, { remesas, manifiestos }) {
+// Cruza los viajes con lo que devolvió el RNDC. Un número repetido en dos viajes no se decide solo.
+async function cruzar(empresaId, clave, usuarioId, datos) {
+  const anulados = await conPrioridadBaja(() => cruzarAnulados(empresaId, clave, usuarioId, datos));
+  const ya = new Set(anulados.map(x => String(x.v._id)));
+  return [...anulados, ...(await cruzarAbiertos(empresaId, datos)).filter(x => x.clase === 'repetido' || !ya.has(String(x.v._id)))];
+}
+
+// Viajes con manifiesto o remesa vigentes aquí (también los cumplidos) cuya anulación aparece en el RNDC; cada una se confirma por número
+async function cruzarAnulados(empresaId, clave, usuarioId, { anulManifiestos, anulRemesas }) {
+  const M = [...anulManifiestos.keys()]; const R = [...anulRemesas.keys()];
+  if (!M.length && !R.length) return [];
+  const lista = await Viaje.find({ empresa: empresaId, $or: [
+    { estado: { $in: ['manifestado', 'cumplido'] }, 'manifiesto.estado': 'aceptado', 'manifiesto.numero': { $in: M } },
+    { estado: 'remesa', 'remesa.estado': 'aceptado', 'manifiesto.estado': { $ne: 'aceptado' }, 'remesa.numero': { $in: R } }] }).select(CAMPOS).sort({ fecha: 1, numero: 1 }).lean();
+  const veces = new Map();
+  for (const v of lista.filter(x => x.manifiesto?.estado === 'aceptado')) { const k = txt(v.manifiesto.numero); veces.set(k, (veces.get(k) || 0) + 1); }
+  const r = [];
+  for (const v of lista) {
+    if (veces.get(txt(v.manifiesto?.numero)) > 1) continue;
+    const a = await confirmarAnulacion(v, { manifiesto: v.manifiesto?.estado === 'aceptado' ? ultimo(anulManifiestos.get(txt(v.manifiesto.numero)), 'nummanifiestocarga', v.manifiesto.numero) : null,
+      remesa: ultimo(anulRemesas.get(txt(v.remesa?.numero)), 'consecutivoremesa', v.remesa?.numero) },
+    (que, filtros) => pedirConReintentos(empresaId, clave, usuarioId, { que, filtros, viaje: v._id }));
+    if (a) r.push({ v, clase: 'anulado', hallado: {}, anulacion: a });
+  }
+  return r;
+}
+
+async function cruzarAbiertos(empresaId, { remesas, manifiestos }) {
   const abiertos = await Viaje.find({ empresa: empresaId, ...ABIERTO }).select(CAMPOS).sort({ fecha: 1, numero: 1 }).lean();
   const veces = new Map();
-  for (const v of abiertos) { const k = txt(v.manifiesto.numero).toUpperCase(); veces.set(k, (veces.get(k) || 0) + 1); }
+  for (const v of abiertos) { const k = txt(v.manifiesto.numero); veces.set(k, (veces.get(k) || 0) + 1); }
   return abiertos.map((v) => {
-    const km = txt(v.manifiesto.numero).toUpperCase();
+    const km = txt(v.manifiesto.numero);
     if (veces.get(km) > 1) return { v, clase: 'repetido', hallado: {} };
-    const hallado = cumplidoDe(v, remesas.get(txt(v.remesa?.numero).toUpperCase()), manifiestos.get(km));
+    const hallado = cumplidoDe(v, remesas.get(txt(v.remesa?.numero)), manifiestos.get(km));
     const parcialNuevo = hallado.remesa && v.cumplidoRemesa?.estado !== 'aceptado';
     return { v, hallado, clase: hallado.manifiesto ? 'cumplido' : parcialNuevo ? 'parcial' : 'pendiente' };
   });
@@ -229,11 +303,12 @@ export async function sincronizar(empresaId, { ahora = new Date() } = {}) {
     // Desde la última vez con un día de más; la primera vez, el repaso de la semana
     let desde = sumarDias(e.rndc?.sincronizacion?.alDia ? diaColombia(e.rndc.sincronizacion.alDia) : hoy, e.rndc?.sincronizacion?.alDia ? -1 : -DIAS_REPASO);
     if (repaso && desde > sumarDias(hoy, -DIAS_REPASO)) desde = sumarDias(hoy, -DIAS_REPASO);
-    const datos = await cumplidosEntre(empresaId, clave, null, desde, sumarDias(hoy, 1));
-    const cruce = await cruzar(empresaId, datos);
-    const r = { cumplidos: 0, parciales: 0, pendientes: 0 };
+    const datos = await radicadosEntre(empresaId, clave, null, desde, sumarDias(hoy, 1));
+    const cruce = await cruzar(empresaId, clave, null, datos);
+    const r = { cumplidos: 0, parciales: 0, anulados: 0, pendientes: 0 };
     const abiertos = [];
-    for (const { v, hallado, clase } of cruce) {
+    for (const { v, hallado, clase, anulacion } of cruce) {
+      if (clase === 'anulado') { if (await guardarAnulacion(empresaId, v, anulacion, { via: 'automatica' }) === 'anulado') r.anulados += 1; continue; }
       let res = clase;
       if (clase === 'cumplido' || clase === 'parcial') res = await guardar(empresaId, v, hallado, { via: 'automatica' });
       else if (clase === 'pendiente') abiertos.push(v._id);
@@ -241,7 +316,7 @@ export async function sincronizar(empresaId, { ahora = new Date() } = {}) {
     }
     await anotarPendientes(empresaId, desde, abiertos);
     await guardarEstado(empresaId, { alDia: ahora, ultima: new Date(), error: '', ultimoResultado: r });
-    if (r.cumplidos || r.parciales) publicar(empresaId, { recurso: 'viajes', ruta: '/rndc/sincronizacion', metodo: 'POST', origen: '' });
+    if (r.cumplidos || r.parciales || r.anulados) publicar(empresaId, { recurso: 'viajes', ruta: '/rndc/sincronizacion', metodo: 'POST', origen: '' });
     return { desde, hasta: hoy, ...r };
   } catch (e) {
     // Contraseña rechazada: se deja de usar para no bloquear el usuario del RNDC (queda el aviso en Configuración)
@@ -304,11 +379,11 @@ const vistaCarga = (c) => {
 };
 export const estadoCarga = (empresaId) => vistaCarga(cargas.get(String(empresaId)));
 
-const fila = ({ v, hallado, clase }, hoy) => ({
-  viaje: v._id, numero: v.numero, fecha: v.fecha, placa: v.placa, manifiesto: v.manifiesto.numero, remesa: v.remesa?.numero || '', clase,
-  radicadoManifiesto: txt(hallado.manifiesto?.ingresoid), radicadoRemesa: txt(hallado.remesa?.ingresoid),
-  cumplidoEn: momentoRndc(hallado.manifiesto?.fechaing || hallado.remesa?.fechaing),
-  dias: Math.max(0, Math.floor((hoy - new Date(v.manifiesto.fecha || v.fecha)) / DIA)),
+const fila = ({ v, hallado, clase, anulacion: a }, hoy) => ({
+  viaje: v._id, numero: v.numero, fecha: v.fecha, placa: v.placa, manifiesto: v.manifiesto?.numero || '', remesa: v.remesa?.numero || '', clase,
+  radicadoManifiesto: txt((hallado.manifiesto || a?.manifiesto)?.ingresoid), radicadoRemesa: txt((hallado.remesa || a?.remesa)?.ingresoid),
+  cumplidoEn: momentoRndc((hallado.manifiesto || hallado.remesa || a?.manifiesto || a?.remesa)?.fechaing),
+  dias: Math.max(0, Math.floor((hoy - new Date(v.manifiesto?.fecha || v.fecha)) / DIA)),
 });
 
 // Paso 1: consulta y arma el informe. No guarda nada en los viajes.
@@ -327,13 +402,14 @@ export async function iniciarCarga(empresaId, clave, usuario) {
   } catch (e) { ocupadas.delete(k); throw e; }
   const trabajo = (async () => {
     try {
-      const datos = await cumplidosEntre(empresaId, clave, usuario._id, c.desde, sumarDias(c.hasta, 1), {
+      const datos = await radicadosEntre(empresaId, clave, usuario._id, c.desde, sumarDias(c.hasta, 1), {
         alAvanzar: (n, total, dia) => { c.hechos = n; c.total = total; c.mensaje = `Consultado hasta el ${dia}`; }, cancelado: () => c.cancelar });
       if (c.cancelar) { c.estado = 'detenida'; c.mensaje = 'Consulta detenida: no se guardó nada'; return; }
-      c.cruce = await cruzar(empresaId, datos);
+      c.mensaje = 'Confirmando las anulaciones una por una';
+      c.cruce = await cruzar(empresaId, clave, usuario._id, datos);
       const n = (x) => c.cruce.filter(y => y.clase === x).length;
       const pendientes = c.cruce.filter(y => y.clase === 'pendiente').map(y => fila(y, Date.now()));
-      c.resumen = { cumplidos: n('cumplido'), parciales: n('parcial'), pendientes: n('pendiente'), repetidos: n('repetido'), pendientesMas30: pendientes.filter(x => x.dias > 30).length,
+      c.resumen = { cumplidos: n('cumplido'), parciales: n('parcial'), anulados: n('anulado'), pendientes: n('pendiente'), repetidos: n('repetido'), pendientesMas30: pendientes.filter(x => x.dias > 30).length,
         enRndc: { manifiestos: datos.manifiestos.size, remesas: datos.remesas.size } };
       c.filas = c.cruce.map(y => fila(y, Date.now()));
       c.estado = 'informe'; c.mensaje = 'Informe listo: todavía no se ha guardado nada';
@@ -361,22 +437,23 @@ export async function aplicarCarga(empresaId, usuario) {
   ocupadas.add(k);
   const consultado = c.fin;
   c.estado = 'guardando'; c.hechos = 0;
-  const porGuardar = c.cruce.filter(y => ['cumplido', 'parcial'].includes(y.clase));
+  const porGuardar = c.cruce.filter(y => ['cumplido', 'parcial', 'anulado'].includes(y.clase));
   c.total = porGuardar.length;
   const trabajo = (async () => {
-    const r = { cumplidos: 0, parciales: 0, omitidos: 0 };
+    const r = { cumplidos: 0, parciales: 0, anulados: 0, omitidos: 0 };
     try {
       for (const y of porGuardar) {
-        const res = await guardar(empresaId, y.v, y.hallado, { via: 'carga_inicial', usuario: usuario._id });
-        if (res === 'cumplido') r.cumplidos += 1; else if (res === 'parcial') r.parciales += 1; else r.omitidos += 1;
+        const quien = { via: 'carga_inicial', usuario: usuario._id };
+        const res = y.clase === 'anulado' ? await guardarAnulacion(empresaId, y.v, y.anulacion, quien) : await guardar(empresaId, y.v, y.hallado, quien);
+        if (res === 'anulado') r.anulados += 1; else if (res === 'cumplido') r.cumplidos += 1; else if (res === 'parcial') r.parciales += 1; else r.omitidos += 1;
         c.hechos += 1;
       }
       await anotarPendientes(empresaId, c.desde, c.cruce.filter(y => y.clase === 'pendiente').map(y => y.v._id));
       await guardarEstado(empresaId, { alDia: consultado, ultima: new Date(), error: '',
-        cargaInicial: { fecha: new Date(), usuario: usuario.nombre || '', cumplidos: r.cumplidos, parciales: r.parciales } });
+        cargaInicial: { fecha: new Date(), usuario: usuario.nombre || '', cumplidos: r.cumplidos, parciales: r.parciales, anulados: r.anulados } });
       await auditar(null, 'rndc_carga_cumplidos', { empresa: empresaId, usuario: usuario._id, entidad: 'Empresa', entidadId: empresaId, detalle: { desde: c.desde, hasta: c.hasta, abiertos: c.abiertos, ...r } });
       c.guardado = r; c.estado = 'guardada'; c.cruce = null;
-      c.mensaje = `Guardado: ${r.cumplidos} cumplido(s) y ${r.parciales} parcial(es)${r.omitidos ? `; ${r.omitidos} cambiaron mientras tanto y no se tocaron` : ''}`;
+      c.mensaje = `Guardado: ${r.cumplidos} cumplido(s), ${r.anulados} anulado(s) y ${r.parciales} parcial(es)${r.omitidos ? `; ${r.omitidos} cambiaron mientras tanto y no se tocaron` : ''}`;
     } catch (e) {
       console.error('Carga de cumplidos del RNDC:', e);
       c.estado = 'error'; c.mensaje = `Se detuvo al guardar (${c.hechos} de ${c.total}). Lo guardado está bien; consulte de nuevo para seguir.`;

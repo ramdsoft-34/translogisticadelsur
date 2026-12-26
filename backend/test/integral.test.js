@@ -1791,6 +1791,21 @@ test('RNDC: anular manifiesto y remesa a la vez; el reemplazo conserva los núme
   assert.equal(nuevo.manifiesto.numero, `${d.manifiesto.numero}.`);
   assert.equal(nuevo.manifiesto.estado, 'aceptado', JSON.stringify(nuevo));
   assert.equal((await M.Viaje.findOne({ empresa: s.empresaA, _id: v.body._id }).lean()).anuladoBase.manifiesto, '', 'aceptado el reemplazo, sale de Anulados');
+  // Se anula también el reemplazo: la remesa pasa a «a» minúscula y el manifiesto a «..», aunque quede un número escrito a mano
+  assert.equal((await s.manif.post(`/api/rndc/viajes/${v.body._id}/anular`, { clave: CLAVE_RNDC, documento: 'ambos', motivo: 'V', motivoRemesa: 'D', observaciones: 'Otro cambio' })).body.ok, true);
+  await M.Viaje.updateOne({ empresa: s.empresaA, _id: v.body._id }, { $set: { 'numerosManuales.remesa': d.remesa.numero } });
+  const segundo = { remesa: `${d.remesa.numero}a`, manifiesto: `${d.manifiesto.numero}..` };
+  assert.deepEqual((await s.manif.get(`/api/rndc/viajes/${v.body._id}/vista-previa`)).body.reemplazo, segundo);
+  const tercero = (await s.manif.post(`/api/rndc/viajes/${v.body._id}/despachar`, { clave: CLAVE_RNDC })).body;
+  assert.equal(tercero.manifiesto.estado, 'aceptado', JSON.stringify(tercero));
+  assert.deepEqual({ remesa: tercero.remesa.numero, manifiesto: tercero.manifiesto.numero }, segundo);
+  // Marca escrita a mano: se respeta la minúscula; un número distinto del anulado no se acepta
+  assert.equal((await s.manif.post(`/api/rndc/viajes/${v.body._id}/anular`, { clave: CLAVE_RNDC, documento: 'ambos', motivo: 'V', motivoRemesa: 'D', observaciones: 'Otro cambio' })).body.ok, true);
+  assert.equal((await s.manif.put(`/api/rndc/viajes/${v.body._id}/datos`, { numeroRemesa: 'R999999' })).status, 400);
+  const g = await s.manif.put(`/api/rndc/viajes/${v.body._id}/datos`, { numeroRemesa: `${d.remesa.numero.toLowerCase()}b` });
+  assert.equal(g.status, 200, JSON.stringify(g.body));
+  const cuarto = (await s.manif.post(`/api/rndc/viajes/${v.body._id}/despachar`, { clave: CLAVE_RNDC })).body;
+  assert.deepEqual({ remesa: cuarto.remesa.numero, manifiesto: cuarto.manifiesto.numero }, { remesa: `${d.remesa.numero}b`, manifiesto: `${d.manifiesto.numero}...` });
 });
 
 test('RNDC: remesa ya anulada en el RNDC (ANR010) queda anulada en la plataforma; el rechazo de la anulación no se muestra como el del manifiesto', async () => {

@@ -54,7 +54,7 @@ const viajeSchema = z.object({
   observaciones: z.string().trim().max(500).optional(),
   licencia: z.string().trim().max(40).optional(),
   // N° de manifiesto escrito a mano (opcional): se usa al expedir en el RNDC
-  numeroManifiesto: z.string().trim().toUpperCase().max(15).optional(),
+  numeroManifiesto: z.string().trim().max(15).transform(n => n.replace(/^\D*\d+/, x => x.toUpperCase())).optional(),
   historico: z.boolean().optional(),
   requiereManifiesto: z.boolean().optional(),
   origen: z.enum(['viajes', 'manifiesto']).optional(),

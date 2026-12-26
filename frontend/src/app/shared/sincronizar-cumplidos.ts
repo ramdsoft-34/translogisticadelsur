@@ -10,29 +10,29 @@ import { Paginador } from './paginador';
 import { PaginaLocal } from './pagina-local';
 import { FORMATOS } from './formato';
 
-type Clase = 'cumplido' | 'parcial' | 'pendiente' | 'repetido';
+type Clase = 'cumplido' | 'anulado' | 'parcial' | 'pendiente' | 'repetido';
 interface Fila { viaje: string; numero: number; fecha: string; placa: string; manifiesto: string; remesa: string; clase: Clase;
   radicadoManifiesto: string; radicadoRemesa: string; cumplidoEn: string | null; dias: number }
 interface Carga { estado: 'consultando' | 'informe' | 'guardando' | 'guardada' | 'detenida' | 'error'; mensaje: string; desde: string; hasta: string; abiertos: number;
-  hechos: number; total: number; filas: Fila[]; guardado?: { cumplidos: number; parciales: number; omitidos: number };
-  resumen: null | { cumplidos: number; parciales: number; pendientes: number; repetidos: number; pendientesMas30: number } }
+  hechos: number; total: number; filas: Fila[]; guardado?: { cumplidos: number; parciales: number; anulados: number; omitidos: number };
+  resumen: null | { cumplidos: number; parciales: number; anulados: number; pendientes: number; repetidos: number; pendientesMas30: number } }
 interface Estado { activa: boolean; ultima: string | null; proximo: string | null; error: string; abiertos: number; claveGuardada: boolean; enCurso: boolean;
-  ultimoResultado: null | { cumplidos: number; parciales: number; pendientes: number };
-  cargaInicial: null | { fecha: string; usuario: string; cumplidos: number; parciales: number }; carga: Carga | null }
+  ultimoResultado: null | { cumplidos: number; parciales: number; anulados?: number; pendientes: number };
+  cargaInicial: null | { fecha: string; usuario: string; cumplidos: number; parciales: number; anulados?: number }; carga: Carga | null }
 
 const TEXTO: Record<Clase, [string, string]> = {
-  cumplido: ['Cumplido en el RNDC', 'ok'], parcial: ['Solo la remesa', 'alerta'], pendiente: ['Sin cumplir', ''], repetido: ['Número repetido', 'error'],
+  cumplido: ['Cumplido en el RNDC', 'ok'], anulado: ['Anulado en el RNDC', 'error'], parcial: ['Solo la remesa', 'alerta'], pendiente: ['Vigente, sin cumplir', ''], repetido: ['Número repetido', 'error'],
 };
 
-// Cumplidos hechos en el portal del RNDC: interruptor de la verificación automática y primera carga con informe previo.
+// Cumplidos y anulaciones hechos en el portal del RNDC: interruptor de la verificación automática y primera carga con informe previo.
 // Solo consulta el RNDC. En los viajes no se guarda nada hasta confirmar el informe.
 @Component({
   selector: 'app-sincronizar-cumplidos',
   imports: [Icono, Confirmar, Paginador, ...FORMATOS],
   template: `
     <section class="tarjeta" aria-labelledby="sc-titulo">
-      <div class="cab"><div><h2 id="sc-titulo">Cumplidos hechos en el portal del RNDC</h2>
-        <p class="sutil">Trae los cumplidos que se registraron por fuera de la plataforma, para que los manifiestos no queden abiertos aquí. Solo consulta: no envía ni anula nada en el RNDC.</p></div></div>
+      <div class="cab"><div><h2 id="sc-titulo">Cumplidos y anulados en el portal del RNDC</h2>
+        <p class="sutil">Trae lo que se cumplió o se anuló por fuera de la plataforma y lo pasa solo a las pestañas «Cumplidos» y «Anulados» de Manifiestos. Solo consulta: no envía ni anula nada en el RNDC.</p></div></div>
       @if (e(); as x) {
         <div class="tablero" [class.activa]="x.activa">
           <label class="casilla"><input type="checkbox" [checked]="x.activa" [disabled]="trabajando()" (change)="cambiar($any($event.target))" />
@@ -41,7 +41,7 @@ const TEXTO: Record<Clase, [string, string]> = {
             <div><dt>Manifiestos abiertos</dt><dd>{{ x.abiertos | miles }}</dd></div>
             <div><dt>Última verificación</dt><dd class="texto">{{ x.ultima ? (x.ultima | fechaHora) : 'Todavía no' }}</dd></div>
             @if (x.activa && x.proximo) { <div><dt>Próxima</dt><dd class="texto">{{ x.proximo | fechaHora }}</dd></div> }
-            @if (x.ultimoResultado; as u) { <div><dt>En la última</dt><dd class="texto">{{ u.cumplidos }} cumplido(s), {{ u.parciales }} parcial(es)</dd></div> }
+            @if (x.ultimoResultado; as u) { <div><dt>En la última</dt><dd class="texto">{{ u.cumplidos }} cumplido(s), {{ u.anulados || 0 }} anulado(s), {{ u.parciales }} parcial(es)</dd></div> }
           </dl>
         </div>
         @if (x.error) { <div class="mensaje error" role="alert">La última verificación no terminó: {{ x.error }}</div> }
@@ -50,7 +50,7 @@ const TEXTO: Record<Clase, [string, string]> = {
         <div class="carga">
           <div class="fila-carga">
             <div><h3>Primera carga</h3>
-              <p class="sutil">@if (x.cargaInicial; as i) { Hecha el {{ i.fecha | fechaHora }} por {{ i.usuario }}: {{ i.cumplidos }} cumplido(s) y {{ i.parciales }} parcial(es). }
+              <p class="sutil">@if (x.cargaInicial; as i) { Hecha el {{ i.fecha | fechaHora }} por {{ i.usuario }}: {{ i.cumplidos }} cumplido(s), {{ i.anulados || 0 }} anulado(s) y {{ i.parciales }} parcial(es). }
                 @else { Revisa todos los manifiestos abiertos, desde el más antiguo, y muestra un informe antes de guardar. }</p></div>
             @if (x.carga?.estado === 'consultando') { <button type="button" (click)="detener()">Detener</button> }
             @else { <button type="button" [class.primario]="!x.cargaInicial && x.carga?.estado !== 'informe'" (click)="consultar()" [disabled]="trabajando() || x.enCurso || !x.abiertos">
@@ -71,15 +71,15 @@ const TEXTO: Record<Clase, [string, string]> = {
                 }
               </div>
               <div class="tabla-caja"><table>
-                <thead><tr><th>Viaje</th><th>Fecha</th><th>Placa</th><th>Manifiesto</th><th>Remesa</th><th>En el RNDC</th><th>Radicado</th><th>Cumplido el</th><th class="num">Días</th></tr></thead>
+                <thead><tr><th>Viaje</th><th>Fecha</th><th>Placa</th><th>Manifiesto</th><th>Remesa</th><th>En el RNDC</th><th>Radicado</th><th>Fecha en el RNDC</th><th class="num">Días</th></tr></thead>
                 <tbody>@for (f of pag.items(); track f.viaje) {
                   <tr><td>{{ f.numero }}</td><td><app-fecha-hora [fecha]="f.fecha" calendario [hora]="null" /></td><td><strong>{{ f.placa }}</strong></td><td>{{ f.manifiesto }}</td><td>{{ f.remesa }}</td>
                     <td><span class="chip" [class]="texto(f.clase)[1]">{{ texto(f.clase)[0] }}</span></td><td>{{ f.radicadoManifiesto || f.radicadoRemesa }}</td>
-                    <td><app-fecha-hora [fecha]="f.cumplidoEn" accion="Cumplido en el RNDC" /></td><td class="num">{{ f.dias }}</td></tr>
+                    <td><app-fecha-hora [fecha]="f.cumplidoEn" [accion]="texto(f.clase)[0]" /></td><td class="num">{{ f.dias }}</td></tr>
                 } @empty { <tr><td colspan="9" class="vacio">Ninguno en este grupo</td></tr> }</tbody></table>
                 <app-paginador [total]="pag.total()" [pagina]="pag.pagina()" [porPagina]="pag.porPagina()" unidad="manifiestos" (cambio)="pag.ir($event)" /></div>
-              @if (c.estado === 'informe' && r.cumplidos + r.parciales) {
-                <div class="acciones guardar"><span class="sutil">Al guardar, {{ r.cumplidos }} viaje(s) pasan a «Cumplido» y {{ r.parciales }} quedan con la remesa cumplida. Lo demás sigue igual.</span>
+              @if (c.estado === 'informe' && r.cumplidos + r.parciales + r.anulados) {
+                <div class="acciones guardar"><span class="sutil">Al guardar, {{ r.cumplidos }} viaje(s) pasan a «Cumplidos», {{ r.anulados }} a «Anulados» y {{ r.parciales }} quedan con la remesa cumplida. Lo demás sigue igual.</span>
                   <button type="button" class="primario" confirmar="Clic otra vez para guardar" (confirmado)="guardar()" [disabled]="trabajando()"><app-icono nombre="check" [tam]="16" />Guardar en la plataforma</button></div>
               }
             }
@@ -104,7 +104,7 @@ const TEXTO: Record<Clase, [string, string]> = {
     .cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 14px 0; }
     .cifra { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; padding: 12px 14px; text-align: left; white-space: normal; border-radius: var(--radio-l); }
     .cifra strong { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; } .cifra small { color: var(--gris-5); font-weight: 400; }
-    .cifra.cumplido strong { color: var(--verde); } .cifra.parcial strong { color: var(--ambar); } .cifra.repetido strong { color: var(--rojo); }
+    .cifra.cumplido strong { color: var(--verde); } .cifra.parcial strong { color: var(--ambar); } .cifra.repetido strong, .cifra.anulado strong { color: var(--rojo); }
     .cifra[aria-pressed=true] { border-color: var(--primario-borde); background: var(--primario-claro); }
     .guardar { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
     @media (prefers-reduced-motion: reduce) { .barra span { transition: none; } }
@@ -115,7 +115,7 @@ export class SincronizarCumplidos {
   private auth = inject(Auth);
   private avisos = inject(Avisos);
   private clave = inject(RndcClave);
-  readonly clases: Clase[] = ['cumplido', 'parcial', 'pendiente', 'repetido'];
+  readonly clases: Clase[] = ['cumplido', 'anulado', 'parcial', 'pendiente', 'repetido'];
   readonly e = signal<Estado | null>(null);
   readonly trabajando = signal(false);
   readonly filtro = signal<Clase | ''>('');
@@ -129,7 +129,7 @@ export class SincronizarCumplidos {
     if (this.auth.tiene(P.CONFIG_GESTIONAR)) this.traer();
   }
   texto(k: Clase) { return TEXTO[k]; }
-  cantidad(r: NonNullable<Carga['resumen']>, k: Clase) { return { cumplido: r.cumplidos, parcial: r.parciales, pendiente: r.pendientes, repetido: r.repetidos }[k]; }
+  cantidad(r: NonNullable<Carga['resumen']>, k: Clase) { return { cumplido: r.cumplidos, anulado: r.anulados, parcial: r.parciales, pendiente: r.pendientes, repetido: r.repetidos }[k]; }
 
   // Mientras consulta o guarda se pide el avance cada 2 segundos
   private async traer() {

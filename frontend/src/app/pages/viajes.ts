@@ -272,7 +272,7 @@ const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).pad
         <input id="v-obs" name="obs" maxlength="200" [(ngModel)]="f.observaciones" [disabled]="bloqueado()" placeholder="Escribe [NO FACTURAR] para excluirlo de la factura" />
 
         <label for="v-man">Manifiesto:</label>
-        <input id="v-man" name="manifiesto" maxlength="15" [(ngModel)]="f.numeroManifiesto" placeholder="Opcional" style="text-transform:uppercase" [disabled]="bloqueado()" />
+        <input id="v-man" name="manifiesto" maxlength="15" [(ngModel)]="f.numeroManifiesto" placeholder="Opcional" autocapitalize="off" [disabled]="bloqueado()" />
 
         <div class="resumen-registro">
           <span><strong>N° de registro: {{ f._id ? numeroEditado() : (siguienteNumero() || '…') }}</strong></span>
@@ -934,7 +934,7 @@ export class Viajes {
     if (!soloAuxiliar) f.requiereManifiesto = !!requiere;
     if (!soloAuxiliar && !f.conductor) { this.avisos.mostrar('Seleccione el conductor', 'error'); return; }
     const cuerpo: any = { ...f, placa: f.placa.toUpperCase(), remolque: (f.remolque || '').toUpperCase(), tarifaRef: f.tarifaRef || null,
-      licencia: f.conLicencia ? (f.licencia || '').trim() : '', numeroManifiesto: (f.numeroManifiesto || '').trim().toUpperCase() };
+      licencia: f.conLicencia ? (f.licencia || '').trim() : '', numeroManifiesto: (f.numeroManifiesto || '').trim() };
     delete cuerpo.conLicencia; delete cuerpo.seguro;
     cuerpo.auxiliarPagado = f.conAuxiliar ? this.auxPagado() : null;
     delete cuerpo._id; delete cuerpo.estado; delete cuerpo.titular;

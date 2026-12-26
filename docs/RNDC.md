@@ -74,9 +74,9 @@ Este documento resume lo que se verificó en la documentación oficial del Minis
 - Datos en este orden: MEC, Fecha, Placa, Remolque (solo si hay), Config, Orig, Dest, Mercancia, Conductor, Empresa, Obs (solo si el RNDC las entregó) y Seguro.
 - Separados por CR+LF y sin tildes.
 
-## Cumplidos hechos en el portal
+## Cumplidos y anulaciones hechos en el portal
 
-`services/rndc/sincronizacion.js` consulta los procesos 5 y 6 y anota en el viaje los cumplidos que se registraron por fuera de la plataforma. Nunca registra ni anula nada en el RNDC.
+`services/rndc/sincronizacion.js` consulta los procesos 5 y 6 (cumplidos) y 9 y 32 (anulaciones) y anota en el viaje lo que se registró por fuera de la plataforma. Nunca registra ni anula nada en el RNDC.
 
 - **Botón «Verificar en RNDC»** (Manifiestos; permiso `rndc.operar`): consulta por número y guarda la fecha y la hora de la verificación.
 - **Tarea automática** (Configuración → Conexión RNDC; interruptor por empresa, apagado de fábrica): cada 4 horas, desde la última vez con un día de más. La de las 2:00 a. m. repasa la semana. Usa la contraseña guardada; si el RNDC la rechaza, se detiene y avisa. Sin respuesta del Ministerio, reintenta en 30 minutos.
@@ -86,7 +86,8 @@ Reglas:
 
 - Solo se marca con radicado del RNDC y el mismo número. El viaje pasa a «cumplido» solo con el cumplido del manifiesto; con el de la remesa queda parcial.
 - No se reemplaza un cumplido aceptado ni se toca un viaje que se está enviando. Un número de manifiesto repetido en dos viajes no se decide solo.
-- Si el RNDC no devuelve el manifiesto, queda una alerta para revisar en el portal; el estado no cambia.
+- Una anulación se anota con su radicado y solo si el RNDC ya no devuelve el documento como vigente. El viaje pasa a «Anulados», igual que al anular desde la plataforma, aunque aquí estuviera cumplido (`rndc_anulacion_detectada`). La consulta de cumplidos por fechas puede traer el de un manifiesto anulado: la anulación le gana.
+- Si el RNDC no devuelve el manifiesto ni su anulación, queda una alerta para revisar en el portal; el estado no cambia.
 - Cada cambio queda en la auditoría (`rndc_cumplido_detectado`) con radicado, fecha y origen (`plataforma` o `portal`).
 
 **Prioridad de la cola** (`limitador.js`): lo que pide una persona pasa antes que los trabajos de fondo (esta tarea y las actualizaciones masivas).
