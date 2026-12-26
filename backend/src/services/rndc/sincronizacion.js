@@ -395,7 +395,9 @@ export async function iniciarCarga(empresaId, clave, usuario) {
   try {
     const abiertos = await Viaje.find({ empresa: empresaId, ...ABIERTO }).select('fecha manifiesto.fecha').lean();
     if (!abiertos.length) throw new ErrorHttp(409, 'No hay manifiestos abiertos para verificar');
-    const primero = Math.min(...abiertos.map(v => new Date(v.manifiesto?.fecha || v.fecha).getTime()));
+    // También las remesas aceptadas que quedaron sin manifiesto vigente: pudieron anularse después en el portal
+    const sueltas = await Viaje.find({ empresa: empresaId, estado: 'remesa', 'remesa.estado': 'aceptado', 'manifiesto.estado': { $ne: 'aceptado' } }).select('fecha remesa.fecha').lean();
+    const primero = Math.min(...abiertos.map(v => new Date(v.manifiesto?.fecha || v.fecha).getTime()), ...sueltas.map(v => new Date(v.remesa?.fecha || v.fecha).getTime()));
     c = { estado: 'consultando', inicio: new Date(), fin: null, usuario: usuario.nombre || '', desde: sumarDias(diaColombia(primero), -1), hasta: diaColombia(new Date()),
       abiertos: abiertos.length, hechos: 0, total: 0, mensaje: '', resumen: null, filas: [], cancelar: false, cruce: null };
     cargas.set(k, c);

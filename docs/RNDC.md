@@ -74,6 +74,17 @@ Este documento resume lo que se verificó en la documentación oficial del Minis
 - Datos en este orden: MEC, Fecha, Placa, Remolque (solo si hay), Config, Orig, Dest, Mercancia, Conductor, Empresa, Obs (solo si el RNDC las entregó) y Seguro.
 - Separados por CR+LF y sin tildes.
 
+## Cumplir desde la plataforma
+
+Fuentes: guía «Cumplido de remesa y manifiesto» (junio de 2026), manual del Web Service v3.0 (códigos CRE y CMA) y 602 remesas y 729 manifiestos cumplidos de Cooespatrans consultados el 26/12/2026.
+
+- **Remesa (5):** llegada, entrada y salida del cargue y del descargue. Las dos entradas son obligatorias. El formulario las propone (`GET /viajes/:id/propuesta-cumplido`: GPS, tarifa o citas) y una persona las revisa.
+- **Manifiesto (6):** `RETENCIONFOPAT` es el 0,1 % del nuevo valor a pagar (flete + adicionales − descuento). Aplica si el manifiesto se aceptó con FOPAT; si no, va en 0.
+- **Motivos obligatorios:** valor adicional (R, C, O), descuento (F, D, C, V) y suspensión (motivo A, V, S; consecuencia C, V, R, T, D, F).
+- **Manifiesto suspendido:** se envía solo el proceso 6; el RNDC exige que sus remesas sigan sin cumplir (CMA190).
+- **Revisión previa** (`validarCumplido.js`): se revisan los dos documentos antes de enviar el primero. No se bloquea por cantidades (CRE240, CRE243) ni por CRE260, porque el RNDC aceptó cumplidos reales así.
+- **Sin probar con un envío real:** el primer cumplido, la suspensión y los valores adicionales enviados desde la plataforma.
+
 ## Cumplidos y anulaciones hechos en el portal
 
 `services/rndc/sincronizacion.js` consulta los procesos 5 y 6 (cumplidos) y 9 y 32 (anulaciones) y anota en el viaje lo que se registró por fuera de la plataforma. Nunca registra ni anula nada en el RNDC.

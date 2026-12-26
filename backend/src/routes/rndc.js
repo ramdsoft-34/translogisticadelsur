@@ -132,6 +132,8 @@ r.get('/catalogos', (_req, res) => {
     tipoCumplidoRemesa: cat.TIPO_CUMPLIDO_REMESA, motivoSuspensionRemesa: cat.MOTIVO_SUSPENSION_REMESA,
     tipoCumplidoManifiesto: cat.TIPO_CUMPLIDO_MANIFIESTO, motivoAnulacionRemesa: cat.MOTIVO_ANULACION_REMESA,
     motivoAnulacionManifiesto: cat.MOTIVO_ANULACION_MANIFIESTO, motivosReemplazo: cat.MOTIVOS_REEMPLAZO,
+    motivoSuspensionManifiesto: cat.MOTIVO_SUSPENSION_MANIFIESTO, consecuenciaSuspension: cat.CONSECUENCIA_SUSPENSION,
+    motivoValorAdicional: cat.MOTIVO_VALOR_ADICIONAL, motivoDescuento: cat.MOTIVO_DESCUENTO,
     motivoAnulacionCumplido: cat.MOTIVO_ANULACION_CUMPLIDO, responsablePago: cat.RESPONSABLE_PAGO,
     consultas: op.TIPOS_CONSULTA,
   });
@@ -536,10 +538,11 @@ const cumplidoSchema = z.object({
   remesa: z.object({
     tipo: z.enum(['C', 'S']).default('C'), motivoSuspension: t(1),
     cantidadCargada: z.coerce.number().min(0).optional(), cantidadEntregada: z.coerce.number().min(0).optional(),
+    llegadaCargue: fechaHora, entradaCargue: fechaHora, salidaCargue: fechaHora,
     llegada: fechaHora, entrada: fechaHora, salida: fechaHora, observaciones: t(200),
   }).optional().default({}),
   manifiesto: z.object({
-    tipo: z.enum(['C', 'S']).default('C'), motivoSuspension: t(2),
+    tipo: z.enum(['C', 'S']).default('C'), motivoSuspension: t(2), consecuencia: t(1),
     fechaEntregaDocumentos: z.string().optional().transform(v => (v ? parseFecha(v) : null)),
     adicionalCargue: z.coerce.number().min(0).optional(), adicionalDescargue: z.coerce.number().min(0).optional(),
     adicionalFlete: z.coerce.number().min(0).optional(), motivoAdicional: t(1),
@@ -548,6 +551,10 @@ const cumplidoSchema = z.object({
   }).optional().default({}),
 });
 
+r.get('/viajes/:id/propuesta-cumplido', operar, async (req, res) => {
+  const { flete, ...p } = await op.propuestaCumplido(req.empresaId, req.params.id);
+  res.json({ ...p, ...(tienePermiso(req.usuario.rol, P.VIAJES_EDITAR_TODOS) ? { flete } : {}) });
+});
 r.post('/viajes/:id/cumplir', operar, async (req, res) => {
   const d = cumplidoSchema.parse(req.body);
   const resultado = await op.cumplir(req.empresaId, req.params.id, d.clave, req.usuario._id, d);
@@ -580,7 +587,7 @@ r.post('/cumplir-lote', operar, async (req, res) => {
     // Cada viaje entrega su propia cantidad cargada; las fechas de descargue, la del viaje (si se pide)
     const remesa = { ...d.remesa };
     delete remesa.cantidadEntregada; delete remesa.cantidadCargada;
-    if (d.usarFechaViaje) for (const k of ['llegada', 'entrada', 'salida']) remesa[k] = { ...(remesa[k] || {}), fecha: v.fecha };
+    if (d.usarFechaViaje) for (const k of ['llegadaCargue', 'entradaCargue', 'salidaCargue', 'llegada', 'entrada', 'salida']) if (remesa[k]?.hora) remesa[k] = { ...(remesa[k] || {}), fecha: v.fecha };
     try {
       const r1 = await op.cumplir(req.empresaId, id, d.clave, req.usuario._id, { ...d, remesa });
       const ok = r1.cumplidoManifiesto?.estado === 'aceptado';
@@ -588,7 +595,7 @@ r.post('/cumplir-lote', operar, async (req, res) => {
       resultados.push({ viaje: id, numero: v.numero, ok, mensaje });
       await auditar(req, 'rndc_cumplir', { entidad: 'Viaje', entidadId: id, detalle: { lote: true, ...resumen(r1) } });
       if (!ok && claveRechazada(mensaje)) break;
-    } catch (e) { resultados.push({ viaje: id, numero: v.numero, ok: false, mensaje: e.message }); }
+    } catch (e) { resultados.push({ viaje: id, numero: v.numero, ok: false, mensaje: e.detalles?.length ? e.detalles.join('. ') : e.message }); }
   }
   res.json(resultados);
 });

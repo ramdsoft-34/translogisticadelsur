@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import { txt, soloDigitos, fmtFecha, finDeMes, sumarDias, normalizar } from '../../utils/texto.js';
 import { retencionFuente } from '../calculos.js';
+import { valoresCumplido } from './validarCumplido.js';
 
 const PBV_FOPAT = 10500;
 
@@ -307,7 +308,8 @@ export function variablesManifiesto(empresa, viaje, ctx, consecutivo) {
 // ── Cumplido de remesa (proceso 5) ──────────────────────────────────────────
 // datos: { tipo: C|S, motivoSuspension, cantidadEntregada, llegada, entrada, salida (fecha+hora), observaciones }
 export function variablesCumplidoRemesa(empresa, viaje, datos) {
-  const fh = (o) => [fecha(o?.fecha), txt(o?.hora)];
+  const fh = (o) => [fecha(o?.fecha), txt(o?.hora) && txt(o.hora).padStart(5, '0')];
+  const [flc, hlc] = fh(datos.llegadaCargue); const [fec, hec] = fh(datos.entradaCargue); const [fsc, hsc] = fh(datos.salidaCargue);
   const [fl, hl] = fh(datos.llegada); const [fe, he] = fh(datos.entrada); const [fs, hs] = fh(datos.salida);
   const v = [
     ['NUMNITEMPRESATRANSPORTE', nitEmpresa(empresa)],
@@ -318,6 +320,9 @@ export function variablesCumplidoRemesa(empresa, viaje, datos) {
     ['CANTIDADCARGADA', numero(datos.cantidadCargada ?? viaje.pesoKg)],
     ['CANTIDADENTREGADA', numero(datos.cantidadEntregada ?? viaje.pesoKg)],
     ['UNIDADMEDIDACAPACIDAD', empresa.rndc?.unidadMedida || '1'],
+    ['FECHALLEGADACARGUE', flc], ['HORALLEGADACARGUEREMESA', hlc],
+    ['FECHAENTRADACARGUE', fec], ['HORAENTRADACARGUEREMESA', hec],
+    ['FECHASALIDACARGUE', fsc], ['HORASALIDACARGUEREMESA', hsc],
     ['FECHALLEGADADESCARGUE', fl], ['HORALLEGADADESCARGUECUMPLIDO', hl],
     ['FECHAENTRADADESCARGUE', fe], ['HORAENTRADADESCARGUECUMPLIDO', he],
     ['FECHASALIDADESCARGUE', fs], ['HORASALIDADESCARGUECUMPLIDO', hs],
@@ -327,12 +332,14 @@ export function variablesCumplidoRemesa(empresa, viaje, datos) {
 }
 
 // ── Cumplido de manifiesto (proceso 6) ──────────────────────────────────────
-export function variablesCumplidoManifiesto(empresa, viaje, datos) {
+// valores: los del manifiesto (valoresManifiesto). La FOPAT se envía como en el manifiesto: 0,1 % del nuevo valor a pagar, o 0 si no aplica.
+export function variablesCumplidoManifiesto(empresa, viaje, datos, valores) {
   const v = [
     ['NUMNITEMPRESATRANSPORTE', nitEmpresa(empresa)],
     ['NUMMANIFIESTOCARGA', viaje.manifiesto.numero],
     ['TIPOCUMPLIDOMANIFIESTO', datos.tipo || 'C'],
     ['MOTIVOSUSPENSIONMANIFIESTO', datos.tipo === 'S' ? datos.motivoSuspension : ''],
+    ['CONSECUENCIASUSPENSION', datos.tipo === 'S' ? datos.consecuencia : ''],
     ['FECHAENTREGADOCUMENTOS', fecha(datos.fechaEntregaDocumentos)],
     ['VALORADICIONALHORASCARGUE', numero(datos.adicionalCargue || '')],
     ['VALORADICIONALHORASDESCARGUE', numero(datos.adicionalDescargue || '')],
@@ -343,6 +350,7 @@ export function variablesCumplidoManifiesto(empresa, viaje, datos) {
     ['VALORSOBREANTICIPO', numero(datos.sobreanticipo || '')],
     ['OBSERVACIONES', txt(datos.observaciones).slice(0, 200)],
   ];
+  if (empresa.rndc?.aplicarFopat) v.push(['RETENCIONFOPAT', String(valoresCumplido(valores, datos).fopat)]);
   return aplicarExtras(v, empresa, 6, { NIT: nitEmpresa(empresa) });
 }
 

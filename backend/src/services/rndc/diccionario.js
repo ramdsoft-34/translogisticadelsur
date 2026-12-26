@@ -126,8 +126,8 @@ export const DICCIONARIO = {
     UNIDADMEDIDACAPACIDAD: [1, 'numero', 'S'],
     FECHALLEGADACARGUE: [10, 'fecha', 'C'],
     HORALLEGADACARGUEREMESA: [5, 'texto', 'C'],
-    FECHAENTRADACARGUE: [10, 'fecha', 'C'],
-    HORAENTRADACARGUEREMESA: [5, 'texto', 'C'],
+    FECHAENTRADACARGUE: [10, 'fecha', 'S'],  // obligatoria: guía del cumplido, junio de 2026
+    HORAENTRADACARGUEREMESA: [5, 'texto', 'S'],
     FECHASALIDACARGUE: [10, 'fecha', 'C'],
     HORASALIDACARGUEREMESA: [5, 'texto', 'C'],
     FECHALLEGADADESCARGUE: [10, 'fecha', 'S'],
@@ -152,6 +152,7 @@ export const DICCIONARIO = {
     MOTIVOVALORDESCUENTOMANIFIESTO: [1, 'texto', 'C'],
     VALORSOBREANTICIPO: [11, 'numero', 'N'],
     FECHAENTREGADOCUMENTOS: [10, 'fecha', 'S'],
+    RETENCIONFOPAT: [11, 'numero', 'N'],  // guía del cumplido, junio de 2026
     OBSERVACIONES: [200, 'texto', 'N'],
   },
   7: {

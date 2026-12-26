@@ -87,6 +87,7 @@ export function crearSimulador() {
       case 5: {
         if (!estado.remesas.has(`${nit}|${v.CONSECUTIVOREMESA}`)) return error('La remesa no existe');
         if (!estado.manifiestos.has(`${nit}|${v.NUMMANIFIESTOCARGA}`)) return error('El manifiesto no existe');
+        if (!v.FECHAENTRADACARGUE || !v.HORAENTRADACARGUEREMESA) return error('Error CRE120: No reporto la hora de entrada al Cargue');
         cumplir(`CR|${nit}|${v.CONSECUTIVOREMESA}`, { ...v, ingresoid: radicado + 1 });
         return ok();
       }
@@ -94,7 +95,8 @@ export function crearSimulador() {
         const m = estado.manifiestos.get(`${nit}|${v.NUMMANIFIESTOCARGA}`);
         if (!m) return error('El manifiesto no existe');
         const pendientes = m.remesas.filter(r => !estado.cumplidos.has(`CR|${nit}|${r}`));
-        if (pendientes.length) return error(`Primero cumpla las remesas: ${pendientes.join(', ')}`);
+        if (v.TIPOCUMPLIDOMANIFIESTO === 'S') { if (pendientes.length < m.remesas.length) return error('Error CMA190: Todas las remesas del manifiesto suspendido deben estar sin cumplir.'); }
+        else if (pendientes.length) return error(`Primero cumpla las remesas: ${pendientes.join(', ')}`);
         cumplir(`CM|${nit}|${v.NUMMANIFIESTOCARGA}`, { ...v, ingresoid: radicado + 1 });
         return ok();
       }

@@ -565,6 +565,9 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
           <div class="acciones" style="justify-content:flex-end;margin-bottom:8px"><button type="button" class="pequeno" (click)="verRemesa(cv, true)" title="Abre la remesa en otra pestaña: citas, tiempos pactados y horas para el cumplido">
             <app-icono nombre="ojo" [tam]="15" />Ver remesa {{ cv.remesa.numero }}</button></div>
         }
+        @if (c.manifiesto.tipo === 'S') {
+          <div class="mensaje info">Manifiesto suspendido: el RNDC pide que la remesa siga sin cumplir, así que solo se envía el cumplido del manifiesto.</div>
+        } @else {
         <fieldset><legend>{{ cumplirLote().length ? 'Cumplido de las remesas' : 'Cumplido de la remesa ' + (cumplirViaje()?.remesa?.numero || '') }}</legend>
           <div class="formulario">
             <div class="campo"><label for="c-tipo">Tipo</label><select id="c-tipo" name="rtipo" [(ngModel)]="c.remesa.tipo"><option value="C">Cumplido normal</option><option value="S">Suspensión</option></select></div>
@@ -575,22 +578,43 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
             @if (!cumplirLote().length) {
               <div class="campo"><label for="c-cant">Cantidad entregada (kg)</label><input id="c-cant" type="number" min="0" name="rcant" [(ngModel)]="c.remesa.cantidadEntregada" /></div>
             } @else {
-              <label class="casilla ancho"><input type="checkbox" name="ufv" [(ngModel)]="c.usarFechaViaje" />Usar la fecha de cada viaje para la llegada, entrada y salida (solo se eligen las horas)</label>
+              <label class="casilla ancho"><input type="checkbox" name="ufv" [(ngModel)]="c.usarFechaViaje" />Usar la fecha de cada viaje para el cargue y el descargue (solo se eligen las horas)</label>
             }
+            <div class="tiempos ancho">
             @for (m of momentos; track m[0]) {
-              <div class="campo"><label [for]="'c-' + m[0]">{{ m[1] }} al descargue</label>
+              <div class="campo"><label [for]="'c-' + m[0]">{{ m[1] }}</label>
                 <div class="acciones" style="flex-wrap:nowrap">@if (!(cumplirLote().length && c.usarFechaViaje)) { <input [id]="'c-' + m[0]" type="date" [name]="m[0] + 'f'" [(ngModel)]="c.remesa[m[0]].fecha" required /> }
-                <input type="time" [name]="m[0] + 'h'" [(ngModel)]="c.remesa[m[0]].hora" required [attr.aria-label]="'Hora ' + m[1]" style="max-width:120px" /></div></div>
+                <input type="time" [name]="m[0] + 'h'" [(ngModel)]="c.remesa[m[0]].hora" required [attr.aria-label]="'Hora ' + m[1]" /></div></div>
             }
+            </div>
           </div>
+          @if (propuesta(); as pr) { <p class="sutil">Tiempos propuestos {{ pr.conGps ? 'con el GPS de Sur Track' : 'según las citas y la ruta' }}: revíselos y corrija lo que no coincida.</p> }
         </fieldset>
+        }
         <fieldset style="margin-top:14px"><legend>{{ cumplirLote().length ? 'Cumplido de los manifiestos' : 'Cumplido del manifiesto ' + (cumplirViaje()?.manifiesto?.numero || '') }}</legend>
           <div class="formulario">
             <div class="campo"><label for="m-tipo">Tipo</label><select id="m-tipo" name="mtipo" [(ngModel)]="c.manifiesto.tipo"><option value="C">Cumplido normal</option><option value="S">Suspensión</option></select></div>
+            @if (c.manifiesto.tipo === 'S') {
+              <div class="campo"><label for="m-mot">Motivo de la suspensión</label><select id="m-mot" name="mmot" [(ngModel)]="c.manifiesto.motivoSuspension" required><option value="">Elija…</option>
+                @for (m of entradas(catalogos()?.motivoSuspensionManifiesto); track m[0]) { <option [value]="m[0]">{{ m[1] }}</option> }</select></div>
+              <div class="campo"><label for="m-con">Consecuencia</label><select id="m-con" name="mcon" [(ngModel)]="c.manifiesto.consecuencia" required><option value="">Elija…</option>
+                @for (m of entradas(catalogos()?.consecuenciaSuspension); track m[0]) { <option [value]="m[0]">{{ m[1] }}</option> }</select></div>
+            }
             <div class="campo"><label for="m-ent">Entrega de documentos</label><input id="m-ent" type="date" name="ment" [(ngModel)]="c.manifiesto.fechaEntregaDocumentos" required /></div>
-            <div class="campo"><label for="m-add">Valor adicional al flete</label><div class="moneda"><input id="m-add" moneda name="madd" [(ngModel)]="c.manifiesto.adicionalFlete" /></div></div>
+            <div class="campo"><label for="m-adc">Adicional por demora en el cargue</label><div class="moneda"><input id="m-adc" moneda name="madc" [(ngModel)]="c.manifiesto.adicionalCargue" /></div></div>
+            <div class="campo"><label for="m-ads">Adicional por demora en el descargue</label><div class="moneda"><input id="m-ads" moneda name="mads" [(ngModel)]="c.manifiesto.adicionalDescargue" /></div></div>
+            <div class="campo"><label for="m-add">Otro valor adicional al flete</label><div class="moneda"><input id="m-add" moneda name="madd" [(ngModel)]="c.manifiesto.adicionalFlete" /></div></div>
+            @if (+c.manifiesto.adicionalFlete) {
+              <div class="campo"><label for="m-mad">Motivo del valor adicional</label><select id="m-mad" name="mmad" [(ngModel)]="c.manifiesto.motivoAdicional" required><option value="">Elija…</option>
+                @for (m of entradas(catalogos()?.motivoValorAdicional); track m[0]) { <option [value]="m[0]">{{ m[1] }}</option> }</select></div>
+            }
             <div class="campo"><label for="m-desc">Descuento al flete</label><div class="moneda"><input id="m-desc" moneda name="mdesc" [(ngModel)]="c.manifiesto.descuento" /></div></div>
+            @if (+c.manifiesto.descuento) {
+              <div class="campo"><label for="m-mde">Motivo del descuento</label><select id="m-mde" name="mmde" [(ngModel)]="c.manifiesto.motivoDescuento" required><option value="">Elija…</option>
+                @for (m of entradas(catalogos()?.motivoDescuento); track m[0]) { <option [value]="m[0]">{{ m[1] }}</option> }</select></div>
+            }
             <div class="campo"><label for="m-sob">Sobreanticipo</label><div class="moneda"><input id="m-sob" moneda name="msob" [(ngModel)]="c.manifiesto.sobreanticipo" /></div></div>
+            <div class="campo"><label for="m-fop">Retención FOPAT</label><output id="m-fop">{{ textoFopat(c.manifiesto) }}</output><small>La calcula el sistema: 0,1 % del valor a pagar.</small></div>
             <div class="campo ancho"><label for="m-obs">Observaciones</label><input id="m-obs" name="mobs" maxlength="200" [(ngModel)]="c.manifiesto.observaciones" /></div>
           </div>
         </fieldset>
@@ -632,6 +656,8 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
       </ng-container>
     </app-modal>`,
   styles: [`
+    .tiempos { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 14px 18px; }
+    .tiempos .acciones { gap: 8px; } .tiempos input[type=date] { flex: 1 1 128px; min-width: 0; padding-inline: 10px; } .tiempos input[type=time] { flex: 0 0 130px; min-width: 0; padding-inline: 10px; }
     .seguros { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--ambar-borde, #f5c46b); border-left-width: 4px; border-radius: 12px; background: var(--ambar-claro, #fff6e0); }
     .seguros.vencidos { border-color: var(--rojo, #d92d20); background: var(--rojo-claro, #fdecea); }
     .seguros ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
@@ -801,7 +827,19 @@ export class Manifiestos {
   readonly cumplido = signal<any>(null);
   readonly anularViaje = signal<Viaje | null>(null);
   readonly anulacion = signal<any>({ documento: 'manifiesto', motivo: '', observaciones: '' });
-  readonly momentos: [string, string][] = [['llegada', 'Llegada'], ['entrada', 'Entrada'], ['salida', 'Salida']];
+  readonly momentos: [string, string][] = [['llegadaCargue', 'Llegada al cargue'], ['entradaCargue', 'Entrada al cargue'], ['salidaCargue', 'Salida del cargue'],
+    ['llegada', 'Llegada al descargue'], ['entrada', 'Entrada al descargue'], ['salida', 'Salida del descargue']];
+  readonly propuesta = signal<{ tiempos: Record<string, { fecha: string; hora: string }>; conGps: boolean; fopatAplica: boolean; flete?: number } | null>(null);
+  textoFopat(m: any) {
+    if (this.cumplirLote().length) return 'La de cada viaje';
+    const p = this.propuesta();
+    if (!p) return 'Se calcula al enviar';
+    if (!p.fopatAplica) return 'No aplica a este vehículo';
+    if (p.flete === undefined) return 'Aplica: se calcula al enviar';
+    const n = (x: any) => Math.round(Number(x) || 0);
+    const valor = p.flete + n(m.adicionalCargue) + n(m.adicionalDescargue) + n(m.adicionalFlete) - n(m.descuento);
+    return `$ ${Math.round(Math.max(0, valor) * 0.001).toLocaleString('es-CO')}`;
+  }
 
   // Cambios de otros usuarios: la pantalla se actualiza sola
   // (se queda en la página que se está viendo)
@@ -1338,14 +1376,22 @@ export class Manifiestos {
     this.pdfVisto.set(null);
   }
 
-  abrirCumplido(v: Viaje) {
-    const dia = isoDia(v.fecha);
+  async abrirCumplido(v: Viaje, lote = false) {
+    const dia = isoDia(v.fecha); const vacio = () => ({ fecha: dia, hora: '' });
+    this.propuesta.set(null);
     this.cumplido.set({
       remesa: { tipo: 'C', motivoSuspension: 'A', cantidadEntregada: v.pesoKg,
-        llegada: { fecha: dia, hora: '' }, entrada: { fecha: dia, hora: '' }, salida: { fecha: dia, hora: '' } },
-      manifiesto: { tipo: 'C', fechaEntregaDocumentos: hoyIso(), adicionalFlete: null, descuento: null, sobreanticipo: null, observaciones: '' },
+        llegadaCargue: vacio(), entradaCargue: vacio(), salidaCargue: vacio(), llegada: vacio(), entrada: vacio(), salida: vacio() },
+      manifiesto: { tipo: 'C', motivoSuspension: '', consecuencia: '', fechaEntregaDocumentos: hoyIso(), adicionalCargue: null, adicionalDescargue: null,
+        adicionalFlete: null, motivoAdicional: '', descuento: null, motivoDescuento: '', sobreanticipo: null, observaciones: '' },
     });
     this.cumplirViaje.set(v);
+    if (lote) return;
+    // Propuesta del servidor: solo llena las horas que nadie haya escrito todavía. Si falla, se escriben a mano.
+    const p = await this.api.get<any>(`/rndc/viajes/${v._id}/propuesta-cumplido`).catch(() => null);
+    if (!p || this.cumplirViaje()?._id !== v._id || this.cumplirLote().length) return;
+    this.cumplido.update(c => ({ ...c, remesa: { ...c.remesa, ...Object.fromEntries(Object.entries<any>(p.tiempos).filter(([k, x]) => x?.hora && !c.remesa[k]?.hora)) } }));
+    this.propuesta.set(p);
   }
 
   // ── Cumplido y anulación de varios viajes a la vez ──
@@ -1356,7 +1402,7 @@ export class Manifiestos {
   abrirCumplidoLote() {
     const l = this.seleccionados();
     if (!l.length) return;
-    this.abrirCumplido(l[0]);
+    this.abrirCumplido(l[0], true);
     this.cumplido.update(c => ({ ...c, usarFechaViaje: true }));
     this.cumplirLote.set(l);
   }

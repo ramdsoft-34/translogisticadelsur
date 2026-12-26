@@ -1268,7 +1268,8 @@ test('WhatsApp Business: manifiesto al conductor con aprobación, firma de Meta 
       assert.equal(vv.status, 201, JSON.stringify(vv.body));
       const d = await s.manif.post(`/api/rndc/viajes/${vv.body._id}/despachar`, { clave: CLAVE_RNDC });
       assert.equal(d.body.manifiesto.estado, 'aceptado', JSON.stringify(d.body));
-      await new Promise(r => setTimeout(r, 200));
+      // Los envíos se preparan en segundo plano, el del conductor de último: se espera a que exista
+      for (let i = 0; i < 100 && !(await M.EnvioWhatsapp.exists({ empresa: s.empresaA, viaje: vv.body._id, para: { $ne: 'cliente' } })); i++) await new Promise(r => setTimeout(r, 50));
       return { id: vv.body._id, manifiesto: d.body.manifiesto.numero };
     };
     // Sin la plantilla del cliente configurada (Meta aún no la aprueba) no se prepara nada para el cliente
@@ -1720,8 +1721,8 @@ test('RNDC: cumplir y anular varios viajes a la vez', async () => {
   assert.equal((await s.reportero.post('/api/rndc/cumplir-lote', { clave: CLAVE_RNDC, viajes: [a, b] })).status, 403);
   const hora = { fecha: '', hora: '08:00' };
   const cum = await s.manif.post('/api/rndc/cumplir-lote', { clave: CLAVE_RNDC, viajes: [a, b], usarFechaViaje: true,
-    remesa: { tipo: 'C', llegada: hora, entrada: { fecha: '', hora: '08:30' }, salida: { fecha: '', hora: '10:00' } },
-    manifiesto: { tipo: 'C', fechaEntregaDocumentos: '2026-11-11' } });
+    remesa: { tipo: 'C', llegadaCargue: { fecha: '', hora: '05:00' }, entradaCargue: { fecha: '', hora: '05:30' }, salidaCargue: { fecha: '', hora: '06:00' }, llegada: hora, entrada: { fecha: '', hora: '08:30' }, salida: { fecha: '', hora: '10:00' } },
+    manifiesto: { tipo: 'C', fechaEntregaDocumentos: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10) } });
   assert.equal(cum.status, 200, JSON.stringify(cum.body));
   assert.deepEqual(cum.body.map(x => x.ok), [true, true], JSON.stringify(cum.body));
   for (const id of [a, b]) assert.equal((await s.manif.get(`/api/viajes/${id}`)).body.estado, 'cumplido');
@@ -1734,6 +1735,12 @@ test('RNDC: cumplir y anular varios viajes a la vez', async () => {
     const x = (await s.manif.get(`/api/viajes/${id}`)).body;
     assert.deepEqual([x.remesa.estado, x.manifiesto.estado], ['anulado', 'anulado']);
   }
+  // Manifiesto suspendido: solo se envía su cumplido; la remesa sigue sin cumplir (CMA190)
+  const e = await nuevo('ABC123'); const suspender = (m) => s.manif.post(`/api/rndc/viajes/${e}/cumplir`, { clave: CLAVE_RNDC, manifiesto: { tipo: 'S', fechaEntregaDocumentos: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), ...m } });
+  assert.equal((await suspender({ motivoSuspension: 'V' })).status, 422, 'falta la consecuencia');
+  const su = await suspender({ motivoSuspension: 'V', consecuencia: 'T' });
+  assert.equal(su.body.cumplidoManifiesto?.estado, 'aceptado', JSON.stringify(su.body));
+  assert.equal(su.body.cumplidoRemesa, null);
 });
 
 test('RNDC: anulación de manifiesto por cambio de conductor y reemplazo', async () => {
@@ -1846,14 +1853,28 @@ test('RNDC: MAN276 (exige FOPAT) marca el vehículo y el reenvío ya la lleva', 
 });
 
 test('RNDC: cumplido de remesa y manifiesto', async () => {
+  const url = `/api/rndc/viajes/${s.viaje}`; const enRndc = sim.estado.cumplidos.size;
+  const pr = await s.manif.get(`${url}/propuesta-cumplido`);
+  assert.equal(pr.status, 200, JSON.stringify(pr.body));
+  assert.ok(pr.body.tiempos.entradaCargue.hora && pr.body.tiempos.entrada.hora);
+  assert.equal((await s.reportero.get(`${url}/propuesta-cumplido`)).status, 403);
+  // Sin la entrada al cargue o con un adicional sin motivo no se envía nada (ni la remesa)
+  const falta = await s.manif.post(`${url}/cumplir`, { clave: CLAVE_RNDC,
+    remesa: { cantidadEntregada: 5000, llegada: { fecha: '2026-10-11', hora: '08:00' }, entrada: { fecha: '2026-10-11', hora: '08:30' }, salida: { fecha: '2026-10-11', hora: '10:00' } },
+    manifiesto: { fechaEntregaDocumentos: '2026-10-12', adicionalFlete: 1000 } });
+  assert.equal(falta.status, 422);
+  assert.match(falta.body.detalles.join(' '), /entrada al cargue.*motivo del valor adicional/s);
+  assert.equal(sim.estado.cumplidos.size, enRndc, 'no se envió nada');
   const r = await s.manif.post(`/api/rndc/viajes/${s.viaje}/cumplir`, {
     clave: CLAVE_RNDC,
-    remesa: { tipo: 'C', cantidadEntregada: 5000, llegada: { fecha: '2026-10-11', hora: '08:00' }, entrada: { fecha: '2026-10-11', hora: '08:30' }, salida: { fecha: '2026-10-11', hora: '10:00' } },
-    manifiesto: { tipo: 'C', fechaEntregaDocumentos: '2026-10-12' },
+    remesa: { tipo: 'C', cantidadEntregada: 5000, llegadaCargue: { fecha: '2026-10-11', hora: '5:00' }, entradaCargue: { fecha: '2026-10-11', hora: '05:30' }, salidaCargue: { fecha: '2026-10-11', hora: '06:00' }, llegada: { fecha: '2026-10-11', hora: '08:00' }, entrada: { fecha: '2026-10-11', hora: '08:30' }, salida: { fecha: '2026-10-11', hora: '10:00' } },
+    manifiesto: { tipo: 'C', fechaEntregaDocumentos: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10) },
   });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.cumplidoRemesa.estado, 'aceptado');
   assert.equal(r.body.cumplidoManifiesto.estado, 'aceptado');
+  const cr = sim.estado.datosCumplido.get(`CR|9001112221|${r.body.cumplidoRemesa.numero}`);
+  assert.equal(cr.FECHAENTRADACARGUE, '11/10/2026'); assert.equal(cr.HORALLEGADACARGUEREMESA, '05:00');
   assert.equal((await s.manif.get(`/api/viajes/${s.viaje}`)).body.estado, 'cumplido');
 });
 

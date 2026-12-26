@@ -82,7 +82,7 @@ export const CONOCIMIENTO: EntradaAsistente[] = [
     routerLink: '/manifiestos', textoBoton: 'Ir a Manifiestos', permisoRequerido: [P.RNDC_OPERAR],
     preguntas: ['rechazo del rndc', 'manifiesto rechazado', 'error al enviar manifiesto', 'corregir y reenviar', 'el rndc no acepta', 'remesa con error'] },
   { id: 'manifiesto-cumplir', modulo: 'Documentos', titulo: 'Cumplir un manifiesto', ubicacion: 'Documentos → Manifiestos → pestaña «Manifestados» → botón «Cumplir»',
-    pasos: ['En «Manifestados» pulse «Cumplir» en el viaje, o marque varios y use «Cumplir» arriba.', 'Revise la fecha de llegada y la cantidad entregada.', 'Pulse «Enviar cumplidos».', 'Queda en la pestaña «Cumplidos».'],
+    pasos: ['En «Manifestados» pulse «Cumplir» en el viaje, o marque varios y use «Cumplir» arriba.', 'Revise las horas de llegada, entrada y salida del cargue y del descargue (el sistema las propone) y la cantidad entregada.', 'Si hay un valor adicional, un descuento o una suspensión, elija el motivo. La FOPAT la calcula el sistema.', 'Pulse «Enviar cumplidos».', 'Queda en la pestaña «Cumplidos».'],
     routerLink: '/manifiestos', textoBoton: 'Ir a Manifiestos', permisoRequerido: [P.RNDC_OPERAR], sugerida: '¿Cómo cumplo un manifiesto?',
     preguntas: ['cumplir manifiesto', 'registrar el cumplido', 'cumplido de remesa', 'cerrar manifiesto', 'cumplir varios', 'manifiestos sin cumplir'] },
   { id: 'manifiesto-verificar', modulo: 'Documentos', titulo: 'Verificar en el RNDC si un manifiesto ya está cumplido o anulado', ubicacion: 'Documentos → Manifiestos → pestaña «Manifestados» → botón «Verificar en RNDC»',

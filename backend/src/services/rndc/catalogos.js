@@ -65,6 +65,12 @@ export const NATURALEZA_CARGA = {
 export const TIPO_CUMPLIDO_REMESA = { C: 'Cumplido normal', S: 'Suspensión' };
 export const MOTIVO_SUSPENSION_REMESA = { A: 'Accidente', V: 'Varada', S: 'Siniestro', D: 'Cambio de destino', O: 'Otros' };
 export const TIPO_CUMPLIDO_MANIFIESTO = { C: 'Cumplido normal', S: 'Suspensión' };
+// Códigos del manual del Web Service v3.0 (proceso 6); la consecuencia D, de «Mejoras al RNDC» (abril de 2019)
+export const MOTIVO_SUSPENSION_MANIFIESTO = { A: 'Accidente', V: 'Varada', S: 'Siniestro' };
+export const CONSECUENCIA_SUSPENSION = { C: 'Cambio de conductor', V: 'Cambio de cabezote', R: 'Cambio de remolque o semirremolque', T: 'Cambio total del vehículo',
+  D: 'Cambio de destino, ruta o valores pactados', F: 'Fin del viaje o pérdida total de la carga' };
+export const MOTIVO_VALOR_ADICIONAL = { R: 'Variación en la ruta', C: 'Variación en la cantidad de carga', O: 'Otro' };
+export const MOTIVO_DESCUENTO = { F: 'Faltante', D: 'Deterioro de la carga', C: 'Variación en la cantidad de carga (merma)', V: 'Viaje incompleto por suspensión' };
 
 export const MOTIVO_ANULACION_REMESA = { D: 'Error de digitación', S: 'Cancelación del servicio' };
 export const MOTIVO_ANULACION_MANIFIESTO = {

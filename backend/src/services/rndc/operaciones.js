@@ -15,6 +15,8 @@ import {
   variablesAnulacion, variablesTercero, variablesVehiculo, huella, idCliente, destinoIgualOrigen, PROBLEMA_DESTINO, valoresManifiesto, textoAuxiliar, destinoDistintoTarifa,
 } from './documentos.js';
 import { TIPOS_ID_CONDUCTOR, MOTIVOS_REEMPLAZO } from './catalogos.js';
+import { revisarRemesa, revisarManifiesto } from './validarCumplido.js';
+import { propuestaViaje } from './tiemposCumplido.js';
 import { txt, hoyColombia, normalizar, escaparRegex, soloDigitos } from '../../utils/texto.js';
 import { nombreCompleto } from '../../utils/nombres.js';
 import { alCambiarTercero } from '../sincronizarMaestros.js';
@@ -696,20 +698,47 @@ export async function despachar(empresaId, viajeId, clave, usuarioId) {
   }
 }
 
+// Valores del manifiesto para el cumplido. Manda lo que se envió al expedirlo: si el RNDC lo aceptó con FOPAT, el cumplido
+// también la lleva; si lo aceptó en 0, va en 0 (comprobado con 729 cumplidos reales el 26/12/2026).
+async function valoresParaCumplir(empresa, v, vehiculo) {
+  const valores = valoresManifiesto(empresa, v, vehiculo);
+  const enviada = (await variablesEnviadas(empresa._id, v._id, 4))?.RETENCIONFOPAT;
+  return enviada === undefined ? valores : { ...valores, fopatAplica: Number(enviada) > 0 };
+}
+
+// Lo que se propone en el formulario del cumplido: los seis tiempos (GPS, tarifa o citas) y los datos para la FOPAT.
+// No envía ni guarda nada.
+export async function propuestaCumplido(empresaId, viajeId) {
+  const empresa = await empresaConRndc(empresaId);
+  const { v, vehiculo } = await cargarViaje(empresaId, viajeId);
+  const { llegadaCargue, entradaCargue, salidaCargue, llegada, entrada, salida, conGps, fuente } = await propuestaViaje(empresaId, viajeId);
+  const { flete, fopatAplica } = await valoresParaCumplir(empresa, v, vehiculo);
+  return { tiempos: { llegadaCargue, entradaCargue, salidaCargue, llegada, entrada, salida }, conGps, fuente, flete, fopatAplica };
+}
+
 // Cumplido de remesa (5) y luego de manifiesto (6).
 export async function cumplir(empresaId, viajeId, clave, usuarioId, datos) {
   const empresa = await empresaConRndc(empresaId);
   const cred = credenciales(empresa, clave);
   await bloquear(empresaId, viajeId);
   try {
-    const { v } = await cargarViaje(empresaId, viajeId);
+    const { v, vehiculo } = await cargarViaje(empresaId, viajeId);
     if (v.manifiesto?.estado !== 'aceptado') throw new ErrorHttp(409, 'El viaje no tiene un manifiesto aceptado para cumplir');
     // Ya cumplido (aquí o en el portal, detectado por la sincronización): no se envía otra vez
     if (v.cumplidoManifiesto?.estado === 'aceptado') throw new ErrorHttp(409, `El manifiesto ${v.manifiesto.numero} ya está cumplido en el RNDC (radicado ${v.cumplidoManifiesto.radicado || 'sin dato'})`);
     const meta = { usuario: usuarioId, viaje: v._id, referencia: `Viaje ${v.numero}` };
     const resultado = { cumplidoRemesa: null, cumplidoManifiesto: null };
+    // Manifiesto suspendido: sus remesas deben seguir sin cumplir (CMA190), así que solo se cumple el manifiesto
+    const suspendido = datos.manifiesto?.tipo === 'S';
+    if (suspendido && v.cumplidoRemesa?.estado === 'aceptado') throw new ErrorHttp(409, 'La remesa ya está cumplida: el RNDC solo acepta suspender un manifiesto con sus remesas sin cumplir. Anule primero el cumplido de la remesa');
+    // Se revisa todo antes de enviar nada: así no queda la remesa cumplida y el manifiesto rechazado
+    const valores = await valoresParaCumplir(empresa, v, vehiculo);
+    const expedicion = v.manifiesto.fecha;
+    const antes = [...(suspendido || v.cumplidoRemesa?.estado === 'aceptado' ? [] : revisarRemesa(datos.remesa, { km: v.tarifaRef?.kmRuta ?? null })),
+      ...revisarManifiesto(datos.manifiesto, { ...valores, expedicion })];
+    if (antes.length) throw new ErrorHttp(422, 'Revise el cumplido antes de enviarlo', antes);
 
-    if (v.cumplidoRemesa?.estado !== 'aceptado') {
+    if (!suspendido && v.cumplidoRemesa?.estado !== 'aceptado') {
       const vars = variablesCumplidoRemesa(empresa, v, datos.remesa || {});
       const problemas = validarVariables(5, vars);
       if (problemas.length) throw new ErrorHttp(422, 'Faltan datos para el cumplido de la remesa', problemas);
@@ -719,7 +748,7 @@ export async function cumplir(empresaId, viajeId, clave, usuarioId, datos) {
       resultado.cumplidoRemesa = doc;
       if (!res.ok) return resultado;
     }
-    const vars = variablesCumplidoManifiesto(empresa, v, datos.manifiesto || {});
+    const vars = variablesCumplidoManifiesto(empresa, v, datos.manifiesto || {}, valores);
     const problemas = validarVariables(6, vars);
     if (problemas.length) throw new ErrorHttp(422, 'Faltan datos para el cumplido del manifiesto', problemas);
     const res = await registrar(empresa, cred, 6, vars, meta);

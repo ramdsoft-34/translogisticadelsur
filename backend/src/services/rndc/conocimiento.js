@@ -45,6 +45,8 @@ export const CONOCIDOS = [
     que: 'El conductor no está registrado en el RNDC. Regístrelo («Registrar de nuevo» junto al conductor) o elija otro conductor.' },
   { id: 'MAN353', patron: /MAN353|municipio origen/i, titulo: 'Origen distinto al municipio de la remesa',
     que: 'El origen del manifiesto debe ser el municipio de la sede del remitente de la remesa. La plataforma ya lo toma así: vuelva a enviar.' },
+  { id: 'CMA190', patron: /CMA19[024]/i, titulo: 'Manifiesto suspendido con remesas cumplidas',
+    que: 'Para suspender un manifiesto, sus remesas deben seguir sin cumplir y tener reportada solo la salida del cargue. Anule el cumplido de la remesa y vuelva a enviar.' },
   { id: 'MAN275', patron: /MAN27[56]|FOPAT/i, titulo: 'Falta la retención FOPAT',
     que: 'El RNDC exige la retención FOPAT (0,1 % del flete) para este vehículo, en pesos sin decimales. Revise que «Retención FOPAT» no esté en 0 («Retenciones del manifiesto») y vuelva a enviar.' },
   { id: 'MAN270', patron: /MAN270|anticipo supera/i, titulo: 'Anticipo mayor que el neto',
