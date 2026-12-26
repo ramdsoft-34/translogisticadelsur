@@ -152,38 +152,49 @@ r.get('/tarifas', ver, async (req, res) => {
   if (req.query.activos === '1') filtro.activo = true;
   res.json(await tarifasConSede(req, filtro));
 });
-// La misma tabla de fletes en Excel: la de un cliente (?cliente=) o la de todos, con la columna Cliente
+// La misma tabla de fletes en Excel. Sin filtros salen todos los clientes y todas las columnas; se puede escoger:
+//   clientes=id,id (o cliente=id) · destino=texto · activos=1|0 · columnas=clave,clave
 r.get('/tarifas/excel', ver, async (req, res) => {
   const filtro = deEmpresa(req);
+  const lista = (v) => [...new Set(String(v || '').split(',').map(x => x.trim()).filter(Boolean))];
+  const ids = lista(req.query.clientes || req.query.cliente);
   let cliente = null;
-  if (req.query.cliente) {
-    const id = String(req.query.cliente);
-    cliente = mongoose.isValidObjectId(id) ? await Cliente.findOne(deEmpresa(req, { _id: id })).select('nombre').lean() : null;
-    if (!cliente) throw new ErrorHttp(404, 'Cliente no encontrado');
-    filtro.cliente = cliente._id;
+  if (ids.length) {
+    const elegidos = ids.every(id => mongoose.isValidObjectId(id)) ? await Cliente.find(deEmpresa(req, { _id: { $in: ids } })).select('nombre').lean() : [];
+    if (elegidos.length !== ids.length) throw new ErrorHttp(404, 'Cliente no encontrado');
+    filtro.cliente = { $in: elegidos.map(c => c._id) };
+    if (elegidos.length === 1) cliente = elegidos[0];
   }
+  if (req.query.activos === '1') filtro.activo = true;
+  else if (req.query.activos === '0') filtro.activo = false;
+  const plano = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const texto = plano(req.query.destino);
   const orden = (a, b) => String(a || '').localeCompare(String(b || ''), 'es', { numeric: true, sensitivity: 'base' });
-  const tarifas = (await tarifasConSede(req, filtro)).sort((a, b) => orden(a.cliente?.nombre, b.cliente?.nombre) || orden(a.destino, b.destino));
+  const tarifas = (await tarifasConSede(req, filtro)).filter(t => plano(t.destino).includes(texto)).sort((a, b) => orden(a.cliente?.nombre, b.cliente?.nombre) || orden(a.destino, b.destino));
   const municipios = new Map((await Municipio.find({ codigo: { $in: [...new Set(tarifas.map(t => t.codMunicipio).filter(Boolean))] } }).select('codigo nombre').lean()).map(m => [m.codigo, m.nombre]));
   const sede = (t) => (t.destinatario?.sede ? [t.sedeNombre || `Sede ${t.destinatario.sede}`, t.sedeDireccion]
     : t.sedeAuto ? [t.sedeAuto.nombre || `Sede ${t.sedeAuto.codigo}`, t.sedeAuto.direccion] : ['Sede de cargue', '']);
   const PESOS = '#,##0';
-  const columnas = [...(cliente ? [] : [{ titulo: 'Cliente', ancho: 26, valor: t => t.cliente?.nombre || '' }]),
-    { titulo: 'Destino', ancho: 34, valor: t => t.destino },
-    { titulo: 'Municipio', ancho: 26, valor: t => municipios.get(t.codMunicipio) || t.codMunicipio || '' },
-    { titulo: 'Se descarga en', ancho: 26, valor: t => sede(t)[0] },
-    { titulo: 'Dirección', ancho: 32, valor: t => sede(t)[1] || '' },
-    { titulo: 'Cobro', ancho: 12, valor: t => (t.tipoCobro === 'unidad' ? 'Por unidad' : 'Por viaje') },
-    { titulo: 'Tarifa cliente', ancho: 15, formato: PESOS, valor: t => t.tarifaCliente || 0 },
-    { titulo: 'Flete conductor', ancho: 15, formato: PESOS, valor: t => t.fleteConductor || 0 },
-    { titulo: 'Anticipo', ancho: 14, formato: PESOS, valor: t => t.anticipoHabitual || 0 },
-    { titulo: 'Auxiliar (cobro)', ancho: 15, formato: PESOS, valor: t => t.tarifaAuxiliar || 0 },
-    { titulo: 'Auxiliar (pago)', ancho: 15, formato: PESOS, valor: t => t.auxiliarPagado || 0 },
-    { titulo: 'Estado', ancho: 11, valor: t => (t.activo === false ? 'Inactivo' : 'Activo') }];
+  const disponibles = [{ clave: 'cliente', titulo: 'Cliente', ancho: 26, valor: t => t.cliente?.nombre || '' },
+    { clave: 'destino', titulo: 'Destino', ancho: 34, valor: t => t.destino },
+    { clave: 'municipio', titulo: 'Municipio', ancho: 26, valor: t => municipios.get(t.codMunicipio) || t.codMunicipio || '' },
+    { clave: 'sede', titulo: 'Se descarga en', ancho: 26, valor: t => sede(t)[0] },
+    { clave: 'direccion', titulo: 'Dirección', ancho: 32, valor: t => sede(t)[1] || '' },
+    { clave: 'cobro', titulo: 'Cobro', ancho: 12, valor: t => (t.tipoCobro === 'unidad' ? 'Por unidad' : 'Por viaje') },
+    { clave: 'tarifa', titulo: 'Tarifa cliente', ancho: 15, formato: PESOS, valor: t => t.tarifaCliente || 0 },
+    { clave: 'flete', titulo: 'Flete conductor', ancho: 15, formato: PESOS, valor: t => t.fleteConductor || 0 },
+    { clave: 'anticipo', titulo: 'Anticipo', ancho: 14, formato: PESOS, valor: t => t.anticipoHabitual || 0 },
+    { clave: 'auxCobro', titulo: 'Auxiliar (cobro)', ancho: 15, formato: PESOS, valor: t => t.tarifaAuxiliar || 0 },
+    { clave: 'auxPago', titulo: 'Auxiliar (pago)', ancho: 15, formato: PESOS, valor: t => t.auxiliarPagado || 0 },
+    { clave: 'estado', titulo: 'Estado', ancho: 11, valor: t => (t.activo === false ? 'Inactivo' : 'Activo') }];
+  const claves = lista(req.query.columnas);
+  const columnas = claves.length ? disponibles.filter(c => claves.includes(c.clave)) : disponibles.filter(c => !(cliente && c.clave === 'cliente'));
+  if (!columnas.length) throw new ErrorHttp(400, 'Escoja al menos una columna');
+  const varios = ids.length > 1 ? `${ids.length} clientes` : '';
   const hoy = new Date().toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', year: 'numeric' });
-  const buf = await libroExcel({ empresa: await Empresa.findById(req.empresaId).lean(), titulo: `Fletes - ${cliente ? cliente.nombre : 'Todos los clientes'}`,
+  const buf = await libroExcel({ empresa: await Empresa.findById(req.empresaId).lean(), titulo: `Fletes - ${cliente ? cliente.nombre : varios || 'Todos los clientes'}`,
     subtitulo: `${tarifas.length} destino(s) · al ${hoy}`, columnas, filas: tarifas.map(t => columnas.map(c => c.valor(t))) });
-  const nombre = quitarTildes(cliente ? cliente.nombre : 'todos').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '');
+  const nombre = quitarTildes(cliente ? cliente.nombre : varios || 'todos').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '');
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="fletes_${nombre || 'cliente'}.xlsx"`);
   res.send(buf);

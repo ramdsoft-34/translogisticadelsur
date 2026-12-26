@@ -265,6 +265,16 @@ test('Fletes en Excel: los de un cliente, los de todos y nada de otra empresa', 
   const todos = await bajar(s.a);
   assert.equal(todos.filas.length, tarifas.length);
   assert.ok(todos.filas.every(x => x.Cliente));
+  // Escoger clientes, destino, estado y columnas
+  const ids = [...new Set(tarifas.map(t => t.cliente._id))];
+  assert.equal((await bajar(s.a, `?clientes=${ids.join(',')}`)).filas.length, tarifas.length);
+  const col = await bajar(s.a, `?clientes=${una.cliente._id}&destino=TUMÁCO&columnas=destino,cobro,flete`);
+  assert.deepEqual(col.filas.map(x => Object.keys(x)), [['Destino', 'Cobro', 'Flete conductor']]);
+  assert.equal(col.filas[0].Destino, 'Tumaco');
+  assert.equal((await bajar(s.a, '?activos=0')).filas.length, tarifas.filter(t => !t.activo).length);
+  assert.equal((await bajar(s.a, '?activos=1')).filas.length, tarifas.filter(t => t.activo).length);
+  assert.equal((await s.a.get('/api/maestros/tarifas/excel?columnas=nada')).status, 400);
+  assert.equal((await s.b.get(`/api/maestros/tarifas/excel?clientes=${una.cliente._id}`)).status, 404);
   assert.equal((await s.b.get(`/api/maestros/tarifas/excel?cliente=${una.cliente._id}`)).status, 404);
   assert.equal((await s.a.get('/api/maestros/tarifas/excel?cliente=nada')).status, 404);
   assert.equal((await bajar(s.b)).filas.length, (await s.b.get('/api/maestros/tarifas')).body.length);

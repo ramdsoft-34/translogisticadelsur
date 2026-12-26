@@ -14,6 +14,7 @@ import { Icono } from '../shared/icono';
 import { SelectorMunicipio } from '../shared/municipio';
 import { FORMATOS } from '../shared/formato';
 import { ImportarExcel } from '../shared/importar-excel';
+import { ExportarFletes } from '../shared/exportar-fletes';
 import { Moneda } from '../shared/moneda';
 import { filtrar } from '../shared/filtro';
 import { Confirmar } from '../shared/confirmar';
@@ -39,16 +40,17 @@ const idCliente = (c: any) => c?.tipoId === 'N' ? digitos(c.nit) + digitos(c.dv)
 
 @Component({
   selector: 'app-clientes',
-  imports: [FormsModule, Modal, Icono, SelectorMunicipio, ImportarExcel, Moneda, Confirmar, ListaBuscable, ...FORMATOS, ConfigBodega, Paginador],
+  imports: [FormsModule, Modal, Icono, SelectorMunicipio, ImportarExcel, ExportarFletes, Moneda, Confirmar, ListaBuscable, ...FORMATOS, ConfigBodega, Paginador],
   template: `
     <div class="pagina-cab">
       <div><h1>Clientes y tarifas</h1><p class="sutil">Cada cliente es una empresa remitente con sus sedes; cada destino es la sede donde se descarga, con su tarifa, flete y anticipo.</p></div>
       <div class="acciones">
-        @if (tarifas().length) { <button [disabled]="bajando()" (click)="excelFletes()" title="Los destinos y fletes de todos los clientes en un solo Excel"><app-icono nombre="descargar" />Fletes de todos en Excel</button> }
+        @if (tarifas().length) { <button (click)="exp.abrir()" title="Escoja los clientes, destinos y columnas, o descargue todo"><app-icono nombre="descargar" />Exportar fletes</button> }
         @if (puedeTarifas) { <button (click)="importar.set(true)"><app-icono nombre="descargar" />Importar Excel</button> }
         @if (puedeEditar) { <button class="primario" (click)="nuevoCliente()"><app-icono nombre="mas" />Nuevo cliente</button> }
       </div>
     </div>
+    <app-exportar-fletes #exp [clientes]="clientes()" [tarifas]="tarifas()" />
     <app-importar-excel tipo="tarifas" titulo="clientes y tarifas" [abierto]="importar()" (cerrar)="importar.set(false)" (importado)="cargar()" />
     <div class="columnas">
       <div class="tabla-caja lista">
@@ -88,7 +90,7 @@ const idCliente = (c: any) => c?.tipoId === 'N' ? digitos(c.nit) + digitos(c.dv)
               <div class="barra-detalle">
                 <div class="filtro-rapido"><input type="search" placeholder="Buscar destino, sede o municipio" aria-label="Buscar destino" [value]="qTar()" (input)="qTar.set($any($event.target).value)" /></div>
                 <div class="acciones">
-                  @if (tarifasSel().length) { <button class="pequeno" [disabled]="bajando()" (click)="excelFletes(c)" [title]="'Descargar los fletes de ' + c.nombre + ' en Excel'"><app-icono nombre="descargar" [tam]="15" />Descargar Excel</button> }
+                  @if (tarifasSel().length) { <button class="pequeno" (click)="exp.abrir(c)" [title]="'Descargar los fletes de ' + c.nombre + ' en Excel'"><app-icono nombre="descargar" [tam]="15" />Descargar Excel</button> }
                   @if (puedeTarifas) { <button class="primario pequeno" (click)="nuevaTarifa()"><app-icono nombre="mas" [tam]="15" />Nuevo destino</button> }
                 </div>
               </div>
@@ -312,15 +314,6 @@ export class Clientes {
       const actual = this.sel();
       this.sel.set(actual ? c.find(x => x._id === actual._id) || null : c[0] || null);
     } catch (e) { this.avisos.error(e); }
-  }
-
-  // Tabla de destinos y fletes en Excel: la del cliente abierto o la de todos
-  readonly bajando = signal(false);
-  async excelFletes(c?: any) {
-    this.bajando.set(true);
-    try { await this.api.descargar('/maestros/tarifas/excel', c ? { cliente: c._id } : {}, 'fletes.xlsx'); }
-    catch (e) { this.avisos.error(e); }
-    finally { this.bajando.set(false); }
   }
 
   elegir(c: any) { if (c._id !== this.sel()?._id) { this.sedesCliente.set([]); this.numIdCliente.set(''); } this.sel.set(c); this.qTar.set(''); }

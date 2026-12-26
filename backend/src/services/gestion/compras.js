@@ -166,9 +166,10 @@ export async function cuentasPorPagarProveedores(empresaId) {
 const quitarNs = (n) => `(?:[\\w-]+:)?${n}`;
 // Seguridad: el XML lo sube un usuario, así que se lee en tiempo lineal (sin expresiones que puedan quedarse
 // recorriendo el archivo una y otra vez con un XML armado a propósito: ReDoS). Cada etiqueta se busca una sola vez.
+// Una etiqueta nunca contiene otro «<»: por eso se busca con [^<>] y no se recorre lo mismo dos veces.
 // Devuelve [inicio del contenido, fin del contenido, fin del bloque] de cada bloque completo <n ...>…</n>.
 function rangos(xml, n) {
-  const abre = new RegExp(`<${quitarNs(n)}(?:\\s[^>]{0,2000})?>`, 'g');
+  const abre = new RegExp(`<${quitarNs(n)}(?:\\s[^<>]{0,2000})?>`, 'g');
   const cierra = new RegExp(`</${quitarNs(n)}>`, 'g');
   const out = []; let m;
   while ((m = abre.exec(xml))) {
@@ -199,8 +200,8 @@ function cdatas(xml) {
 }
 const sinCdata = (t) => { const c = cdatas(t); return c.length ? c.join('') : t; };
 const bloque = (xml, n) => bloques(xml, n)[0] || '';
-const texto = (xml, n) => desescapar(sinCdata(bloque(xml, n)).replace(/<[^>]{0,2000}>/g, '').trim());
-const atributo = (xml, n, a) => (new RegExp(`<${quitarNs(n)}\\s[^>]{0,500}?\\b${a}="([^"]{0,200})"`).exec(xml) || [])[1] || '';
+const texto = (xml, n) => desescapar(sinCdata(bloque(xml, n)).replace(/<[^<>]{0,2000}>/g, '').trim());
+const atributo = (xml, n, a) => (new RegExp(`<${quitarNs(n)}\\s[^<>]{0,500}?\\b${a}="([^"]{0,200})"`).exec(xml) || [])[1] || '';
 const numero = (v) => { const x = Number(String(v || '').trim()); return Number.isFinite(x) ? x : 0; };
 function desescapar(s) {
   return String(s).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&');
