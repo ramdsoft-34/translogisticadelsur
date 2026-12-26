@@ -16,6 +16,7 @@ import { documentosPorVencer } from '../services/sst/vencimientos.js';
 import { reglasDe, pesoPorTamano } from '../services/gestion/reglas.js';
 import { sincronizarDestinoViajes } from '../services/gestion/sincronizarDestino.js';
 import { nombreCompleto } from '../utils/nombres.js';
+import { libroExcel } from '../services/reportes/comun.js';
 import { alCambiarTercero, alCambiarVehiculo } from '../services/sincronizarMaestros.js';
 import { alUnirTerceros } from '../services/carnets/carnets.js';
 import { buscarDuplicados, unirTerceros, corregirNombres } from '../services/duplicados.js';
@@ -124,10 +125,8 @@ async function clienteDeEmpresa(req, id) {
   if (!c) throw new ErrorHttp(400, 'El cliente no pertenece a su empresa');
 }
 
-r.get('/tarifas', ver, async (req, res) => {
-  const filtro = deEmpresa(req);
-  if (req.query.cliente) filtro.cliente = req.query.cliente;
-  if (req.query.activos === '1') filtro.activo = true;
+// Destinos con su sede de descargue ya resuelta (la tabla de la pantalla y su Excel)
+async function tarifasConSede(req, filtro) {
   const tarifas = await Tarifa.find(filtro).sort({ destino: 1 }).populate(pob(req.empresaId, 'cliente', 'nombre nit dv tipoId sedeRemitente')).lean();
   // Nombre de la sede del destinatario (código y nombre, como en el RNDC); sin destinatario = el mismo cliente
   const docsDe = (t) => (t.destinatario?.numId ? [String(t.destinatario.numId).replace(/\D/g, '')]
@@ -139,13 +138,55 @@ r.get('/tarifas', ver, async (req, res) => {
   const sinSede = tarifas.filter(t => !t.destinatario?.sede && !t.destinatario?.numId && t.cliente && t.codMunicipio);
   const docsAuto = [...new Set(sinSede.map(t => idCliente(t.cliente)))];
   const sedesCli = docsAuto.length ? await Tercero.find(deEmpresa(req, { numId: { $in: docsAuto }, 'sede.codigo': { $ne: '' } })).select('numId nombres sede codMunicipio direccion').lean() : [];
-  res.json(tarifas.map(t => { const s = t.destinatario?.sede ? docsDe(t).map(d => sedes.get(`${d}|${t.destinatario.sede}`)).find(Boolean) : null;
+  return tarifas.map(t => { const s = t.destinatario?.sede ? docsDe(t).map(d => sedes.get(`${d}|${t.destinatario.sede}`)).find(Boolean) : null;
     if (s) return { ...t, sedeNombre: s.sede.nombre, sedeMunicipio: s.codMunicipio, sedeDireccion: s.direccion, destinatarioNombre: s.nombres };
     if (!t.destinatario?.sede && !t.destinatario?.numId && t.cliente) {
       const a = elegirSedeMunicipio(sedesCli.filter(x => x.numId === idCliente(t.cliente)), t.codMunicipio, t.cliente.sedeRemitente);
       if (a) return { ...t, sedeAuto: { codigo: a.sede.codigo, nombre: a.sede.nombre, direccion: a.direccion, codMunicipio: a.codMunicipio } };
     }
-    return t; }));
+    return t; });
+}
+r.get('/tarifas', ver, async (req, res) => {
+  const filtro = deEmpresa(req);
+  if (req.query.cliente) filtro.cliente = req.query.cliente;
+  if (req.query.activos === '1') filtro.activo = true;
+  res.json(await tarifasConSede(req, filtro));
+});
+// La misma tabla de fletes en Excel: la de un cliente (?cliente=) o la de todos, con la columna Cliente
+r.get('/tarifas/excel', ver, async (req, res) => {
+  const filtro = deEmpresa(req);
+  let cliente = null;
+  if (req.query.cliente) {
+    const id = String(req.query.cliente);
+    cliente = mongoose.isValidObjectId(id) ? await Cliente.findOne(deEmpresa(req, { _id: id })).select('nombre').lean() : null;
+    if (!cliente) throw new ErrorHttp(404, 'Cliente no encontrado');
+    filtro.cliente = cliente._id;
+  }
+  const orden = (a, b) => String(a || '').localeCompare(String(b || ''), 'es', { numeric: true, sensitivity: 'base' });
+  const tarifas = (await tarifasConSede(req, filtro)).sort((a, b) => orden(a.cliente?.nombre, b.cliente?.nombre) || orden(a.destino, b.destino));
+  const municipios = new Map((await Municipio.find({ codigo: { $in: [...new Set(tarifas.map(t => t.codMunicipio).filter(Boolean))] } }).select('codigo nombre').lean()).map(m => [m.codigo, m.nombre]));
+  const sede = (t) => (t.destinatario?.sede ? [t.sedeNombre || `Sede ${t.destinatario.sede}`, t.sedeDireccion]
+    : t.sedeAuto ? [t.sedeAuto.nombre || `Sede ${t.sedeAuto.codigo}`, t.sedeAuto.direccion] : ['Sede de cargue', '']);
+  const PESOS = '#,##0';
+  const columnas = [...(cliente ? [] : [{ titulo: 'Cliente', ancho: 26, valor: t => t.cliente?.nombre || '' }]),
+    { titulo: 'Destino', ancho: 34, valor: t => t.destino },
+    { titulo: 'Municipio', ancho: 26, valor: t => municipios.get(t.codMunicipio) || t.codMunicipio || '' },
+    { titulo: 'Se descarga en', ancho: 26, valor: t => sede(t)[0] },
+    { titulo: 'Dirección', ancho: 32, valor: t => sede(t)[1] || '' },
+    { titulo: 'Cobro', ancho: 12, valor: t => (t.tipoCobro === 'unidad' ? 'Por unidad' : 'Por viaje') },
+    { titulo: 'Tarifa cliente', ancho: 15, formato: PESOS, valor: t => t.tarifaCliente || 0 },
+    { titulo: 'Flete conductor', ancho: 15, formato: PESOS, valor: t => t.fleteConductor || 0 },
+    { titulo: 'Anticipo', ancho: 14, formato: PESOS, valor: t => t.anticipoHabitual || 0 },
+    { titulo: 'Auxiliar (cobro)', ancho: 15, formato: PESOS, valor: t => t.tarifaAuxiliar || 0 },
+    { titulo: 'Auxiliar (pago)', ancho: 15, formato: PESOS, valor: t => t.auxiliarPagado || 0 },
+    { titulo: 'Estado', ancho: 11, valor: t => (t.activo === false ? 'Inactivo' : 'Activo') }];
+  const hoy = new Date().toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', year: 'numeric' });
+  const buf = await libroExcel({ empresa: await Empresa.findById(req.empresaId).lean(), titulo: `Fletes - ${cliente ? cliente.nombre : 'Todos los clientes'}`,
+    subtitulo: `${tarifas.length} destino(s) · al ${hoy}`, columnas, filas: tarifas.map(t => columnas.map(c => c.valor(t))) });
+  const nombre = quitarTildes(cliente ? cliente.nombre : 'todos').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '');
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="fletes_${nombre || 'cliente'}.xlsx"`);
+  res.send(buf);
 });
 r.post('/tarifas', editarTarifas, async (req, res) => {
   const d = tarifaSchema.parse(req.body);

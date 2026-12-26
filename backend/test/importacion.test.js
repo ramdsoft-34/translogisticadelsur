@@ -241,6 +241,35 @@ test('Corregir el cliente de un viaje con documentos anulados: el reporte de Wha
   await Viaje.collection.updateOne({ _id: new mongoose.Types.ObjectId(viaje._id) }, { $set: { historico: true } });
 });
 
+test('Fletes en Excel: los de un cliente, los de todos y nada de otra empresa', async () => {
+  const bin = (res, cb) => { const p = []; res.on('data', c => p.push(c)); res.on('end', () => cb(null, Buffer.concat(p))); };
+  const bajar = async (quien, q = '') => {
+    const x = await quien.get(`/api/maestros/tarifas/excel${q}`).buffer(true).parse(bin);
+    assert.equal(x.status, 200);
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(x.body);
+    const filas = []; wb.worksheets[0].eachRow(f => filas.push(f.values.slice(1)));
+    const i = filas.findIndex(f => f.includes('Destino'));
+    return { nombre: x.headers['content-disposition'], filas: filas.slice(i + 1).map(f => Object.fromEntries(filas[i].map((t, j) => [t, f[j]]))).filter(x => x.Cobro) }; // sin la línea de marca del pie
+  };
+  const tarifas = (await s.a.get('/api/maestros/tarifas')).body;
+  const una = tarifas.find(t => t.destino === 'Tumaco');
+  const uno = await bajar(s.a, `?cliente=${una.cliente._id}`);
+  assert.match(uno.nombre, /fletes_.+\.xlsx/);
+  assert.equal(uno.filas.length, tarifas.filter(t => t.cliente._id === una.cliente._id).length);
+  const f = uno.filas.find(x => x.Destino === 'Tumaco');
+  assert.equal(f['Tarifa cliente'], una.tarifaCliente);
+  assert.equal(f['Flete conductor'], una.fleteConductor);
+  assert.equal(f['Auxiliar (pago)'], 90000);
+  assert.match(f.Municipio, /TUMACO/i);
+  assert.ok(!('Cliente' in f));
+  const todos = await bajar(s.a);
+  assert.equal(todos.filas.length, tarifas.length);
+  assert.ok(todos.filas.every(x => x.Cliente));
+  assert.equal((await s.b.get(`/api/maestros/tarifas/excel?cliente=${una.cliente._id}`)).status, 404);
+  assert.equal((await s.a.get('/api/maestros/tarifas/excel?cliente=nada')).status, 404);
+  assert.equal((await bajar(s.b)).filas.length, (await s.b.get('/api/maestros/tarifas')).body.length);
+});
+
 test('Importación de vehículos y terceros desde Excel: simular, errores por fila y aplicar', async () => {
   const pl = await s.a.get('/api/importaciones/plantillas/terceros').buffer(true).parse((res, cb) => { const p = []; res.on('data', c => p.push(c)); res.on('end', () => cb(null, Buffer.concat(p))); });
   assert.equal(pl.status, 200);
