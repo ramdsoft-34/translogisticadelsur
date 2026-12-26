@@ -39,6 +39,7 @@ export const env = {
     permitirProduccion: bool(process.env.RNDC_PERMITIR_PRODUCCION, false),
     permitirPruebas: bool(process.env.RNDC_PERMITIR_PRUEBAS, true),
     timeoutMs: Number(process.env.RNDC_TIMEOUT_MS) || 90000,
+    timeoutFondoMs: Number(process.env.RNDC_TIMEOUT_FONDO_MS) || 45000,   // trabajos de fondo (sincronización, masivas)
     // Protección del web service: peticiones simultáneas y pausa mínima entre peticiones (ms)
     maxConcurrentes: Math.max(1, Number(process.env.RNDC_MAX_CONCURRENTES) || 1),
     pausaMs: entero(process.env.RNDC_PAUSA_MS, 1000),

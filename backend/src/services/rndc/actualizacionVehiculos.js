@@ -11,6 +11,7 @@
 import { Vehiculo, Tercero, Empresa } from '../../models/index.js';
 import { env } from '../../config/env.js';
 import { actualizarVehiculo, actualizarTercero } from './operaciones.js';
+import { conPrioridadBaja } from './limitador.js';
 import { auditar } from '../auditoria.js';
 import { nombreCompleto } from '../../utils/nombres.js';
 
@@ -97,7 +98,9 @@ async function procesarLote(p, numero) {
   return true;
 }
 
-async function ejecutar(p, desdeLote) {
+// Trabajo de fondo: cede el turno a quien esté expidiendo o consultando
+const ejecutar = (p, desdeLote) => conPrioridadBaja(() => ejecutarLotes(p, desdeLote));
+async function ejecutarLotes(p, desdeLote) {
   try {
     for (let n = desdeLote; n <= p.totalLotes; n += 1) {
       const sigue = await procesarLote(p, n);

@@ -23,6 +23,7 @@ import { prepararEnvio as prepararWhatsapp } from '../services/whatsappBusiness.
 import { estadoLimitador } from '../services/rndc/limitador.js';
 import { verificarViaje, verificarConsecutivos, verificacionVigente } from '../services/rndc/verificacion.js';
 import * as claveRndc from '../services/rndc/claveGuardada.js';
+import * as sinc from '../services/rndc/sincronizacion.js';
 import { verificarTotp } from '../services/totp.js';
 import { descifrar } from '../utils/cifrado.js';
 import { revisarViaje, revisarViajes } from '../services/rndc/revision.js';
@@ -403,10 +404,8 @@ function verificacionPublica(t) {
   if (t.estado === 'en_curso') return { enCurso: true, trabajo: t.id, desde: t.inicio };
   return t.resultado;
 }
-r.post('/viajes/:id/verificar', operar, async (req, res) => {
-  const d = z.object({ clave, forzar: z.boolean().optional() }).parse(req.body);
-  if (!mongoose.isValidObjectId(req.params.id)) throw new ErrorHttp(400, 'Identificador inválido');
-  const k = `${req.empresaId}|${req.params.id}`;
+// `tarea` devuelve el resultado; responde de una vez si termina pronto, o 202 con el trabajo para consultar el avance
+async function verificarEnSegundoPlano(req, res, k, tarea) {
   let t = verificaciones.get(k);
   // Una verificación del mismo viaje que sigue corriendo no se duplica (el RNDC no se consulta dos veces)
   if (!t || t.estado !== 'en_curso') {
@@ -415,15 +414,13 @@ r.post('/viajes/:id/verificar', operar, async (req, res) => {
     const usoGuardada = !!req.usoClaveGuardada;
     t.promesa = (async () => {
       try {
-        const r1 = await verificarViaje(req.empresaId, req.params.id, d.clave, req.usuario._id, { forzar: !!d.forzar });
-        await auditar(req, 'rndc_verificar_viaje', { entidad: 'Viaje', entidadId: req.params.id,
-          detalle: { resultados: r1.resultados.map(x => ({ rol: x.rol, estado: x.estado })), segundos: Math.round((Date.now() - t.inicio) / 1000) } });
-        t.resultado = { ...r1, previa: await op.vistaPrevia(req.empresaId, req.params.id) };
+        t.resultado = await tarea(t);
         t.estado = 'listo';
         // Contraseña guardada rechazada por el RNDC: se deja de usar (la respuesta puede llegar después, por la consulta del avance)
         if (usoGuardada && mensajesDeError(t.resultado).some(m => RECHAZO_CLAVE.test(m))) claveRndc.invalidar(req.empresaId).catch(() => {});
       } catch (e) {
         t.estado = 'error'; t.status = e.status || 500; t.error = e.status ? e.message : 'No se pudo completar la verificación con el RNDC';
+        if (usoGuardada && RECHAZO_CLAVE.test(e.message || '')) claveRndc.invalidar(req.empresaId).catch(() => {});
         if (!e.status) console.error('Verificación RNDC', req.params.id, e.message);
       } finally {
         setTimeout(() => { if (verificaciones.get(k) === t) verificaciones.delete(k); }, RETENER_MS).unref?.();
@@ -434,13 +431,54 @@ r.post('/viajes/:id/verificar', operar, async (req, res) => {
   await Promise.race([t.promesa, new Promise(r2 => setTimeout(r2, esperaDirectaMs()))]);
   if (t.estado === 'error') throw new ErrorHttp(t.status, t.error);
   res.status(t.estado === 'en_curso' ? 202 : 200).json(verificacionPublica(t));
-});
+}
 // Avance de una verificación que quedó corriendo en segundo plano
-r.get('/viajes/:id/verificar/:trabajo', operar, (req, res) => {
-  const t = verificaciones.get(`${req.empresaId}|${req.params.id}`);
+const avanceVerificacion = (sufijo = '') => (req, res) => {
+  const t = verificaciones.get(`${req.empresaId}|${req.params.id}${sufijo}`);
   if (!t || t.id !== req.params.trabajo) throw new ErrorHttp(404, 'La verificación ya no está disponible: vuelva a verificar');
   if (t.estado === 'error') throw new ErrorHttp(t.status, t.error);
   res.status(t.estado === 'en_curso' ? 202 : 200).json(verificacionPublica(t));
+};
+r.post('/viajes/:id/verificar', operar, async (req, res) => {
+  const d = z.object({ clave, forzar: z.boolean().optional() }).parse(req.body);
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ErrorHttp(400, 'Identificador inválido');
+  await verificarEnSegundoPlano(req, res, `${req.empresaId}|${req.params.id}`, async (t) => {
+    const r1 = await verificarViaje(req.empresaId, req.params.id, d.clave, req.usuario._id, { forzar: !!d.forzar });
+    await auditar(req, 'rndc_verificar_viaje', { entidad: 'Viaje', entidadId: req.params.id,
+      detalle: { resultados: r1.resultados.map(x => ({ rol: x.rol, estado: x.estado })), segundos: Math.round((Date.now() - t.inicio) / 1000) } });
+    return { ...r1, previa: await op.vistaPrevia(req.empresaId, req.params.id) };
+  });
+});
+r.get('/viajes/:id/verificar/:trabajo', operar, avanceVerificacion());
+
+// ── Cumplidos hechos en el portal del RNDC (solo consulta los procesos 5 y 6; no registra nada en el Ministerio) ──
+r.post('/viajes/:id/verificar-cumplido', operar, async (req, res) => {
+  const d = z.object({ clave }).parse(req.body);
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ErrorHttp(400, 'Identificador inválido');
+  await verificarEnSegundoPlano(req, res, `${req.empresaId}|${req.params.id}|cumplido`,
+    () => sinc.verificarCumplido(req.empresaId, req.params.id, d.clave, req.usuario._id, req));
+});
+r.get('/viajes/:id/verificar-cumplido/:trabajo', operar, avanceVerificacion('|cumplido'));
+
+const configurar = permitir(P.CONFIG_GESTIONAR);
+r.get('/sincronizacion', configurar, async (req, res) => { res.json(await sinc.estadoSincronizacion(req.empresaId)); });
+r.put('/sincronizacion', configurar, async (req, res) => {
+  const { activa } = z.object({ activa: z.boolean() }).parse(req.body);
+  await sinc.activar(req.empresaId, activa);
+  await auditar(req, 'rndc_sincronizacion', { entidad: 'Empresa', entidadId: req.empresaId, detalle: { activa } });
+  res.json(await sinc.estadoSincronizacion(req.empresaId));
+});
+// Primera carga: consulta y muestra el informe; guardar es un paso aparte
+r.post('/sincronizacion/carga', configurar, async (req, res) => {
+  const d = z.object({ clave }).parse(req.body);
+  const { vista } = await sinc.iniciarCarga(req.empresaId, d.clave, req.usuario);
+  res.status(202).json(vista);
+});
+r.post('/sincronizacion/carga/detener', configurar, (req, res) => { res.json(sinc.detenerCarga(req.empresaId)); });
+r.post('/sincronizacion/carga/guardar', configurar, async (req, res) => {
+  z.object({ confirmar: z.literal(true) }).parse(req.body);
+  const { vista } = await sinc.aplicarCarga(req.empresaId, req.usuario);
+  res.status(202).json(vista);
 });
 
 // Último consecutivo radicado en el RNDC frente al siguiente de la plataforma
@@ -705,7 +743,12 @@ r.post('/consultar', permitir(P.RNDC_CONSULTAR), async (req, res) => {
     filtros: z.record(z.string().max(30)).optional().default({}),
     desde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), hasta: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   }).parse(req.body);
-  res.json(await op.consultar(req.empresaId, d.clave, req.usuario._id, d));
+  if (d.desde && d.hasta && d.desde > d.hasta) throw new ErrorHttp(400, 'La fecha inicial no puede ser posterior a la final');
+  // El RNDC no incluye el día final del rango: se pide hasta el siguiente y se deja solo lo que el usuario buscó
+  const hasta = d.desde && d.hasta ? new Date(Date.parse(d.hasta) + 86400000).toISOString().slice(0, 10) : d.hasta;
+  const q = await op.consultar(req.empresaId, d.clave, req.usuario._id, { ...d, hasta });
+  if (hasta !== d.hasta) q.documentos = (q.documentos || []).filter(x => { const f = op.fechaRndc(x.fechaing); return !f || f.toISOString().slice(0, 10) <= d.hasta; });
+  res.json(q);
 });
 
 // ── Traer maestros desde el RNDC (consulta oficial → crea o actualiza) ─────

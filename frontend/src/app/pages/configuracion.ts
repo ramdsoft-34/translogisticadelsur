@@ -20,6 +20,7 @@ import { LogoEmpresa } from '../shared/logo-empresa';
 import { DisenoCarnet } from '../shared/diseno-carnet';
 import { LogoPrincipal } from '../shared/logo-principal';
 import { PdfSeguro } from '../shared/pdf-seguro';
+import { SincronizarCumplidos } from '../shared/sincronizar-cumplidos';
 import { Confirmar } from '../shared/confirmar';
 import { filtrar } from '../shared/filtro';
 import { RndcClave } from '../core/rndc-clave.service';
@@ -28,7 +29,7 @@ type Pestana = 'rndc' | 'reglas' | 'correo' | 'whatsapp' | 'logo-empresa' | 'log
 
 @Component({
   selector: 'app-configuracion',
-  imports: [FormsModule, Modal, Icono, SelectorMunicipio, VisorAuditoria, ConfigCorreo, ConfigWhatsapp, LogoEmpresa, LogoPrincipal, DisenoCarnet, PdfSeguro, ReglasEmpresa, Autorizaciones, Confirmar, ...FORMATOS, Paginador],
+  imports: [FormsModule, Modal, Icono, SelectorMunicipio, VisorAuditoria, ConfigCorreo, ConfigWhatsapp, LogoEmpresa, LogoPrincipal, DisenoCarnet, PdfSeguro, ReglasEmpresa, Autorizaciones, Confirmar, SincronizarCumplidos, ...FORMATOS, Paginador],
   template: `
     <div class="pagina-cab"><div><h1>Configuración</h1><p class="sutil">{{ auth.usuario()?.empresa?.nombre }}</p></div></div>
     <div class="pestanas">
@@ -199,6 +200,7 @@ type Pestana = 'rndc' | 'reglas' | 'correo' | 'whatsapp' | 'logo-empresa' | 'log
             </div>
             <div style="margin-top:16px"><button class="primario" type="submit" [disabled]="guardando() || !sinGuardar()">Guardar configuración</button></div>
           </form>
+          <app-sincronizar-cumplidos />
         }
       }
       @case ('correo') { <app-config-correo /> }

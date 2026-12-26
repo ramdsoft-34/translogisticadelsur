@@ -16,9 +16,11 @@ Este documento resume lo que se verificó en la documentación oficial del Minis
   - Método: `AtenderMensajeRNDC`, con un parámetro `Request` de tipo string.
   - SOAPAction: `urn:BPMServicesIntf-IBPMServices#AtenderMensajeRNDC`.
 - **Endpoints:**
-  - Producción: `http://rndcws.mintransporte.gov.co:8080/soap/IBPMServices`.
-  - Contingencia: `http://rndcws2.mintransporte.gov.co:8080/soap/IBPMServices`.
-  - Pruebas: `http://plc.mintransporte.gov.co:8080/soap/IBPMServices`.
+  (guía del Web Service V5, 27/05/2026; todos terminan en `.mintransporte.gov.co:8080/soap/IBPMServices`)
+  - Expedir remesas (3) y manifiestos (4): `rndcws2`. Respaldo sin conexión: `rndcws`.
+  - Consultas (tipo distinto de 1): `plc`. Respaldo: `rndcws`. Las consultas que confirman un envío o un número libre van al revés: primero `rndcws`.
+  - Lo demás (cumplidos, anulaciones, terceros, vehículos, facturas): `rndcws`. Respaldo: `rndcws2`.
+  - Pruebas: `rndcpruebas`.
 - **Mensaje:** XML en ISO-8859-1.
   - Estructura: `<root><acceso/><solicitud><tipo/><procesoid/></solicitud><variables/>…</root>`.
   - Si se acepta, responde `<ingresoid>`, que es el radicado.
@@ -71,6 +73,23 @@ Este documento resume lo que se verificó en la documentación oficial del Minis
 
 - Datos en este orden: MEC, Fecha, Placa, Remolque (solo si hay), Config, Orig, Dest, Mercancia, Conductor, Empresa, Obs (solo si el RNDC las entregó) y Seguro.
 - Separados por CR+LF y sin tildes.
+
+## Cumplidos hechos en el portal
+
+`services/rndc/sincronizacion.js` consulta los procesos 5 y 6 y anota en el viaje los cumplidos que se registraron por fuera de la plataforma. Nunca registra ni anula nada en el RNDC.
+
+- **Botón «Verificar en RNDC»** (Manifiestos; permiso `rndc.operar`): consulta por número y guarda la fecha y la hora de la verificación.
+- **Tarea automática** (Configuración → Conexión RNDC; interruptor por empresa, apagado de fábrica): cada 4 horas, desde la última vez con un día de más. La de las 2:00 a. m. repasa la semana. Usa la contraseña guardada; si el RNDC la rechaza, se detiene y avisa. Sin respuesta del Ministerio, reintenta en 30 minutos.
+- **Primera carga:** recorre por semanas las fechas de los manifiestos abiertos y muestra un informe. No cambia los viajes hasta confirmar «Guardar en la plataforma».
+
+Reglas:
+
+- Solo se marca con radicado del RNDC y el mismo número. El viaje pasa a «cumplido» solo con el cumplido del manifiesto; con el de la remesa queda parcial.
+- No se reemplaza un cumplido aceptado ni se toca un viaje que se está enviando. Un número de manifiesto repetido en dos viajes no se decide solo.
+- Si el RNDC no devuelve el manifiesto, queda una alerta para revisar en el portal; el estado no cambia.
+- Cada cambio queda en la auditoría (`rndc_cumplido_detectado`) con radicado, fecha y origen (`plataforma` o `portal`).
+
+**Prioridad de la cola** (`limitador.js`): lo que pide una persona pasa antes que los trabajos de fondo (esta tarea y las actualizaciones masivas).
 
 ## Seguridad
 

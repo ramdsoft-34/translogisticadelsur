@@ -4,9 +4,9 @@
 // en TransaccionRndc sin la clave.
 import { env } from '../../config/env.js';
 import { TransaccionRndc } from '../../models/index.js';
-import { ENDPOINTS, SOAP_ACTION } from './catalogos.js';
+import { ENDPOINTS, SOAP_ACTION, urlsProduccion } from './catalogos.js';
 import { sobreSoap, ocultarClave } from './xml.js';
-import { enCola } from './limitador.js';
+import { enCola, esPrioridadBaja } from './limitador.js';
 
 export class ErrorRndc extends Error {
   constructor(mensaje, status = 400) { super(mensaje); this.status = status; }
@@ -14,17 +14,17 @@ export class ErrorRndc extends Error {
 
 // URLs del ambiente configurado para la empresa. Bloquea los ambientes
 // oficiales si el servidor no los tiene habilitados (protege contra envíos
-// reales desde equipos de desarrollo o pruebas).
-export function urlsAmbiente(ambiente) {
+// reales desde equipos de desarrollo o pruebas). En producción el servidor depende de lo que se pide (guía V5).
+export function urlsAmbiente(ambiente, peticion = {}) {
   if (ambiente === 'PRODUCCION') {
     if (!env.rndc.permitirProduccion) {
       throw new ErrorRndc('El envío al RNDC de producción está deshabilitado en este servidor (RNDC_PERMITIR_PRODUCCION).', 403);
     }
-    return ENDPOINTS.PRODUCCION;
+    return urlsProduccion(peticion);
   }
   if (ambiente === 'PRUEBAS') {
     if (!env.rndc.permitirPruebas) throw new ErrorRndc('El ambiente de pruebas del RNDC está deshabilitado en este servidor.', 403);
-    return ENDPOINTS.PRUEBAS;
+    return [ENDPOINTS.PRUEBAS];
   }
   return [env.rndc.simuladorUrl];
 }
@@ -34,9 +34,9 @@ function decodificar(buf) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('latin1').decode(buf); }
 }
 
-async function post(url, cuerpo) {
+async function post(url, cuerpo, espera = env.rndc.timeoutMs) {
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), env.rndc.timeoutMs);
+  const t = setTimeout(() => ctrl.abort(), espera);
   try {
     const r = await fetch(url, {
       method: 'POST', body: cuerpo, signal: ctrl.signal,
@@ -51,22 +51,26 @@ async function post(url, cuerpo) {
 }
 
 // Envía un XML interno y devuelve { texto, url, duracionMs }.
-// meta: { empresa, usuario, ambiente, tipo, proceso, referencia, viaje }
+// meta: { empresa, usuario, ambiente, tipo, proceso, referencia, viaje, confirmar }
 // En los ambientes oficiales la petición espera su turno en el limitador.
 export async function enviar(xmlInterno, meta) {
-  const urls = urlsAmbiente(meta.ambiente);
-  if (meta.ambiente === 'PRUEBAS' || meta.ambiente === 'PRODUCCION') return enCola(() => enviarA(urls, xmlInterno));
+  const urls = urlsAmbiente(meta.ambiente, meta);
+  if (meta.ambiente === 'PRUEBAS' || meta.ambiente === 'PRODUCCION') {
+    // Un trabajo de fondo no retiene la cola más de RNDC_TIMEOUT_FONDO_MS: detrás puede haber una persona esperando
+    const espera = esPrioridadBaja() ? Math.min(env.rndc.timeoutFondoMs, env.rndc.timeoutMs) : env.rndc.timeoutMs;
+    return enCola(() => enviarA(urls, xmlInterno, espera));
+  }
   return enviarA(urls, xmlInterno);
 }
 
-async function enviarA(urls, xmlInterno) {
+async function enviarA(urls, xmlInterno, espera) {
   const inicio = Date.now();
   let resp = { texto: '', status: 0, conectado: false };
   let urlUsada = urls[0];
   for (const url of urls) {
     urlUsada = url;
     for (const modo of [1, 2]) {
-      resp = await post(url, sobreSoap(xmlInterno, modo));
+      resp = await post(url, sobreSoap(xmlInterno, modo), espera);
       if (!resp.conectado || !resp.texto.includes('RNDC72')) break;
     }
     if (resp.conectado) break;      // solo pasa a contingencia si no hubo conexión

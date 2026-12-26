@@ -239,7 +239,13 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                 } @else {
                 <td data-etiqueta="Remesa">@if (v.remesa.numero) { {{ v.remesa.numero }}<br /><span class="chip" [class]="chip(v.remesa.estado)">{{ v.remesa.estado || 'sin enviar' }}</span> }</td>
                 <td data-etiqueta="Manifiesto">@if (v.manifiesto.numero) { {{ v.manifiesto.numero }}<br /><span class="chip" [class]="chip(v.manifiesto.estado)">{{ v.manifiesto.estado || 'sin enviar' }}</span> }
-                  @if (v.manifiesto.radicado && v.manifiesto.estado === 'aceptado') { <br /><span class="sutil">Rad. {{ v.manifiesto.radicado }}</span> }</td>
+                  @if (v.manifiesto.radicado && v.manifiesto.estado === 'aceptado') { <br /><span class="sutil">Rad. {{ v.manifiesto.radicado }}</span> }
+                  @if (pestana() === 'cumplidos' || pestana() === 'manifestados') {
+                    @if (pestana() === 'cumplidos' && $any(v).cumplidoManifiesto?.radicado) { <div class="sutil">Cumplido rad. {{ v.cumplidoManifiesto.radicado }}{{ v.cumplidoManifiesto.origen === 'portal' ? ' · en el portal' : '' }}</div> }
+                    @if (pestana() === 'manifestados' && $any(v).cumplidoRemesa?.estado === 'aceptado') { <div><span class="chip alerta sin-punto" [title]="'Radicado ' + v.cumplidoRemesa.radicado + ': falta el cumplido del manifiesto'">Remesa ya cumplida</span></div> }
+                    @if (v.consultaCumplido?.fecha; as cf) { <div class="sutil verificado" title="Última vez que se consultó este manifiesto en el RNDC">Verificado en RNDC<br /><app-fecha-hora [fecha]="cf" /></div> }
+                    @if (v.consultaCumplido?.alerta; as al) { <div class="error-correo">{{ al }}</div> }
+                  }</td>
                 }
                 @if (conCorreo()) {
                   <td data-etiqueta="Correo">@if (resumenCorreo(v._id); as rc) { <button type="button" class="chip-boton" (click)="verCorreos(v)" [title]="rc.titulo"><span class="chip" [class]="rc.clase">{{ rc.texto }}</span></button> }
@@ -298,6 +304,10 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                             }
                           }
                           <button class="pequeno" (click)="verPdf(v)" title="Ver el manifiesto y la remesa"><app-icono nombre="ojo" [tam]="15" />Ver PDF</button>
+                          @if (puedeVerificarRndc) {
+                            <button class="pequeno" (click)="verificarRndc(v)" [disabled]="verificandoRndc().has(v._id)" title="Consulta en el RNDC si este manifiesto ya está cumplido (no envía nada)">
+                              <app-icono nombre="buscar" [tam]="15" />{{ verificandoRndc().has(v._id) ? 'Consultando…' : 'Verificar en RNDC' }}</button>
+                          }
                           <div class="fila-acciones">
                             <button class="pequeno primario" (click)="abrirCumplido(v)">Cumplir</button>
                             <button class="pequeno peligro" (click)="abrirAnular(v)">Anular</button>
@@ -353,6 +363,10 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                       @case ('cumplidos') {
                         <div class="pila-acciones">
                           <button class="pequeno" (click)="verPdf(v)" title="Ver el manifiesto y la remesa"><app-icono nombre="ojo" [tam]="15" />Ver PDF</button>
+                          @if (puedeVerificarRndc) {
+                            <button class="pequeno" (click)="verificarRndc(v)" [disabled]="verificandoRndc().has(v._id)" title="Consulta en el RNDC si este manifiesto ya está cumplido (no envía nada)">
+                              <app-icono nombre="buscar" [tam]="15" />{{ verificandoRndc().has(v._id) ? 'Consultando…' : 'Verificar en RNDC' }}</button>
+                          }
                           <button class="pequeno peligro" (click)="abrirAnular(v)">Anular cumplido</button>
                         </div>
                       }
@@ -641,6 +655,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
     .alerta-boton { border-color: var(--amarillo, #d4a017); background: #fff8e1; }
     .datos-wa { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 12px; }
     .datos-wa dt { color: var(--gris-5); } .datos-wa dd { margin: 0; font-weight: 600; }
+    .verificado { font-size: 12.5px; margin-top: 4px; }
     .chip-boton { border: 0; background: none; padding: 0; min-height: 0; cursor: pointer; }
     .rejilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 16px; align-items: start; }
     .rejilla .campo > label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -750,6 +765,32 @@ export class Manifiestos {
   // Manifiesto directo (sin registrar antes el viaje)
   private auth = inject(Auth);
   readonly puedeCrear = this.auth.tiene(P.VIAJES_REGISTRAR);
+  // «Verificar en RNDC»: consulta si el manifiesto ya se cumplió en el portal. Solo quien opera el RNDC.
+  readonly puedeVerificarRndc = this.auth.tiene(P.RNDC_OPERAR);
+  readonly verificandoRndc = signal<ReadonlySet<string>>(new Set());
+  async verificarRndc(v: Viaje) {
+    if (!this.puedeVerificarRndc || this.verificandoRndc().has(v._id)) return;
+    const clave = await this.clave.obtener();
+    if (!clave) return;
+    this.verificandoRndc.update(x => new Set([...x, v._id]));
+    try {
+      const url = `/rndc/viajes/${v._id}/verificar-cumplido`;
+      let r = await this.api.post<any>(url, { clave });
+      // El RNDC está lento: la consulta sigue en el servidor y aquí se espera el resultado (hasta 5 minutos)
+      for (let i = 0; r?.enCurso && i < 100; i++) { await new Promise(ok => setTimeout(ok, 3000)); r = await this.api.get<any>(`${url}/${r.trabajo}`); }
+      if (r?.enCurso) { this.avisos.mostrar('El RNDC no terminó de responder. Vuelva a verificar en unos minutos.', 'error'); return; }
+      const m = v.manifiesto.numero;
+      if (r.consultaCumplido?.alerta) this.avisos.mostrar(r.consultaCumplido.alerta, 'error', 9000);
+      else if (r.resultado === 'cumplido') this.avisos.ok(r.cambio ? `El manifiesto ${m} ya estaba cumplido en el RNDC: quedó cumplido aquí (radicado ${r.cumplidoManifiesto.radicado})` : `El manifiesto ${m} está cumplido en el RNDC`);
+      else if (r.resultado === 'parcial') this.avisos.mostrar(`En el RNDC está cumplida la remesa, pero falta el cumplido del manifiesto ${m}`, 'info', 8000);
+      else this.avisos.mostrar(`El manifiesto ${m} todavía no está cumplido en el RNDC`, 'info');
+      if (r.cambio) this.actualizar();
+      else this.viajes.update(l => l.map(x => x._id === v._id ? { ...x, consultaCumplido: r.consultaCumplido } : x));
+    } catch (e: any) {
+      this.revisarClave([e?.error?.error]);
+      this.avisos.error(e);
+    } finally { this.verificandoRndc.update(x => { const n = new Set(x); n.delete(v._id); return n; }); }
+  }
   readonly directoAbierto = signal(false);
   readonly directo = signal<any>({});
   readonly clientes = signal<any[]>([]);

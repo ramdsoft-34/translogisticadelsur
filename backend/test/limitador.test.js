@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { env } from '../src/config/env.js';
-import { enCola } from '../src/services/rndc/limitador.js';
+import { enCola, conPrioridadBaja } from '../src/services/rndc/limitador.js';
 
 test('Limitador RNDC: una petición a la vez y pausa mínima entre peticiones', async () => {
   const antes = { ...env.rndc };
@@ -15,5 +15,16 @@ test('Limitador RNDC: una petición a la vez y pausa mínima entre peticiones', 
   assert.deepEqual(r, [1, 2, 3, 4], 'conserva el orden y los resultados');
   assert.equal(maxActivas, 1, 'nunca hay dos peticiones simultáneas');
   for (let i = 1; i < inicios.length; i += 1) assert.ok(inicios[i] - inicios[i - 1] >= 55, `pausa entre peticiones (${inicios[i] - inicios[i - 1]} ms)`);
+  Object.assign(env.rndc, antes);
+});
+
+test('Limitador RNDC: lo que pide una persona pasa antes que los trabajos de fondo', async () => {
+  const antes = { ...env.rndc };
+  env.rndc.maxConcurrentes = 1; env.rndc.pausaMs = 5;
+  const orden = [];
+  const tarea = (nombre) => enCola(async () => { orden.push(nombre); await new Promise(r => setTimeout(r, 5)); });
+  const fondo = conPrioridadBaja(() => Promise.all(['f1', 'f2', 'f3'].map(tarea)));
+  await Promise.all([fondo, tarea('expedir'), tarea('cumplir')]);
+  assert.deepEqual(orden, ['f1', 'expedir', 'cumplir', 'f2', 'f3'], 'solo termina lo que ya estaba en curso');
   Object.assign(env.rndc, antes);
 });

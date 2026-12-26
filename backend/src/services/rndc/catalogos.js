@@ -3,13 +3,26 @@
 // "Manual RNDC Web-Service" v3.0 (2020-06-01), Ministerio de Transporte.
 
 // Endpoints oficiales (SOAP rpc/encoded, método AtenderMensajeRNDC).
+// Guía del Web Service V5 (27/05/2026): el Ministerio reparte la carga en tres servidores de producción según el uso,
+// y el ambiente de pruebas es otro (radicados mayores a 900.000.000; solo desde IP de Colombia).
+const RNDC_URL = (servidor) => `http://${servidor}.mintransporte.gov.co:8080/soap/IBPMServices`;
 export const ENDPOINTS = {
-  PRODUCCION: [
-    'http://rndcws.mintransporte.gov.co:8080/soap/IBPMServices',
-    'http://rndcws2.mintransporte.gov.co:8080/soap/IBPMServices', // contingencia
-  ],
-  PRUEBAS: ['http://plc.mintransporte.gov.co:8080/soap/IBPMServices'], // copia de producción (manual 7.2)
+  PRODUCCION: {
+    expedir: RNDC_URL('rndcws2'),      // remesas (3) y manifiestos (4)
+    consultar: RNDC_URL('plc'),        // consultas (tipo 2 en adelante)
+    general: RNDC_URL('rndcws'),       // todo lo demás: cumplidos, anulaciones, terceros, vehículos, facturas
+  },
+  PRUEBAS: RNDC_URL('rndcpruebas'),
 };
+
+// Servidores de producción para una petición, en orden: el que le corresponde y uno de respaldo si no hay conexión.
+// `confirmar`: consulta que decide si un documento recién enviado quedó radicado o si un número está libre. Va primero
+// al servidor general: si el de consultas tuviera retraso, un documento ya radicado parecería no existir y se repetiría.
+export function urlsProduccion({ tipo = 1, proceso = 0, confirmar = false } = {}) {
+  const { expedir, consultar, general } = ENDPOINTS.PRODUCCION;
+  if (Number(tipo) !== 1) return confirmar ? [general, consultar] : [consultar, general];
+  return [3, 4].includes(Number(proceso)) ? [expedir, general] : [general, expedir];
+}
 
 export const SOAP_ACTION = '"urn:BPMServicesIntf-IBPMServices#AtenderMensajeRNDC"';
 export const SOAP_NS = 'urn:BPMServicesIntf-IBPMServices';

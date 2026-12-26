@@ -79,6 +79,14 @@ const empresaSchema = new Schema({
     // Variables adicionales por proceso que exija el RNDC a esta empresa
     // (ej. RETENCIONFUENTEMANIFIESTO, TIPOCONSOLIDADA). Admiten marcadores {..}.
     extras: { type: [{ proceso: Number, variable: String, valor: String, _id: false }], default: [] },
+    // Sincronización de cumplidos hechos en el portal del RNDC (services/rndc/sincronizacion.js)
+    sincronizacion: {
+      activa: { type: Boolean, default: false },   // la enciende el administrador de cada empresa
+      alDia: fecha,                                // hasta cuándo se han traído los cumplidos del RNDC
+      proximo: fecha, ultima: fecha, error: str(),
+      ultimoResultado: { cumplidos: Number, parciales: Number, pendientes: Number },
+      cargaInicial: { fecha, usuario: str(), cumplidos: Number, parciales: Number },
+    },
   },
   // Cuenta de correo para enviar documentos (la contraseña se guarda cifrada con AES-256-GCM)
   // Meses cerrados (aaaa-mm): no se registran ni modifican viajes, liquidaciones ni asientos de esos meses
@@ -376,6 +384,7 @@ const documentoRndc = new Schema({
   estado: { type: String, enum: ['', 'aceptado', 'rechazado', 'anulado'], default: '' },
   anuladoEn: fecha,                     // momento exacto de la anulación (se muestra como hora en las listas)
   mensaje: str(),
+  origen: { type: String, enum: ['', 'plataforma', 'portal'], default: '' },   // cumplidos: enviado desde aquí o hecho en el portal del RNDC
 }, { _id: false });
 const nuevoDoc = () => ({});
 
@@ -418,6 +427,11 @@ const viajeSchema = new Schema({
   manifiesto: { type: documentoRndc, default: nuevoDoc },
   cumplidoRemesa: { type: documentoRndc, default: nuevoDoc },
   cumplidoManifiesto: { type: documentoRndc, default: nuevoDoc },
+  // Última vez que se consultó en el RNDC si el manifiesto ya está cumplido, y lo que respondió
+  consultaCumplido: {
+    fecha, resultado: { type: String, enum: ['', 'cumplido', 'parcial', 'pendiente'], default: '' },
+    alerta: str(),                      // diferencia que debe revisar una persona (no cambia nada por sí sola)
+  },
   liquidacion: { type: Schema.Types.ObjectId, ref: 'Liquidacion', default: null },
   manifiestoReemplazado: str(),
   // Número anulado de cada documento: mientras el reemplazo no sea aceptado, se expide con ese número + la marca

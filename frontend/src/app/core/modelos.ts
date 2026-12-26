@@ -29,7 +29,8 @@ export const P = {
   NOMINA_GESTIONAR: 'nomina.gestionar',
 } as const;
 
-export interface DocRndc { numero: string; radicado: string; qr?: string; fecha: string | null; estado: '' | 'aceptado' | 'rechazado' | 'anulado'; mensaje: string }
+export interface DocRndc { numero: string; radicado: string; qr?: string; fecha: string | null; estado: '' | 'aceptado' | 'rechazado' | 'anulado'; mensaje: string;
+  origen?: '' | 'plataforma' | 'portal' }
 
 export interface Viaje {
   _id: string; numero: number; fecha: string; destino: string; placa: string; remolque: string;
@@ -40,6 +41,8 @@ export interface Viaje {
   saldo: number; utilidad: number; observaciones: string;
   estado: 'registrado' | 'remesa' | 'manifestado' | 'cumplido' | 'anulado';
   remesa: DocRndc; manifiesto: DocRndc; cumplidoRemesa: DocRndc; cumplidoManifiesto: DocRndc;
+  // Última consulta al RNDC de si el manifiesto ya está cumplido
+  consultaCumplido?: { fecha: string | null; resultado: '' | 'cumplido' | 'parcial' | 'pendiente'; alerta?: string };
   liquidacion: string | null; manifiestoReemplazado?: string; creadoPor: string;
   historico?: boolean; reporteWhatsapp?: { fecha: string | null }; requiereManifiesto?: boolean; origen?: 'viajes' | 'manifiesto';
 }

@@ -140,6 +140,8 @@ function documentosAlaApp(empresaId, viajeId) {
   import('../rastreo/documentosApp.js').then((m) => m.avisarDocumentosApp(empresaId, viajeId)).catch(() => {});
 }
 
+// Filtro: el viaje no se está enviando al RNDC en este momento
+export const sinEnvioEnCurso = () => ({ $or: [{ enviandoRndc: null }, { enviandoRndc: { $lt: new Date(Date.now() - BLOQUEO_MS) } }] });
 async function bloquear(empresaId, viajeId) {
   const ahora = new Date();
   const ok = await Viaje.findOneAndUpdate(
@@ -424,9 +426,9 @@ async function avanzarConsecutivo(empresa, clave, numero) {
 const NUMERACION = { remesa: { que: 'remesa', campo: 'consecutivoremesa', filtro: 'CONSECUTIVOREMESA' },
   manifiesto: { que: 'manifiesto', campo: 'nummanifiestocarga', filtro: 'NUMMANIFIESTOCARGA' } };
 const filas = new Map();
-const sinDatosRndc = (m) => /no (se )?encontr|no exist|no hay|sin registros|no tiene|no se hallaron|0 registros/i.test(m || '');
+export const sinDatosRndc = (m) => /no (se )?encontr|no exist|no hay|sin registros|no tiene|no se hallaron|0 registros/i.test(m || '');
 // «Usuario: 7112» viene en todas las respuestas del RNDC: no indica por sí solo un error de clave
-const errorDeClave = (m) => /contrase|clave|password|autentic|usuario (no |inv|o |y )/i.test(m || '');
+export const errorDeClave = (m) => /contrase|clave|password|autentic|usuario (no |inv|o |y )/i.test(m || '');
 const prefijoDe = (empresa, clave) => (clave === 'remesa' ? empresa.rndc?.prefijoRemesa : empresa.rndc?.prefijoManifiesto) || '';
 
 function enFila(k, fn) {
@@ -441,12 +443,12 @@ function enFila(k, fn) {
 // documento sí queda radicado. En esos casos se consulta y, si existe, se toma como aceptado con su radicado.
 // Respuestas con las que el documento pudo quedar radicado igual: se confirma con una consulta. Incluye los errores
 // internos del servidor del RNDC (SOAP Fault, p. ej. «No active document»), que a veces llegan después de radicar.
-const RESPUESTA_DUDOSA = /Paso\d+ Expidiendo|No hubo conexión|No active document|faultstring|SOAP-ENV:Fault/i;
+export const RESPUESTA_DUDOSA = /Paso\d+ Expidiendo|No hubo conexión|No active document|faultstring|SOAP-ENV:Fault/i;
 async function confirmarSiQuedo(empresa, claveRndc, usuarioId, clave, numero, res) {
   if (res.ok || !RESPUESTA_DUDOSA.test(res.mensaje || '')) return res;
   try {
     const n = NUMERACION[clave];
-    const q = await consultar(empresa._id, claveRndc, usuarioId, { que: n.que, filtros: { [n.filtro]: numero } });
+    const q = await consultar(empresa._id, claveRndc, usuarioId, { que: n.que, filtros: { [n.filtro]: numero }, confirmar: true });
     const d = (q.documentos || [])[0];
     if (q.ok && d) return { ok: true, radicado: txt(d.ingresoid), qr: '', qrObs: '',
       mensaje: `El RNDC respondió «${txt(res.mensaje)}», pero el documento sí quedó radicado (confirmado por consulta)` };
@@ -460,7 +462,7 @@ async function manifiestoYaRadicado(empresa, claveRndc, usuarioId, v, numR) {
   const candidatos = [...new Set([numeroParejo(empresa, numR), txt(v.manifiesto?.numero)].filter(Boolean))];
   for (const numero of candidatos) {
     try {
-      const q = await consultar(empresa._id, claveRndc, usuarioId, { que: 'manifiesto', filtros: { NUMMANIFIESTOCARGA: numero } });
+      const q = await consultar(empresa._id, claveRndc, usuarioId, { que: 'manifiesto', filtros: { NUMMANIFIESTOCARGA: numero }, confirmar: true });
       const d = (q.documentos || [])[0];
       if (q.ok && d && txt(d.numplaca).toUpperCase() === txt(v.placa).toUpperCase()) {
         const otro = await Viaje.findOne({ empresa: empresa._id, _id: { $ne: v._id }, 'manifiesto.numero': numero, 'manifiesto.estado': 'aceptado' }).select('_id').lean();
@@ -475,7 +477,7 @@ async function manifiestoYaRadicado(empresa, claveRndc, usuarioId, v, numR) {
 
 export async function existeEnRndc(empresa, claveRndc, usuarioId, clave, numero) {
   const n = NUMERACION[clave];
-  const q = await consultar(empresa._id, claveRndc, usuarioId, { que: n.que, filtros: { [n.filtro]: numero } });
+  const q = await consultar(empresa._id, claveRndc, usuarioId, { que: n.que, filtros: { [n.filtro]: numero }, confirmar: true });
   if (!q.ok && errorDeClave(q.mensaje)) throw new ErrorHttp(400, `El RNDC no aceptó el usuario o la contraseña: ${q.mensaje}`);
   if (!q.ok && !sinDatosRndc(q.mensaje)) throw new ErrorHttp(502, `No se pudo verificar en el RNDC si el número ${numero} está libre: ${q.mensaje}`);
   return (q.documentos || []).length > 0;
@@ -683,6 +685,8 @@ export async function cumplir(empresaId, viajeId, clave, usuarioId, datos) {
   try {
     const { v } = await cargarViaje(empresaId, viajeId);
     if (v.manifiesto?.estado !== 'aceptado') throw new ErrorHttp(409, 'El viaje no tiene un manifiesto aceptado para cumplir');
+    // Ya cumplido (aquí o en el portal, detectado por la sincronización): no se envía otra vez
+    if (v.cumplidoManifiesto?.estado === 'aceptado') throw new ErrorHttp(409, `El manifiesto ${v.manifiesto.numero} ya está cumplido en el RNDC (radicado ${v.cumplidoManifiesto.radicado || 'sin dato'})`);
     const meta = { usuario: usuarioId, viaje: v._id, referencia: `Viaje ${v.numero}` };
     const resultado = { cumplidoRemesa: null, cumplidoManifiesto: null };
 
@@ -691,7 +695,7 @@ export async function cumplir(empresaId, viajeId, clave, usuarioId, datos) {
       const problemas = validarVariables(5, vars);
       if (problemas.length) throw new ErrorHttp(422, 'Faltan datos para el cumplido de la remesa', problemas);
       const res = await registrar(empresa, cred, 5, vars, meta);
-      const doc = { numero: v.remesa.numero, radicado: res.radicado, fecha: new Date(), estado: res.ok ? 'aceptado' : 'rechazado', mensaje: res.mensaje, qr: '' };
+      const doc = { numero: v.remesa.numero, radicado: res.radicado, fecha: new Date(), estado: res.ok ? 'aceptado' : 'rechazado', mensaje: res.mensaje, qr: '', origen: res.ok ? 'plataforma' : '' };
       await Viaje.updateOne({ empresa: empresaId, _id: v._id }, { $set: { cumplidoRemesa: doc } });
       resultado.cumplidoRemesa = doc;
       if (!res.ok) return resultado;
@@ -700,7 +704,7 @@ export async function cumplir(empresaId, viajeId, clave, usuarioId, datos) {
     const problemas = validarVariables(6, vars);
     if (problemas.length) throw new ErrorHttp(422, 'Faltan datos para el cumplido del manifiesto', problemas);
     const res = await registrar(empresa, cred, 6, vars, meta);
-    const doc = { numero: v.manifiesto.numero, radicado: res.radicado, fecha: new Date(), estado: res.ok ? 'aceptado' : 'rechazado', mensaje: res.mensaje, qr: '' };
+    const doc = { numero: v.manifiesto.numero, radicado: res.radicado, fecha: new Date(), estado: res.ok ? 'aceptado' : 'rechazado', mensaje: res.mensaje, qr: '', origen: res.ok ? 'plataforma' : '' };
     await Viaje.updateOne({ empresa: empresaId, _id: v._id }, { $set: { cumplidoManifiesto: doc, ...(res.ok ? { estado: 'cumplido' } : {}) } });
     resultado.cumplidoManifiesto = doc;
     return resultado;
@@ -1078,7 +1082,7 @@ export async function verificarTercero(empresaId, usuarioId, { tipoId, numId, cl
   return { origen: 'rndc', registro, faltantes: faltantesMaestro(empresa, 'tercero', registro), sedes: r.guardados.length };
 }
 
-export async function consultar(empresaId, clave, usuarioId, { que, filtros = {}, desde, hasta }) {
+export async function consultar(empresaId, clave, usuarioId, { que, filtros = {}, desde, hasta, confirmar = false, viaje = null }) {
   const def = CONSULTAS[que];
   if (!def) throw new ErrorHttp(400, 'Consulta no disponible');
   const empresa = await empresaConRndc(empresaId);
@@ -1088,9 +1092,9 @@ export async function consultar(empresaId, clave, usuarioId, { que, filtros = {}
   const rango = desde && hasta ? { desde: desde.replace(/-/g, '/'), hasta: hasta.replace(/-/g, '/') } : {};
   if (Object.keys(f).length < 2 && !rango.desde) throw new ErrorHttp(400, 'Indique un filtro o un rango de fechas');
   const xml = xmlConsulta({ usuario: cred.usuario, clave: cred.clave, tipo: def.tipo, proceso: def.proceso, campos: def.campos, filtros: f, ...rango });
-  const meta = { empresa: empresa._id, usuario: usuarioId, ambiente: empresa.rndc?.ambiente, tipo: def.tipo, proceso: def.proceso, referencia: `Consulta ${que}` };
+  const meta = { empresa: empresa._id, usuario: usuarioId, ambiente: empresa.rndc?.ambiente, tipo: def.tipo, proceso: def.proceso, referencia: `Consulta ${que}`, viaje, confirmar };
   const resp = await enviar(xml, meta);
   const r = resp.conectado ? interpretarConsulta(resp.texto) : { ok: false, mensaje: `No hubo conexión con el RNDC: ${resp.texto}`, documentos: [] };
   await registrarTransaccion(meta, xml, resp, { ok: r.ok, mensaje: r.mensaje || `${r.documentos.length} resultado(s)` });
-  return { ...r, ambiente: meta.ambiente, url: resp.url, solicitud: ocultarClave(xml) };
+  return { ...r, conectado: resp.conectado, duracionMs: resp.duracionMs, ambiente: meta.ambiente, url: resp.url, solicitud: ocultarClave(xml) };
 }
