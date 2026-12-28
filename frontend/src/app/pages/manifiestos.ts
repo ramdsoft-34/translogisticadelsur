@@ -12,9 +12,10 @@ import { Paginador } from '../shared/paginador';
 import { ListaServidor, conPausa } from '../shared/lista-servidor';
 import { Modal } from '../shared/modal';
 import { Icono } from '../shared/icono';
-import { FORMATOS, hoyIso, isoDia, inicioMesIso, momentoViaje } from '../shared/formato';
+import { FORMATOS, diaTexto, hora12, hoyIso, isoDia, inicioMesIso, momentoViaje } from '../shared/formato';
 import { ExpedirRndc } from '../shared/expedir-rndc';
 import { Confirmar } from '../shared/confirmar';
+import { MenuFila, OpcionMenu } from '../shared/menu-fila';
 import { SelectorMunicipio } from '../shared/municipio';
 import { BuscarTercero } from '../shared/buscar-tercero';
 import { Auth } from '../core/auth.service';
@@ -52,7 +53,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
 
 @Component({
   selector: 'app-manifiestos',
-  imports: [FormsModule, Modal, Icono, Moneda, Paginador, ExpedirRndc, SelectorMunicipio, BuscarTercero, Confirmar, RevisionRndcVista, ErrorWhatsapp, PdfLienzo, CruceFinanciero, AsistenteAnulacion, CorregirRemesa, ...FORMATOS],
+  imports: [FormsModule, Modal, Icono, Moneda, Paginador, ExpedirRndc, SelectorMunicipio, BuscarTercero, Confirmar, MenuFila, OpcionMenu, RevisionRndcVista, ErrorWhatsapp, PdfLienzo, CruceFinanciero, AsistenteAnulacion, CorregirRemesa, ...FORMATOS],
   template: `
     <div class="pagina-cab">
       <div><h1>{{ titulo() }}</h1><p class="sutil">{{ descripcion() }}</p></div>
@@ -289,7 +290,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
         </div>
       }
       <div class="tabla-caja">
-        <table class="tabla-movil">
+        <table class="tabla-movil compacta">
           <thead><tr>
             @if (conSeleccion()) { <th><input type="checkbox" aria-label="Seleccionar todos" [checked]="todos()" (change)="alternarTodos()" /></th> }
             <th>N°</th><th>Fecha</th><th>Cliente / destino</th><th>Placa</th><th>Conductor</th><th class="num">Flete</th>
@@ -308,17 +309,20 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                   @else { <br /><span class="sutil">Cód. {{ $any(v).soporteInterno.codigo }}</span> } }</td>
                 } @else {
                 <td data-etiqueta="Remesa">@if (v.remesa.numero) { {{ v.remesa.numero }}<br /><span class="chip" [class]="chip(v.remesa.estado)">{{ v.remesa.estado || 'sin enviar' }}</span> }</td>
-                <td data-etiqueta="Manifiesto">@if (v.manifiesto.numero) { {{ v.manifiesto.numero }}<br /><span class="chip" [class]="chip(v.manifiesto.estado)">{{ v.manifiesto.estado || 'sin enviar' }}</span> }
-                  @if (v.manifiesto.radicado && v.manifiesto.estado === 'aceptado') { <br /><span class="sutil">Rad. {{ v.manifiesto.radicado }}</span> }
+                <td data-etiqueta="Manifiesto">@if (v.manifiesto.numero) {
+                  @let enRndc = pestana() === 'cumplidos' || pestana() === 'manifestados';
+                  <div class="linea-doc"><span>{{ v.manifiesto.numero }}</span>
+                    @if (enRndc && v.consultaCumplido?.fecha) { <button type="button" class="chip-boton verificado" (click)="avisos.mostrar(tituloVerificado(v), 'info')" [title]="tituloVerificado(v)" [attr.aria-label]="tituloVerificado(v)"><app-icono nombre="escudo" [tam]="14" /></button> }</div>
+                  <div class="etiquetas"><span class="chip" [class]="chip(v.manifiesto.estado)">{{ v.manifiesto.estado || 'sin enviar' }}</span>
+                    @if (pestana() === 'cumplidos' && facturaDe(v); as fa) { <span class="chip sin-punto {{ claseFactura[fa.estado] }}" [title]="tituloFactura[fa.estado]">{{ fa.numero || textoFactura[fa.estado] }}</span> }
+                    @if (enRndc && diferenciasDe(v); as d) { <button type="button" class="chip-boton" (click)="cruceViaje.set(v._id)" [title]="'No coincide con lo que se paga · ' + textoDiferencias(d)"><span class="chip alerta">Valores distintos</span></button> }
+                    @if (pestana() === 'manifestados' && $any(v).cumplidoRemesa?.estado === 'aceptado') { <span class="chip alerta sin-punto" [title]="'Radicado ' + v.cumplidoRemesa.radicado + ': falta el cumplido del manifiesto'">Remesa ya cumplida</span> }
+                  </div>
+                  @if (v.manifiesto.radicado && v.manifiesto.estado === 'aceptado') { <div class="sutil radicados">Rad. {{ v.manifiesto.radicado }}</div> }
+                  @if (pestana() === 'cumplidos' && $any(v).cumplidoManifiesto?.radicado) { <div class="sutil radicados">Cumplido rad. {{ v.cumplidoManifiesto.radicado }}{{ v.cumplidoManifiesto.origen === 'portal' ? ' · en el portal' : '' }}</div> }
                   @if (pestana() === 'anulados' && $any(v).manifiesto.estado === 'anulado' && $any(v).manifiesto.mensaje) { <div class="sutil">{{ $any(v).manifiesto.mensaje }}</div> }
-                  @if (pestana() === 'cumplidos' || pestana() === 'manifestados') {
-                    @if (pestana() === 'cumplidos' && facturaDe(v); as fa) { <div><span class="chip sin-punto {{ claseFactura[fa.estado] }}" [title]="tituloFactura[fa.estado]">{{ fa.numero || textoFactura[fa.estado] }}</span></div> }
-                    @if (diferenciasDe(v); as d) { <div><button type="button" class="chip-boton" (click)="cruceViaje.set(v._id)" [title]="'No coincide con lo que se paga · ' + textoDiferencias(d)"><span class="chip alerta">Valores distintos</span></button></div> }
-                    @if (pestana() === 'cumplidos' && $any(v).cumplidoManifiesto?.radicado) { <div class="sutil">Cumplido rad. {{ v.cumplidoManifiesto.radicado }}{{ v.cumplidoManifiesto.origen === 'portal' ? ' · en el portal' : '' }}</div> }
-                    @if (pestana() === 'manifestados' && $any(v).cumplidoRemesa?.estado === 'aceptado') { <div><span class="chip alerta sin-punto" [title]="'Radicado ' + v.cumplidoRemesa.radicado + ': falta el cumplido del manifiesto'">Remesa ya cumplida</span></div> }
-                    @if (v.consultaCumplido?.fecha; as cf) { <div class="sutil verificado" title="Última vez que se consultó este manifiesto en el RNDC">Verificado en RNDC<br /><app-fecha-hora [fecha]="cf" /></div> }
-                    @if (v.consultaCumplido?.alerta; as al) { <div class="error-correo">{{ al }}</div> }
-                  }</td>
+                  @if (enRndc && v.consultaCumplido?.alerta; as al) { <div class="error-correo">{{ al }}</div> }
+                }</td>
                 }
                 @if (conCorreo()) {
                   <td data-etiqueta="Correo">@if (resumenCorreo(v._id); as rc) { <button type="button" class="chip-boton" (click)="verCorreos(v)" [title]="rc.titulo"><span class="chip" [class]="rc.clase">{{ rc.texto }}</span></button> }
@@ -327,126 +331,129 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                     @else { <span class="chip" style="display:block;width:fit-content;margin-top:4px" [class]="claseWhatsapp(w.estado)" [title]="w.error || ('WhatsApp al conductor ' + (w.telefono || ''))">WhatsApp: {{ textoWhatsapp(w.estado) }}</span> } }
                     @else if (!whatsappClienteDe(v._id)) { <button type="button" class="pequeno texto" (click)="verCorreos(v)">Sin envío</button> }
                     @if (whatsappClienteDe(v._id); as wc) {
-                      @if (wc.estado === 'error') { <button type="button" class="chip-boton" style="display:block;margin-top:4px" (click)="verErrorWhatsapp(wc.error)" [title]="'Ver qué pasó y corregirlo · ' + wc.titulo"><span class="chip error">WhatsApp cliente: error · ver</span></button> }
-                      @else { <span class="chip" style="display:block;width:fit-content;margin-top:4px" [class]="claseWhatsapp(wc.estado)" [title]="wc.titulo">WhatsApp cliente: {{ textoWhatsapp(wc.estado) }}</span> }
+                      @if (wc.estado === 'error') { <button type="button" class="chip-boton" style="display:block;margin-top:4px" (click)="verErrorWhatsapp(wc.error)" [title]="'Ver qué pasó y corregirlo · ' + wc.titulo"><span class="chip error">Cliente: error · ver</span></button> }
+                      @else { <span class="chip" style="display:block;width:fit-content;margin-top:4px" [class]="claseWhatsapp(wc.estado)" [title]="'WhatsApp al cliente · ' + wc.titulo">Cliente: {{ textoWhatsapp(wc.estado) }}</span> }
                     }</td>
                 }
                 <td class="celda-acciones">
-                  <div class="acciones" style="justify-content:flex-end">
+                  <!-- Una sola línea: la acción principal de la pestaña y el resto dentro de la flecha. Manifestados y soporte: sus cuatro acciones en 2×2 -->
+                  @let id = v._id;
+                  @let ocup = filaOcupada(id);
+                  <div class="acciones fila-compacta">
                     @switch (pestana()) {
                       @case ('anulados') {
-                        <button class="pequeno" (click)="ver(v._id)" title="Ver la remesa y el manifiesto por pestañas, sin enviar"><app-icono nombre="ojo" [tam]="15" />Ver</button>
-                        <button class="pequeno primario" (click)="abrirExpedir(v._id)" [disabled]="filaOcupada(v._id)">
-                          <app-icono nombre="enviar" [tam]="15" />{{ v.manifiesto.estado === 'anulado' ? 'Expedir reemplazo' : 'Expedir de nuevo' }}</button>
-                        @if (v.remesa.estado === 'aceptado' && v.manifiesto.estado !== 'aceptado') {
-                          <button class="pequeno peligro" (click)="abrirAnular(v)" title="La remesa sigue vigente en el RNDC">Anular remesa</button>
-                        }
+                        <!-- Un manifiesto anulado ya no tiene PDF vigente: se ven sus datos -->
+                        <button class="pequeno" (click)="ver(id)" title="Ver la remesa y el manifiesto por pestañas, sin enviar"><app-icono nombre="ojo" [tam]="15" />Ver</button>
+                        <app-menu-fila [etiqueta]="'Más acciones del viaje ' + v.numero" [ocupado]="ocup">
+                          <section><button opcion (click)="abrirExpedir(id)"><app-icono nombre="enviar" [tam]="16" />{{ v.manifiesto.estado === 'anulado' ? 'Expedir reemplazo' : 'Expedir de nuevo' }}</button></section>
+                          <section>
+                            @if (v.remesa.estado === 'aceptado' && v.manifiesto.estado !== 'aceptado') {
+                              <button opcion class="critica" (click)="abrirAnular(v)" title="La remesa sigue vigente en el RNDC"><app-icono nombre="x" [tam]="16" />Anular remesa</button>
+                            }
+                          </section>
+                        </app-menu-fila>
                       }
                       @case ('pendientes') {
-                        <button class="pequeno" (click)="ver(v._id)" title="Ver la remesa y el manifiesto por pestañas, sin enviar"><app-icono nombre="ojo" [tam]="15" />Ver</button>
-                        <button class="pequeno primario" (click)="abrirExpedir(v._id)" [disabled]="filaOcupada(v._id)">
-                          <app-icono nombre="enviar" [tam]="15" />{{ mensajeError(v) ? 'Corregir y reenviar' : 'Expedir' }}</button>
-                        @if (v.estado === 'remesa') { <button class="pequeno peligro" (click)="abrirAnular(v)" title="Anular la remesa aceptada">Anular remesa</button> }
+                        <button class="pequeno primario" (click)="abrirExpedir(id)" [disabled]="ocup" [title]="mensajeError(v) ? 'El RNDC lo rechazó: corrija los datos y reenvíe' : 'Revisar y enviar al RNDC'">
+                          <app-icono nombre="enviar" [tam]="15" />{{ mensajeError(v) ? 'Corregir' : 'Expedir' }}</button>
+                        <app-menu-fila [etiqueta]="'Más acciones del viaje ' + v.numero">
+                          <section><button opcion (click)="ver(id)" title="La remesa y el manifiesto por pestañas, sin enviar"><app-icono nombre="ojo" [tam]="16" />Ver datos</button></section>
+                          <section>
+                            @if (v.estado === 'remesa') { <button opcion class="critica" (click)="abrirAnular(v)" title="Anular la remesa aceptada"><app-icono nombre="x" [tam]="16" />Anular remesa</button> }
+                          </section>
+                        </app-menu-fila>
                       }
                       @case ('manifestados') {
-                        <!-- «Aprobar correo» va encima, ocupando el ancho de los otros tres botones -->
-                        <div class="pila-acciones">
-                          @if (tienePorAprobar(v._id)) {
-                            <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarCorreos([v._id])" [disabled]="filaOcupada(v._id)"
-                              title="Envía al cliente el manifiesto y la carta de salida de este viaje"><app-icono nombre="correo" [tam]="15" />Aprobar correo</button>
+                        <div class="cuatro">
+                          @let w = whatsappDe(id);
+                          @let wc = whatsappClienteDe(id);
+                          @if (!whatsappActivo()) {
+                            <button class="pequeno" disabled title="El envío por WhatsApp no está activado (Configuración → WhatsApp)"><app-icono nombre="enviar" [tam]="14" />WhatsApp</button>
+                          } @else if (!conductorListo(v)) {
+                            <!-- Sin celular válido o sin autorización no se envía: se completa primero -->
+                            <button class="pequeno por-atender" (click)="abrirDatosWa(v, porAprobarWhatsapp(id) ? 'aprobar' : 'enviar')" [disabled]="ocup" [title]="'Completar datos: no se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="alerta" [tam]="14" />WhatsApp</button>
+                          } @else if (porAprobarWhatsapp(id)) {
+                            <button class="pequeno por-atender" confirmar="¿Aprobar? Otro clic" (confirmado)="aprobarWhatsapp([id])" [disabled]="ocup"
+                              [title]="'Aprobar WhatsApp: envía el PDF del manifiesto al conductor' + (wc?.estado === 'por_aprobar' ? ' y a los números del cliente' : '')"><app-icono nombre="enviar" [tam]="14" />WhatsApp</button>
+                          } @else {
+                            <button class="pequeno" confirmar="¿Enviar? Otro clic" (confirmado)="enviarWhatsapp(v)" [disabled]="ocup" [title]="(w ? 'Reenviar' : 'Enviar') + ' el PDF del manifiesto al WhatsApp del conductor'"><app-icono nombre="enviar" [tam]="14" />WhatsApp</button>
                           }
-                          @if (whatsappActivo()) {
-                            @let w = whatsappDe(v._id);
-                            @let wc = whatsappClienteDe(v._id);
-                            @if (!conductorListo(v)) {
-                              <!-- Sin celular válido o sin autorización no se envía: se completa primero -->
-                              <button class="pequeno alerta-boton" (click)="abrirDatosWa(v, porAprobarWhatsapp(v._id) ? 'aprobar' : 'enviar')" [disabled]="filaOcupada(v._id)"
-                                [title]="'No se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="enviar" [tam]="15" />Completar WhatsApp</button>
-                            } @else if (porAprobarWhatsapp(v._id)) {
-                              <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarWhatsapp([v._id])" [disabled]="filaOcupada(v._id)"
-                                [title]="wc?.estado === 'por_aprobar' ? 'Envía el manifiesto al conductor y a los números del cliente (cada manifiesto en su PDF)' : 'Envía el PDF del manifiesto al WhatsApp del conductor'"><app-icono nombre="enviar" [tam]="15" />Aprobar WhatsApp</button>
-                            } @else {
-                              <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsapp(v)" [disabled]="filaOcupada(v._id)"
-                                title="Envía el PDF del manifiesto al WhatsApp del conductor"><app-icono nombre="enviar" [tam]="15" />{{ w ? 'Reenviar WhatsApp' : 'Enviar WhatsApp' }}</button>
-                            }
-                            @if (!porAprobarWhatsapp(v._id) || !conductorListo(v)) {
-                              @if (wc && wc.estado !== 'error' && wc.estado !== 'por_aprobar') {
-                                <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsappCliente(v)" [disabled]="filaOcupada(v._id)"
-                                  [title]="'Vuelve a enviar este manifiesto a los números activos del cliente · ' + wc.titulo"><app-icono nombre="enviar" [tam]="15" />Reenviar al cliente</button>
-                              }
-                            }
+                          @if (tienePorAprobar(id)) {
+                            <button class="pequeno por-atender" confirmar="¿Aprobar? Otro clic" (confirmado)="aprobarCorreos([id])" [disabled]="ocup" title="Aprobar correo: envía al cliente el manifiesto y la carta de salida de este viaje"><app-icono nombre="correo" [tam]="14" />Correo</button>
+                          } @else {
+                            <button class="pequeno" confirmar="¿Enviar? Otro clic" (confirmado)="reenviarCorreo(v)" [disabled]="ocup" title="Reenviar al cliente por correo el manifiesto de este viaje"><app-icono nombre="correo" [tam]="14" />Correo</button>
                           }
-                          <button class="pequeno" (click)="verPdf(v)" title="Ver el manifiesto y la remesa"><app-icono nombre="ojo" [tam]="15" />Ver PDF</button>
-                          @if (puedeVerificarRndc) {
-                            <button class="pequeno" (click)="verificarRndc(v)" [disabled]="verificandoRndc().has(v._id)" title="Consulta en el RNDC si este manifiesto ya está cumplido (no envía nada)">
-                              <app-icono nombre="buscar" [tam]="15" />{{ verificandoRndc().has(v._id) ? 'Consultando…' : 'Verificar en RNDC' }}</button>
-                          }
-                          @if (puedeVerCruce) { <button class="pequeno" (click)="cruceViaje.set(v._id)" title="Compara los valores del manifiesto con el pago al conductor"><app-icono nombre="dinero" [tam]="15" />Cruce de valores</button> }
-                          @if (puedeVerificarRndc && v.remesa.estado === 'aceptado' && v.cumplidoRemesa.estado !== 'aceptado') {
-                            <button class="pequeno" (click)="corregirViaje.set(v)" title="Cambia la cita de cargue, la de descargue o la sede de descargue sin anular"><app-icono nombre="editar" [tam]="15" />Corregir remesa</button>
-                          }
-                          <div class="fila-acciones">
-                            <button class="pequeno primario" (click)="abrirCumplido(v)">Cumplir</button>
-                            <button class="pequeno peligro" (click)="abrirAnular(v)">Anular</button>
-                          </div>
+                          <button class="pequeno primario" (click)="abrirCumplido(v)" title="Cumplir la remesa y el manifiesto"><app-icono nombre="check" [tam]="14" />Cumplir</button>
+                          <button class="pequeno peligro" (click)="abrirAnular(v)" title="Anular o reversar en el RNDC"><app-icono nombre="x" [tam]="14" />Anular</button>
                         </div>
+                        <app-menu-fila [etiqueta]="'Más acciones del manifiesto ' + v.manifiesto.numero" [ocupado]="verificandoRndc().has(id)">
+                          <section data-titulo="Documentos">
+                            <button opcion (click)="verPdf(v)"><app-icono nombre="ojo" [tam]="16" />Ver PDF</button>
+                            @if (clienteWhatsapp(v); as c) {
+                              <button opcion confirmar="¿Enviar? Otro clic" (confirmado)="enviarWhatsappCliente(v)" [disabled]="ocup" [title]="'Vuelve a enviar este manifiesto a los números activos del cliente · ' + c.titulo"><app-icono nombre="personas" [tam]="16" />WhatsApp al cliente</button>
+                            }
+                          </section>
+                          <section data-titulo="RNDC y auditoría">
+                            @if (puedeVerificarRndc) { <button opcion (click)="verificarRndc(v)" title="Consulta en el RNDC si este manifiesto ya está cumplido (no envía nada)"><app-icono nombre="buscar" [tam]="16" />Verificar en RNDC</button> }
+                            @if (puedeVerCruce) { <button opcion (click)="cruceViaje.set(id)" title="Compara los valores del manifiesto con el pago al conductor"><app-icono nombre="dinero" [tam]="16" />Cruce de valores</button> }
+                            @if (puedeVerificarRndc && v.remesa.estado === 'aceptado' && v.cumplidoRemesa.estado !== 'aceptado') {
+                              <button opcion (click)="corregirViaje.set(v)" title="Cambia la cita de cargue, la de descargue o la sede de descargue sin anular"><app-icono nombre="editar" [tam]="16" />Corregir remesa</button>
+                            }
+                          </section>
+                        </app-menu-fila>
                       }
                       @case ('soporte') {
                         @let si = $any(v).soporteInterno;
                         @if (!si?.mc) {
-                          <button class="pequeno primario" (click)="verSoporte(v)" [disabled]="filaOcupada(v._id)" title="Numera el MC/RC y muestra el soporte"><app-icono nombre="documento" [tam]="15" />Generar soporte</button>
+                          <button class="pequeno primario" (click)="verSoporte(v)" [disabled]="ocup" title="Numera el MC/RC y muestra el soporte"><app-icono nombre="documento" [tam]="15" />Generar soporte</button>
                         } @else if (si.estado === 'anulado') {
-                          <button class="pequeno" (click)="verSoporte(v)" title="Ver el soporte anulado"><app-icono nombre="ojo" [tam]="15" />Ver</button>
-                          <button class="pequeno primario" confirmar="Clic otra vez: se numera un MC/RC nuevo" (confirmado)="reemplazarSoporte(v)" [disabled]="filaOcupada(v._id)">Generar nuevo</button>
+                          <button class="pequeno" (click)="verSoporte(v)" title="Ver el soporte anulado"><app-icono nombre="ojo" [tam]="15" />Ver PDF</button>
+                          <app-menu-fila [etiqueta]="'Más acciones del soporte ' + si.mc" [ocupado]="ocup">
+                            @if (puedeCrear) { <button opcion confirmar="¿MC/RC nuevo? Otro clic" (confirmado)="reemplazarSoporte(v)" title="Numera un MC/RC nuevo para este viaje"><app-icono nombre="documento" [tam]="16" />Generar nuevo soporte</button> }
+                          </app-menu-fila>
                         } @else {
-                          <div class="pila-acciones">
-                            @if (tienePorAprobar(v._id)) {
-                              <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarCorreos([v._id])" [disabled]="filaOcupada(v._id)"
-                                title="Envía al cliente el soporte y la carta de salida de este viaje"><app-icono nombre="correo" [tam]="15" />Aprobar correo</button>
-                            }
-                            <div class="fila-acciones">
-                              <button class="pequeno" (click)="verSoporte(v)" title="Ver el soporte en pantalla"><app-icono nombre="ojo" [tam]="15" />Ver</button>
-                              <button class="pequeno" (click)="correoSoporte(v)" title="Enviar el soporte por correo"><app-icono nombre="correo" [tam]="15" />Correo</button>
-                            </div>
-                            @if (whatsappActivo()) {
-                              @let w = whatsappDe(v._id);
-                              @let wc = whatsappClienteDe(v._id);
-                              @if (!conductorListo(v)) {
-                                <button class="pequeno alerta-boton" (click)="abrirDatosWa(v, porAprobarWhatsapp(v._id) ? 'aprobar' : 'enviar')" [disabled]="filaOcupada(v._id)"
-                                  [title]="'No se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="enviar" [tam]="15" />Completar WhatsApp</button>
-                              } @else if (porAprobarWhatsapp(v._id)) {
-                                <button class="pequeno primario" confirmar="Clic otra vez para enviar" (confirmado)="aprobarWhatsapp([v._id])" [disabled]="filaOcupada(v._id)"
-                                  [title]="wc?.estado === 'por_aprobar' ? 'Envía el soporte al conductor y a los números del cliente (cada soporte en su PDF)' : 'Envía el PDF del soporte interno al WhatsApp del conductor'"><app-icono nombre="enviar" [tam]="15" />Aprobar WhatsApp</button>
+                          <div class="cuatro">
+                            @if (puedeEnviar) {
+                              @let w = whatsappDe(id);
+                              @let wc = whatsappClienteDe(id);
+                              @if (!whatsappActivo()) {
+                                <button class="pequeno" disabled title="El envío por WhatsApp no está activado (Configuración → WhatsApp)"><app-icono nombre="enviar" [tam]="14" />WhatsApp</button>
+                              } @else if (!conductorListo(v)) {
+                                <!-- Sin celular válido o sin autorización no se envía: se completa primero -->
+                                <button class="pequeno por-atender" (click)="abrirDatosWa(v, porAprobarWhatsapp(id) ? 'aprobar' : 'enviar')" [disabled]="ocup" [title]="'Completar datos: no se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="alerta" [tam]="14" />WhatsApp</button>
+                              } @else if (porAprobarWhatsapp(id)) {
+                                <button class="pequeno por-atender" confirmar="¿Aprobar? Otro clic" (confirmado)="aprobarWhatsapp([id])" [disabled]="ocup"
+                                  [title]="'Aprobar WhatsApp: envía el PDF del soporte al conductor' + (wc?.estado === 'por_aprobar' ? ' y a los números del cliente' : '')"><app-icono nombre="enviar" [tam]="14" />WhatsApp</button>
                               } @else {
-                                <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsapp(v)" [disabled]="filaOcupada(v._id)"
-                                  title="Envía el PDF del soporte interno al WhatsApp del conductor"><app-icono nombre="enviar" [tam]="15" />{{ w ? 'Reenviar WhatsApp' : 'Enviar WhatsApp' }}</button>
+                                <button class="pequeno" confirmar="¿Enviar? Otro clic" (confirmado)="enviarWhatsapp(v)" [disabled]="ocup" [title]="(w ? 'Reenviar' : 'Enviar') + ' el PDF del soporte al WhatsApp del conductor'"><app-icono nombre="enviar" [tam]="14" />WhatsApp</button>
                               }
-                              @if (wc?.estado !== 'error' && (!porAprobarWhatsapp(v._id) || !conductorListo(v))) {
-                                <button class="pequeno" confirmar="Clic otra vez para enviar" (confirmado)="enviarWhatsappCliente(v)" [disabled]="filaOcupada(v._id)"
-                                  [title]="'Envía el PDF del soporte a los números de WhatsApp activos del cliente' + (wc ? ' · ' + wc.titulo : '')"><app-icono nombre="enviar" [tam]="15" />{{ wc && wc.estado !== 'por_aprobar' ? 'Reenviar al cliente' : 'Enviar al cliente' }}</button>
+                              @if (tienePorAprobar(id)) {
+                                <button class="pequeno por-atender" confirmar="¿Aprobar? Otro clic" (confirmado)="aprobarCorreos([id])" [disabled]="ocup" title="Aprobar correo: envía al cliente el soporte y la carta de salida de este viaje"><app-icono nombre="correo" [tam]="14" />Correo</button>
+                              } @else {
+                                <button class="pequeno" (click)="correoSoporte(v)" [disabled]="ocup" title="Enviar el soporte por correo"><app-icono nombre="correo" [tam]="14" />Correo</button>
                               }
                             }
-                            <div class="fila-acciones">
-                              @if (si.estado === 'cumplido') {
-                                <button class="pequeno peligro" (click)="abrirAnularSoporte(v, true)">Anular cumplido</button>
-                              } @else {
-                                <button class="pequeno primario" (click)="abrirCumplirSoporte(v)">Cumplir</button>
-                                <button class="pequeno peligro" (click)="abrirAnularSoporte(v, false)">Anular</button>
-                              }
-                            </div>
+                            @if (si.estado !== 'cumplido' && puedeCrear) { <button class="pequeno primario" (click)="abrirCumplirSoporte(v)"><app-icono nombre="check" [tam]="14" />Cumplir</button> }
+                            @else { <button class="pequeno" (click)="verSoporte(v)" title="Ver el soporte en pantalla"><app-icono nombre="ojo" [tam]="14" />Ver PDF</button> }
+                            @if (puedeCrear) { <button class="pequeno peligro" (click)="abrirAnularSoporte(v, si.estado === 'cumplido')" [title]="si.estado === 'cumplido' ? 'Anular solo el cumplido' : 'Anular el soporte'"><app-icono nombre="x" [tam]="14" />Anular</button> }
                           </div>
+                          <app-menu-fila [etiqueta]="'Más acciones del soporte ' + si.mc">
+                            @if (si.estado !== 'cumplido' && puedeCrear) { <button opcion (click)="verSoporte(v)"><app-icono nombre="ojo" [tam]="16" />Ver PDF</button> }
+                            @if (puedeEnviar && clienteWhatsapp(v, true); as c) {
+                              <button opcion confirmar="¿Enviar? Otro clic" (confirmado)="enviarWhatsappCliente(v)" [disabled]="ocup" [title]="'Envía el PDF del soporte a los números de WhatsApp activos del cliente' + (c.titulo ? ' · ' + c.titulo : '')"><app-icono nombre="personas" [tam]="16" />WhatsApp al cliente</button>
+                            }
+                          </app-menu-fila>
                         }
                       }
                       @case ('cumplidos') {
-                        <div class="pila-acciones">
-                          <button class="pequeno" (click)="verPdf(v)" title="Ver el manifiesto y la remesa"><app-icono nombre="ojo" [tam]="15" />Ver PDF</button>
-                          @if (puedeVerificarRndc) {
-                            <button class="pequeno" (click)="verificarRndc(v)" [disabled]="verificandoRndc().has(v._id)" title="Consulta en el RNDC si este manifiesto ya está cumplido (no envía nada)">
-                              <app-icono nombre="buscar" [tam]="15" />{{ verificandoRndc().has(v._id) ? 'Consultando…' : 'Verificar en RNDC' }}</button>
-                          }
-                          @if (puedeVerCruce) { <button class="pequeno" (click)="cruceViaje.set(v._id)" title="Compara los valores del manifiesto, del cumplido y del pago al conductor"><app-icono nombre="dinero" [tam]="15" />Cruce de valores</button> }
-                          <button class="pequeno peligro" (click)="abrirAnular(v)" title="Reversa solo el cumplido, o anula también el manifiesto y la remesa">Reversar o anular</button>
-                        </div>
+                        <button class="pequeno" (click)="verPdf(v)" title="Ver el manifiesto y la remesa"><app-icono nombre="ojo" [tam]="15" />Ver PDF</button>
+                        <app-menu-fila [etiqueta]="'Más acciones del manifiesto ' + v.manifiesto.numero" [ocupado]="verificandoRndc().has(id)">
+                          <section data-titulo="RNDC y auditoría">
+                            @if (puedeVerificarRndc) { <button opcion (click)="verificarRndc(v)" title="Consulta en el RNDC si este manifiesto ya está cumplido (no envía nada)"><app-icono nombre="buscar" [tam]="16" />Verificar en RNDC</button> }
+                            @if (puedeVerCruce) { <button opcion (click)="cruceViaje.set(id)" title="Compara los valores del manifiesto, del cumplido y del pago al conductor"><app-icono nombre="dinero" [tam]="16" />Cruce de valores</button> }
+                          </section>
+                          <section><button opcion class="critica" (click)="abrirAnular(v)" title="Reversa solo el cumplido, o anula también el manifiesto y la remesa"><app-icono nombre="x" [tam]="16" />Reversar o anular</button></section>
+                        </app-menu-fila>
                       }
                     }
                   </div>
@@ -770,8 +777,22 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
 
     .soporte-filtros { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; margin: -6px 0 12px; }
     .soporte-filtros p { margin: 0; flex: 1 1 380px; }
-    .pila-acciones { display: inline-flex; flex-direction: column; align-items: stretch; gap: 6px; }
-    .fila-acciones { display: flex; gap: 8px; justify-content: flex-end; }
+    td.celda-acciones { white-space: nowrap; }
+    @media (min-width: 761px) {
+      td.celda-acciones { width: 1%; }
+      .compacta { font-size: 13px; }
+      .compacta th, .compacta td { padding: 8px 5px; }
+      .compacta th:first-child, .compacta td:first-child { padding-left: 10px; } .compacta th:last-child, .compacta td:last-child { padding-right: 8px; }
+      .compacta .chip { font-size: 11.5px; padding: 1px 6px; } .compacta .chip::before { display: none; }
+      .fila-compacta { gap: 4px; }
+    }
+    .fila-compacta { gap: 6px; justify-content: flex-end; }
+    .cuatro { display: grid; grid-template-columns: repeat(2, max-content); gap: 4px; }
+    .cuatro button { min-height: 28px; padding: 2px 6px; font-size: 12px; gap: 4px; justify-content: flex-start; }
+    .cuatro .por-atender { border-color: var(--primario-borde); background: color-mix(in srgb, var(--primario) 16%, var(--gris-0)); }
+    .linea-doc { display: flex; align-items: center; gap: 6px; }
+    .etiquetas { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+    .radicados { font-size: 12.5px; line-height: 1.35; margin-top: 2px; white-space: nowrap; }
     label.sub { margin-top: 10px; }
     .visor-cargando { display: grid; place-items: center; color: var(--gris-5); }
     .visor-pdf { width: 100%; height: 70vh; border: 1px solid var(--gris-2); border-radius: var(--radio); background: var(--gris-1); }
@@ -784,13 +805,19 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
     .destinos ul { margin: 6px 0 0; padding-left: 16px; font-size: 12.5px; color: var(--gris-5); word-break: break-all; }
     .error-correo { margin-top: 4px; font-size: 12.5px; color: var(--rojo-texto); max-width: 360px; }
     .error-correo.reintento { color: var(--gris-7); }
-    .alerta-boton { border-color: var(--amarillo, #d4a017); background: #fff8e1; }
     .datos-wa { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 12px; }
     .datos-wa dt { color: var(--gris-5); } .datos-wa dd { margin: 0; font-weight: 600; }
-    .verificado { font-size: 12.5px; margin-top: 4px; }
+    .verificado { display: inline-flex; color: var(--verde, #1f8a4c); }
     .chip-boton { border: 0; background: none; padding: 0; min-height: 0; cursor: pointer; }
     .rejilla { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 16px; align-items: start; }
     .rejilla .campo > label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width: 760px) {
+      .fila-compacta { flex-wrap: nowrap !important; align-items: stretch; }
+      .fila-compacta > button { flex: 1; min-height: 40px; }
+      .cuatro { flex: 1; grid-template-columns: 1fr 1fr; gap: 8px; } .cuatro button { min-height: 40px; justify-content: center; font-size: 13.5px; }
+      .fila-compacta app-menu-fila { width: 44px; }
+      .linea-doc, .etiquetas { justify-content: flex-end; } td[data-etiqueta="Correo"] .chip { margin-left: auto; }
+    }
     @media (max-width: 760px) { .rejilla { grid-template-columns: 1fr; } }
   `],
 })
@@ -798,7 +825,7 @@ export class Manifiestos {
   readonly momento = momentoViaje;   // hora exacta de la última acción del viaje, debajo de su fecha
   private sanitizer = inject(DomSanitizer);
   private api = inject(Api);
-  private avisos = inject(Avisos);
+  readonly avisos = inject(Avisos);
   private clave = inject(RndcClave);
   readonly pestana = signal<Pestana>('pendientes');
   // Listas por páginas desde el servidor: viajes de la pestaña, envíos al RNDC y correos.
@@ -901,6 +928,7 @@ export class Manifiestos {
   readonly puedeCrear = this.auth.tiene(P.VIAJES_REGISTRAR);
   // «Verificar en RNDC»: consulta si el manifiesto ya se cumplió en el portal. Solo quien opera el RNDC.
   readonly puedeVerificarRndc = this.auth.tiene(P.RNDC_OPERAR);
+  readonly puedeEnviar = this.auth.tiene(P.RNDC_OPERAR) || this.auth.tiene(P.CONFIG_GESTIONAR);
   readonly verificandoRndc = signal<ReadonlySet<string>>(new Set());
   async verificarRndc(v: Viaje) {
     if (!this.puedeVerificarRndc || this.verificandoRndc().has(v._id)) return;
@@ -1305,10 +1333,18 @@ export class Manifiestos {
       titulo: estados.map(e => `${e.tipo === 'salida' ? 'Carta de salida' : 'Manifiesto'}: ${this.textoCorreo(e.estado)}`).join(' · ') };
   }
 
+  tituloVerificado(v: Viaje) { const f = v.consultaCumplido?.fecha; return f ? `Verificado en RNDC: ${diaTexto(f, false)} ${hora12(f)}` : ''; }
   verCorreos(v: Viaje) { this.correosViaje.set(v); }
 
   // ── Aprobación de correos: nada sale al cliente sin confirmación ──
   readonly conSeleccion = computed(() => ['pendientes', 'manifestados', 'soporte'].includes(this.pestana()));
+  /** WhatsApp al cliente desde el menú: lo ya enviado se puede repetir; en soporte interno también la primera vez. */
+  clienteWhatsapp(v: Viaje, primeraVez = false): { titulo: string } | null {
+    if (!this.whatsappActivo() || (this.porAprobarWhatsapp(v._id) && this.conductorListo(v))) return null;
+    const wc = this.whatsappClienteDe(v._id);
+    if (!wc) return primeraVez ? { titulo: '' } : null;
+    return wc.estado === 'error' || (wc.estado === 'por_aprobar' && !primeraVez) ? null : { titulo: wc.titulo || '' };
+  }
   tienePorAprobar(viajeId: string) { return (this.enviosPorViaje().get(viajeId) || []).some(e => e.estado === 'por_aprobar'); }
   readonly porAprobar = computed(() => this.viajes().filter(v => (this.enviosPorViaje().get(v._id) || []).some(e => e.estado === 'por_aprobar')).map(v => v._id));
   // ── Correo manual ──
@@ -1376,6 +1412,16 @@ export class Manifiestos {
       else this.avisos.mostrar(`No se pudo enviar: ${fallos[0].error}`, 'error');
       this.actualizar();
     } catch (x) { this.avisos.error(x); } finally { this.trabajando.set(false); }
+  }
+
+  // Botón «Correo» de la fila: vuelve a enviar al cliente lo que tenga configurado (manifiesto y carta de salida)
+  async reenviarCorreo(v: Viaje) {
+    await this.enFilas([v._id], async () => { try {
+      const r = await this.api.post<any[]>(`/correo/viajes/${v._id}/enviar`, {});
+      const fallos = r.filter(x => x.estado !== 'enviado');
+      if (!fallos.length) this.avisos.ok(`Viaje ${v.numero}: ${r.length} correo(s) enviados al cliente`); else this.avisos.mostrar(`No se pudo enviar: ${fallos[0].error}`, 'error');
+      await this.cargarCorreos(this.viajes());
+    } catch (x) { this.avisos.error(x); } });
   }
 
   async enviarDeNuevo(tipos?: ('manifiesto' | 'salida')[]) {

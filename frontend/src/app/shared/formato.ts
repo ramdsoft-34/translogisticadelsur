@@ -52,7 +52,7 @@ export function hora12(v: string | Date | null | undefined) {
 }
 
 // Día dd/mm/aaaa: el del calendario (guardado a medianoche UTC) o el local de un momento exacto
-function diaTexto(v: string | Date | null | undefined, calendario: boolean) {
+export function diaTexto(v: string | Date | null | undefined, calendario: boolean) {
   if (!v) return '';
   const f = new Date(v);
   if (isNaN(f.getTime())) return '';
