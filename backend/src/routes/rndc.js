@@ -25,6 +25,8 @@ import { verificarViaje, verificarConsecutivos, verificacionVigente } from '../s
 import * as claveRndc from '../services/rndc/claveGuardada.js';
 import * as sinc from '../services/rndc/sincronizacion.js';
 import { alertasCumplido } from '../services/alertasRndc.js';
+import * as facturasRemesa from '../services/rndc/facturasRemesa.js';
+import { libroExcel } from '../services/reportes/comun.js';
 import { verificarTotp } from '../services/totp.js';
 import { descifrar } from '../utils/cifrado.js';
 import { revisarViaje, revisarViajes } from '../services/rndc/revision.js';
@@ -169,7 +171,26 @@ const configSchema = z.object({
 });
 
 // Semáforo de manifiestos sin cumplir (límite del 20 % del RNDC): solo lee los viajes de la empresa
-r.get('/alertas', permitir(P.RNDC_OPERAR, P.RNDC_CONSULTAR), async (req, res) => { res.json(await alertasCumplido(req.empresaId)); });
+r.get('/alertas', permitir(P.RNDC_OPERAR, P.RNDC_CONSULTAR), async (req, res) => {
+  const [cumplidos, facturas] = await Promise.all([alertasCumplido(req.empresaId), facturasRemesa.resumen(req.empresaId)]);
+  res.json({ ...cumplidos, facturas });
+});
+// Remesas cumplidas sin factura en el RNDC (MAN025). «Actualizar» consulta en segundo plano: la página pregunta por el avance en /alertas
+r.post('/facturas-remesa/actualizar', permitir(P.RNDC_OPERAR, P.RNDC_CONSULTAR), async (req, res) => { res.status(202).json(await facturasRemesa.pedirActualizacion(req.empresaId)); });
+r.get('/facturas-remesa', permitir(P.RNDC_OPERAR, P.RNDC_CONSULTAR), async (req, res) => {
+  const { formato, solo } = z.object({ formato: z.enum(['json', 'xlsx']).default('json'), solo: z.enum(['todas', 'vencidas']).default('todas') }).parse(req.query);
+  const filas = await facturasRemesa.pendientes(req.empresaId, { solo });
+  if (formato === 'json') return res.json({ filas });
+  const dia = (f) => (f ? new Date(new Date(f).toISOString().slice(0, 10)) : '');
+  const buf = await libroExcel({ empresa: await Empresa.findById(req.empresaId).select('nombre').lean(), titulo: 'Remesas sin factura en el RNDC',
+    subtitulo: `${filas.length} remesa(s) ${solo === 'vencidas' ? 'vencidas ' : ''}según el RNDC · atraso en días hábiles después de los ${facturasRemesa.PLAZO} de plazo`,
+    columnas: [{ titulo: 'Remesa', ancho: 18 }, { titulo: 'Radicado del cumplido', ancho: 22 }, { titulo: 'Cliente', ancho: 38 }, { titulo: 'Fecha de entrega', ancho: 17, formato: 'dd/mm/yyyy' },
+      { titulo: 'Días hábiles de atraso', ancho: 16 }, { titulo: 'Estado', ancho: 16 }],
+    filas: filas.map(f => [f.remesa, f.radicado, f.cliente, dia(f.entrega), f.atraso, facturasRemesa.NOMBRE_ESTADO[f.estado]]) });
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', 'attachment; filename="remesas_sin_factura.xlsx"');
+  res.send(buf);
+});
 
 r.get('/config', permitir(P.CONFIG_GESTIONAR, P.RNDC_OPERAR), async (req, res) => {
   const e = await Empresa.findById(req.empresaId).select('nombre nit dv rndc').lean();

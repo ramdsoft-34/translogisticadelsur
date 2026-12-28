@@ -69,7 +69,7 @@ before(async () => {
   otra = await M.Empresa.create({ nombre: 'Otra', nit: '900333555', dv: '6', rndc: { ambiente: 'SIMULADO', usuario: 'OTRA@1' } });
   cliente = await M.Cliente.create({ empresa: empresa._id, nombre: 'Cliente', tipoId: 'N', nit: '890111222', dv: '1' });
   const hash = await bcrypt.hash(CLAVE, 10);
-  for (const [k, rol] of [['admin', 'admin'], ['ops', 'manifiestos'], ['conta', 'contabilidad']]) {
+  for (const [k, rol] of [['admin', 'admin'], ['ops', 'manifiestos'], ['conta', 'contabilidad'], ['reporta', 'reportero']]) {
     await M.Usuario.create({ nombre: k, email: `${k}@sinc.test`, rol, empresa: empresa._id, passwordHash: hash });
     const r = await request(app).post('/api/auth/login').send({ email: `${k}@sinc.test`, password: CLAVE });
     assert.equal(r.status, 200, JSON.stringify(r.body)); s[k] = con(r.body.token);
@@ -280,4 +280,50 @@ test('Tarea programada: contraseña rechazada → se deja de usar y avisa; no in
   await S.activar(empresa._id, true); await S.pasada(new Date(Date.now() + 1000));
   assert.equal(await M.TransaccionRndc.countDocuments({ empresa: empresa._id }), n0 + 1);
   assert.match((await s.admin.get('/api/rndc/sincronizacion')).body.error, /rechazó la contraseña/);
+});
+
+// ── Remesas sin factura (estimado del MAN025) ────────────────────────────────
+test('Facturas de remesas: lee el RNDC, guarda el número, cuenta por plazo y arma la lista', async () => {
+  const F = await import('../src/services/rndc/facturasRemesa.js'); const { corteHabiles } = await import('../src/services/alertasRndc.js');
+  assert.deepEqual(['FV4485', '.', 'NO', '', 'fv 12'].map(F.numeroFactura), ['FV4485', '', '', '', 'FV 12']);
+  assert.equal(F.proximaDiaria(new Date('2026-12-28T09:00:00Z')).toISOString(), '2026-12-28T10:00:00.000Z');
+  assert.equal(F.proximaDiaria(new Date('2026-12-28T10:00:00Z')).toISOString(), '2026-12-29T10:00:00.000Z');
+  sim.estado.cumplidos.clear(); sim.estado.datosCumplido.clear();
+  const col = (f) => { const t = new Date(f.getTime() - 5 * 3600000).toISOString(); return `${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)}`; };
+  const limite = corteHabiles(5); const antes = new Date(limite - 1);          // último día vencido y primer día en plazo
+  const poner = (r, entrega, factura, ingreso = entrega, extra = {}) => sim.cumplir(`CR|${NIT}|${r}`, { fechaing: `${col(ingreso)} 10:00:00`, FECHASALIDADESCARGUE: col(entrega), FACTURAELECTRONICA: factura, ESTADO: 'AC', ...extra });
+  const v = await abierto();
+  poner(v.remesa.numero, antes, '.'); poner('FA1', limite, 'NO'); poner('FA2', antes, 'FV77'); poner('FA3', hace(200), '.'); poner('FA4', new Date(), '.'); poner('FA5', antes, '.', antes, { ESTADO: 'AN' });
+  sim.estado.remesas.set(`${NIT}|FA3`, { NUMNITEMPRESATRANSPORTE: NIT, CONSECUTIVOREMESA: 'FA3', NUMIDPROPIETARIO: '8901112221', ingresoid: '1' });
+  // Sin contraseña guardada no consulta
+  await claveRndc.quitar(empresa._id); assert.equal((await s.ops.post('/api/rndc/facturas-remesa/actualizar', {})).status, 400);
+  await claveRndc.guardar(empresa._id, 'SINC@1', 'clave-simulador', { _id: null, nombre: 'Prueba' });
+  const n0 = sim.estado.log.length;
+  assert.equal((await s.ops.post('/api/rndc/facturas-remesa/actualizar', {})).status, 202);
+  let x; for (let i = 0; i < 200; i += 1) { x = (await s.ops.get('/api/rndc/alertas')).body.facturas; if (!x.actualizando && x.consultado) break; await new Promise(r => setTimeout(r, 25)); }
+  assert.ok(sim.estado.log.slice(n0).length && sim.estado.log.slice(n0).every(l => l.tipo === 3), 'solo consultas');
+  assert.deepEqual([x.cumplidas, x.sinFactura, x.vencidas, x.recientes, x.porVencer, x.error], [4, 4, 2, 1, 1, '']);
+  assert.equal(x.porcentaje, 50); assert.equal(x.nivel, 'rojo');
+  assert.equal((await M.FacturaRemesaRndc.findOne({ empresa: empresa._id, remesa: 'FA2' }).lean()).factura, 'FV77');
+  const l = (await s.ops.get('/api/rndc/facturas-remesa')).body.filas;
+  assert.deepEqual(l.map(f => [f.remesa, f.cliente, f.estado]), [['FA3', 'Cliente', 'vencida'], [v.remesa.numero, 'Cliente', 'vencida'], ['FA1', 'Sin identificar', 'porVencer'], ['FA4', 'Sin identificar', 'enPlazo']]);
+  assert.ok(l[0].atraso > 100); assert.equal(l[1].atraso, 1); assert.equal(l[2].atraso, 0); assert.equal(l[1].entrega.split('-').reverse().join('/'), col(antes));
+  assert.equal((await s.ops.get('/api/rndc/facturas-remesa?solo=vencidas')).body.filas.length, 2);
+  const xl = await s.ops.get('/api/rndc/facturas-remesa?formato=xlsx'); assert.equal(xl.status, 200); assert.match(xl.headers['content-type'], /spreadsheetml/);
+  assert.equal((await s.conta.get('/api/rndc/facturas-remesa')).status, 200, 'contabilidad puede ver la lista');
+  for (const q of [s.reporta.get('/api/rndc/facturas-remesa'), s.reporta.post('/api/rndc/facturas-remesa/actualizar', {})]) assert.equal((await q).status, 403);
+  assert.equal((await F.resumen(otra._id)).sinFactura, 0, 'otra empresa no las ve');
+  // Aparece la factura de una y otra deja de salir en el RNDC: se actualiza sin borrar nada
+  poner('FA3', hace(200), 'FV90'); sim.estado.cumplidos.delete(`CR|${NIT}|FA4`);
+  await F.actualizar(empresa._id); const y = await F.resumen(empresa._id);
+  assert.deepEqual([y.sinFactura, y.vencidas], [2, 1]);
+  const guardadas = await M.FacturaRemesaRndc.find({ empresa: empresa._id }).lean(); assert.equal(guardadas.length, 6);
+  assert.equal(guardadas.find(g => g.remesa === 'FA3').factura, 'FV90'); assert.equal(guardadas.find(g => g.remesa === 'FA4').vigente, false);
+  // «Actualizar» repetido no vuelve a consultar enseguida
+  assert.deepEqual((await s.ops.post('/api/rndc/facturas-remesa/actualizar', {})).body, { actualizando: false });
+  // Tarea diaria: una vez, y contraseña rechazada → se deja de usar
+  await S.activar(empresa._id, true); assert.equal((await F.pasadaFacturas()).length, 1); assert.equal((await F.pasadaFacturas()).length, 0);
+  await claveRndc.guardar(empresa._id, 'SINC@1', 'clave-incorrecta', { _id: null, nombre: 'Prueba' });
+  await assert.rejects(F.actualizar(empresa._id)); assert.equal((await claveRndc.estado(empresa._id)).invalida, true);
+  const z = await F.resumen(empresa._id); assert.match(z.error, /no aceptó/); assert.equal(z.sinFactura, 2, 'una consulta fallida no cambia los datos');
 });

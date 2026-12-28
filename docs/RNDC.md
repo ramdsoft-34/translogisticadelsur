@@ -187,3 +187,12 @@ para consultarla sin cerrar el formulario. Es un soporte interno: no se envía p
 - Las coordenadas de las sedes no están en la plataforma: la casilla sale vacía.
 - En producción la 7B se subió sin la fase 7: las horas propuestas del recuadro usan el GPS de Sur Track y las citas y tiempos
   de la empresa (Configuración del RNDC), porque los tiempos por destino llegan con la fase 7.
+
+## Remesas sin factura (estimado del MAN025)
+
+- **Regla:** el RNDC frena la expedición si las remesas cumplidas con más de 5 días hábiles desde la entrega y sin factura superan el 20 % de las cumplidas en 30 días.
+- **Fuente:** consulta tipo 3 del proceso 5, campo `FACTURAELECTRONICA` (`FV123` = registrada; `.` o `NO` = sin factura). El proceso 86 responde RNDC53: exige un usuario de facturación.
+- **Cuándo:** una vez al día (5 a. m., empresas con la verificación automática encendida) y con «Actualizar». Lee un año, o desde la pendiente más antigua conocida.
+- **Dónde:** colección `facturaremesarndcs` (`services/rndc/facturasRemesa.js`). Nada se borra: lo que el RNDC deja de devolver queda `vigente: false`.
+- **Es un estimado:** se cuentan también las pendientes de meses anteriores. La norma no lo aclara y el RNDC no entrega su porcentaje.
+- **Lista:** «Ver sin factura» en el panel «Cupo RNDC» (`GET /rndc/facturas-remesa`, con `formato=xlsx` para Excel).

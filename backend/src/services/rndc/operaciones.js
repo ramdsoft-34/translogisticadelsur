@@ -864,6 +864,9 @@ const CONSULTAS = {
   manifiesto:{ tipo: 3, proceso: 4, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'FECHAEXPEDICIONMANIFIESTO', 'CODMUNICIPIOORIGENMANIFIESTO', 'CODMUNICIPIODESTINOMANIFIESTO', 'NUMIDTITULARMANIFIESTO', 'NUMPLACA', 'NUMIDCONDUCTOR', 'VALORFLETEPACTADOVIAJE'] },
   cumplidoRemesa:    { tipo: 3, proceso: 5, campos: ['INGRESOID', 'FECHAING', 'CONSECUTIVOREMESA', 'TIPOCUMPLIDOREMESA', 'CANTIDADCARGADA', 'CANTIDADENTREGADA'] },
   cumplidoManifiesto:{ tipo: 3, proceso: 6, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'TIPOCUMPLIDOMANIFIESTO', 'VALORADICIONALFLETE', 'VALORDESCUENTOFLETE'] },
+  // Factura de cada remesa cumplida (comprobado en el RNDC real el 28/12/2026): «FV123» si ya está registrada; «.» o «NO» si no
+  facturaRemesa: { tipo: 3, proceso: 5, campos: ['INGRESOID', 'FECHAING', 'CONSECUTIVOREMESA', 'FACTURAELECTRONICA', 'ESTADO', 'FECHASALIDADESCARGUE', 'FECHAENTRADADESCARGUE'] },
+  generadorRemesa: { tipo: 3, proceso: 3, campos: ['INGRESOID', 'CONSECUTIVOREMESA', 'CODTIPOIDPROPIETARIO', 'NUMIDPROPIETARIO'] },
   // Anulaciones radicadas (comprobado en el RNDC real el 26/12/2026: responden por número y por rango de fechas)
   anulacionRemesa:    { tipo: 3, proceso: 9, campos: ['INGRESOID', 'FECHAING', 'CONSECUTIVOREMESA', 'MOTIVOANULACIONREMESA'] },
   anulacionManifiesto:{ tipo: 3, proceso: 32, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'MOTIVOANULACIONMANIFIESTO'] },
@@ -871,10 +874,11 @@ const CONSULTAS = {
 const FILTROS = {
   tercero: ['CODTIPOIDTERCERO', 'NUMIDTERCERO'], vehiculo: ['NUMPLACA'], remesa: ['CONSECUTIVOREMESA', 'INGRESOID'],
   manifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID', 'NUMPLACA'], cumplidoRemesa: ['CONSECUTIVOREMESA', 'INGRESOID'],
-  cumplidoManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'],
+  cumplidoManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'], facturaRemesa: ['CONSECUTIVOREMESA'], generadorRemesa: ['CONSECUTIVOREMESA'],
   anulacionRemesa: ['CONSECUTIVOREMESA', 'INGRESOID'], anulacionManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'],
 };
-export const TIPOS_CONSULTA = Object.keys(CONSULTAS);
+// Las dos últimas las usa solo el control de facturas (facturasRemesa.js), no la pantalla de consultas
+export const TIPOS_CONSULTA = Object.keys(CONSULTAS).filter(k => !['facturaRemesa', 'generadorRemesa'].includes(k));
 
 // ── Traer maestros desde el RNDC ────────────────────────────────────────────
 // Consulta el RNDC y crea o actualiza el tercero/vehículo de la empresa con esos

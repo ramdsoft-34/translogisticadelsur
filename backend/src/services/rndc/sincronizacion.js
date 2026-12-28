@@ -52,11 +52,11 @@ export function momentoRndc(v) {
 }
 
 // ── Consultas ───────────────────────────────────────────────────────────────
-class RechazoClave extends Error {}
-class SinRespuesta extends Error {}
+export class RechazoClave extends Error {}
+export class SinRespuesta extends Error {}
 
 // Documentos de una consulta; «no encontrado» es una lista vacía, y cualquier otra falla se lanza (no significa «sin cumplir»)
-async function pedir(empresaId, clave, usuarioId, opciones) {
+export async function pedir(empresaId, clave, usuarioId, opciones) {
   const q = await consultar(empresaId, clave, usuarioId, opciones);
   if (q.ok) return q.documentos || [];
   if (q.conectado && errorDeClave(q.mensaje)) {
@@ -67,7 +67,7 @@ async function pedir(empresaId, clave, usuarioId, opciones) {
   if (q.conectado && sinDatosRndc(q.mensaje)) return [];
   throw new SinRespuesta(q.mensaje || 'El RNDC no respondió la consulta');
 }
-async function pedirConReintentos(...args) {
+export async function pedirConReintentos(...args) {
   for (let i = 0; ; i += 1) {
     try { return await pedir(...args); } catch (e) {
       if (!(e instanceof SinRespuesta) || i >= ajustes.reintentos.length) throw e;
@@ -331,7 +331,7 @@ export async function sincronizar(empresaId, { ahora = new Date() } = {}) {
   } finally { ocupadas.delete(k); }
 }
 
-const ambienteDisponible = (a) => (a === 'PRODUCCION' ? env.rndc.permitirProduccion : a === 'PRUEBAS' ? env.rndc.permitirPruebas : env.nodeEnv !== 'production');
+export const ambienteDisponible = (a) => (a === 'PRODUCCION' ? env.rndc.permitirProduccion : a === 'PRUEBAS' ? env.rndc.permitirPruebas : env.nodeEnv !== 'production');
 
 // Una pasada: las empresas que lo activaron y a las que ya les toca. Una por una.
 export async function pasada(ahora = new Date()) {

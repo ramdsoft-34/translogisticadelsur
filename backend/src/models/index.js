@@ -87,6 +87,8 @@ const empresaSchema = new Schema({
       ultimoResultado: { cumplidos: Number, parciales: Number, anulados: Number, pendientes: Number },
       cargaInicial: { fecha, usuario: str(), cumplidos: Number, parciales: Number, anulados: Number },
     },
+    // Lectura diaria de las remesas sin factura (services/rndc/facturasRemesa.js)
+    facturas: { proximo: fecha, ultima: fecha, error: str() },
   },
   // Cuenta de correo para enviar documentos (la contraseña se guarda cifrada con AES-256-GCM)
   // Meses cerrados (aaaa-mm): no se registran ni modifican viajes, liquidaciones ni asientos de esos meses
@@ -916,7 +918,23 @@ remesaDulcesSchema.plugin(tenantPlugin);
 remesaDulcesSchema.index({ empresa: 1, cliente: 1, vpl: 1 }, { unique: true });
 remesaDulcesSchema.index({ empresa: 1, remesaNum: 1 });
 
+// Remesas cumplidas según el RNDC y la factura electrónica que tienen registrada allí (control del MAN025)
+const facturaRemesaSchema = new Schema({
+  remesa: { type: String, required: true }, radicado: str(), estado: str(),
+  cumplidoEn: fecha, entrega: fecha,
+  factura: str(),                        // último número que mostró el RNDC (no se borra si luego deja de mostrarlo)
+  sinFactura: { type: Boolean, default: true },
+  vigente: { type: Boolean, default: true },   // false: el RNDC ya no devuelve ese cumplido
+  clienteNombre: str(), clienteNit: str(), generadorConsultado: fecha,
+  consultadoEn: fecha,
+}, { timestamps: true });
+facturaRemesaSchema.plugin(tenantPlugin);
+facturaRemesaSchema.index({ empresa: 1, remesa: 1 }, { unique: true });
+facturaRemesaSchema.index({ empresa: 1, vigente: 1, sinFactura: 1, entrega: 1 });
+facturaRemesaSchema.index({ empresa: 1, vigente: 1, cumplidoEn: 1 });
+
 export const Empresa = modelo('Empresa', empresaSchema);
+export const FacturaRemesaRndc = modelo('FacturaRemesaRndc', facturaRemesaSchema);
 export const Usuario = modelo('Usuario', usuarioSchema);
 export const SesionApp = modelo('SesionApp', sesionAppSchema);
 export const Municipio = modelo('Municipio', municipioSchema);

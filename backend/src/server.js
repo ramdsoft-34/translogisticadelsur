@@ -10,6 +10,7 @@ import { completarHorasAnulacion } from './services/rndc/horasAnulacion.js';
 import { Empresa } from './models/index.js';
 import { iniciarEnvioAutomatico } from './services/gestion/rndcFactura.js';
 import { iniciarSincronizacion } from './services/rndc/sincronizacion.js';
+import { iniciarFacturasRemesa } from './services/rndc/facturasRemesa.js';
 
 validarEnv();
 await conectar();
@@ -28,6 +29,7 @@ retirarIndicesViejos().catch(() => {});   // en segundo plano: no retrasa el arr
   }
 })().catch((e) => console.warn('[nombres]', e.message));
 iniciarEnvioAutomatico();   // registra en el RNDC las facturas electrónicas pendientes (empresas que lo activaron)
+iniciarFacturasRemesa();     // una vez al día: qué remesas cumplidas siguen sin factura en el RNDC (MAN025)
 iniciarSincronizacion();     // trae del RNDC los cumplidos hechos en el portal (empresas que lo activaron)
 app.listen(env.port, env.host, () => {
   console.log(`API Translogística del Sur en http://${env.host}:${env.port}/api`);

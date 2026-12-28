@@ -4,7 +4,7 @@
 // con más de 5 días hábiles superan el 20 % de los expedidos en los últimos 30 días calendario.
 // Aquí el plazo se cuenta desde la EXPEDICIÓN (el RNDC lo cuenta desde la entrega): avisa un poco antes, nunca después.
 //
-// No es el error MAN025: ese mide las remesas ya cumplidas sin la factura electrónica registrada en el RNDC.
+// No es el error MAN025: ese mide las remesas ya cumplidas sin la factura electrónica registrada en el RNDC (services/rndc/facturasRemesa.js).
 import { Viaje } from '../models/index.js';
 import { festivo } from '../utils/festivos.js';
 
@@ -16,8 +16,8 @@ export const LIMITE_PCT = 20;
 export const AMARILLO_PCT = 12;
 export const ROJO_PCT = 17;
 
-const hoyColombia = (ahora) => { const d = new Date(new Date(ahora).getTime() - COLOMBIA); d.setUTCHours(0, 0, 0, 0); return d; };
-const inicioDelDia = (d) => new Date(d.getTime() + COLOMBIA);        // día de Colombia → momento exacto en que empieza
+export const hoyColombia = (ahora) => { const d = new Date(new Date(ahora).getTime() - COLOMBIA); d.setUTCHours(0, 0, 0, 0); return d; };
+export const inicioDelDia = (d) => new Date(d.getTime() + COLOMBIA);        // día de Colombia → momento exacto en que empieza
 export const esHabil = (d) => ![0, 6].includes(d.getUTCDay()) && !festivo(d);
 
 /** Días hábiles transcurridos desde un momento (sin contar ese día) hasta hoy, en Colombia. */

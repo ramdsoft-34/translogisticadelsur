@@ -27,7 +27,11 @@ import { PdfLienzo, pdfEnLienzo } from '../shared/pdf-lienzo';
 type Pestana = 'pendientes' | 'anulados' | 'manifestados' | 'cumplidos' | 'soporte' | 'correos' | 'historial';
 type PestanaViajes = 'pendientes' | 'anulados' | 'manifestados' | 'cumplidos' | 'soporte';
 interface SemaforoRndc { expedidos: number; pendientes: number; vencidos: number; porVencer: number; porcentaje: number; cupo: number; limite: number;
-  nivel: 'verde' | 'amarillo' | 'rojo'; dias: number; plazo: number }
+  nivel: NivelCupo; dias: number; plazo: number; facturas?: FacturasRndc }
+type NivelCupo = 'verde' | 'amarillo' | 'rojo';
+interface FacturasRndc { cumplidas: number; sinFactura: number; vencidas: number; recientes: number; porVencer: number; porcentaje: number; cupo: number; limite: number;
+  nivel: NivelCupo; dias: number; plazo: number; consultado: string | null; error: string; actualizando: boolean; claveGuardada: boolean }
+interface RemesaSinFactura { remesa: string; radicado: string; cliente: string; entrega: string; atraso: number; estado: 'vencida' | 'porVencer' | 'enPlazo' }
 type PeriodoM = 'todos' | 'hoy' | 'ayer' | 'semana' | 'mes' | 'rango';
 // Fecha (AAAA-MM-DD) de hace n días en Colombia
 const diasAtras = (n: number) => { const d = new Date(`${hoyIso()}T12:00:00`); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
@@ -89,12 +93,12 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
         @if (puedeVerSemaforo && !vista()) {
           <div class="cupo-rndc">
             <button type="button" #botonCupo class="cupo-boton" (click)="alternarCupo()" [attr.aria-expanded]="cupoAbierto()" aria-controls="cupo-panel"
-              [title]="semaforo() ? 'Manifiestos vencidos sin cumplir: ' + nombreNivel[semaforo()!.nivel] : 'Manifiestos vencidos sin cumplir'">
-              <span class="cupo-punto {{ semaforo()?.nivel }}" aria-hidden="true"></span>Cupo RNDC</button>
+              [title]="nivelCupo() ? 'Límites del 20 % del RNDC: ' + nombreNivel[nivelCupo()!] : 'Límites del 20 % del RNDC'">
+              <span class="cupo-punto {{ nivelCupo() }}" aria-hidden="true"></span>Cupo RNDC</button>
             @if (cupoAbierto()) {
               <section id="cupo-panel" class="cupo-panel" role="dialog" aria-label="Control RNDC, regla del 20 %">
                 <header><h2>Control RNDC · Regla del 20 %</h2>
-                  <button type="button" class="cupo-enlace" (click)="cargarSemaforo(true)" [disabled]="cargandoCupo()">{{ cargandoCupo() ? 'Actualizando…' : 'Actualizar' }}</button></header>
+                  <button type="button" class="cupo-enlace" (click)="actualizarCupo()" [disabled]="cargandoCupo() || consultandoFacturas()">{{ cargandoCupo() || consultandoFacturas() ? 'Actualizando…' : 'Actualizar' }}</button></header>
                 @if (semaforo(); as s) {
                   <div class="cupo-fila">
                     <div class="cupo-linea"><span>Vencidos (&gt; {{ s.plazo }} días hábiles)</span><strong>{{ s.porcentaje.toLocaleString('es-CO') }} %</strong></div>
@@ -114,9 +118,24 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                     }
                   </div>
                 } @else { <p class="cupo-fila">{{ cargandoCupo() ? 'Consultando…' : 'No se pudo consultar. Pulse «Actualizar».' }}</p> }
-                <div class="cupo-fila cupo-info">
-                  <div class="cupo-linea"><span>Remesas sin factura (MAN025)</span><em>Pendiente de sincronizar</em></div>
-                </div>
+                @if (semaforo()?.facturas; as x) {
+                  <div class="cupo-fila cupo-info">
+                    @if (x.consultado) {
+                      <div class="cupo-linea"><span>Remesas sin factura (MAN025)</span><strong title="Estimado: el RNDC no publica su propio porcentaje">≈ {{ x.porcentaje.toLocaleString('es-CO') }} %</strong></div>
+                      <div class="cupo-barra {{ x.nivel }}" role="progressbar" aria-label="Uso estimado del cupo de remesas sin factura" aria-valuemin="0" [attr.aria-valuemax]="x.limite"
+                        [attr.aria-valuenow]="min(x.limite, x.porcentaje)" [attr.aria-valuetext]="'Estimado ' + x.porcentaje + ' % de un límite del ' + x.limite + ' %. ' + nombreNivel[x.nivel]">
+                        <span [style.width.%]="min(100, x.porcentaje / x.limite * 100)"></span></div>
+                      <p>{{ x.vencidas }} de {{ x.cupo }} cupos usados ({{ x.cumplidas }} cumplidas en {{ x.dias }} días)</p>
+                      <p>{{ x.recientes }} de los últimos {{ x.dias }} días · {{ x.porVencer }} {{ x.porVencer === 1 ? 'vence' : 'vencen' }} pronto</p>
+                      @if (x.nivel !== 'verde') { <p class="cupo-aviso {{ x.nivel }}">{{ x.porcentaje > x.limite ? 'Sobre el límite' : nombreNivel[x.nivel] }}: el RNDC puede frenar la expedición (MAN025).</p> }
+                      @if (x.sinFactura) { <div class="cupo-filtros"><button type="button" (click)="verSinFactura()">Ver sin factura ({{ x.sinFactura }})</button></div> }
+                    } @else { <div class="cupo-linea"><span>Remesas sin factura (MAN025)</span><em>{{ x.actualizando ? 'Consultando el RNDC…' : 'Sin consultar' }}</em></div> }
+                    @if (x.actualizando && x.consultado) { <p class="cupo-pie">Consultando el RNDC…</p> }
+                    @else if (!x.claveGuardada) { <p class="cupo-pie">Guarde la contraseña del RNDC en Configuración para consultarlas.</p> }
+                    @else if (x.error) { <p class="cupo-aviso rojo">La última consulta falló: {{ x.error }}</p> }
+                    @if (x.consultado && !x.actualizando) { <p class="cupo-pie">Estimado con lo leído el {{ cuando(x.consultado) }}</p> }
+                  </div>
+                }
               </section>
             }
           </div>
@@ -444,6 +463,29 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
     }
 
     <!-- Cumplido y anulación del soporte interno -->
+    <app-modal titulo="Remesas sin factura en el RNDC" [abierto]="!!sinFactura()" (cerrar)="sinFactura.set(null)" [ancho]="true">
+      @if (sinFactura(); as filas) {
+        <div class="sf-barra">
+          <div class="segmentos" role="group" aria-label="Qué remesas mostrar">
+            <button type="button" [class.activo]="!soloVencidas()" [attr.aria-pressed]="!soloVencidas()" (click)="soloVencidas.set(false)">Todas ({{ filas.length }})</button>
+            <button type="button" [class.activo]="soloVencidas()" [attr.aria-pressed]="soloVencidas()" (click)="soloVencidas.set(true)">Vencidas ({{ totalVencidas() }})</button>
+          </div>
+          <p class="sutil">El atraso se cuenta en días hábiles, después de los 5 de plazo desde la entrega.</p>
+        </div>
+        <div class="tabla-caja"><table class="tabla-movil">
+          <thead><tr><th>Remesa</th><th>Cliente</th><th>Fecha de entrega</th><th class="num">Días de atraso</th><th>Estado</th></tr></thead>
+          <tbody>
+            @for (r of filasSinFactura(); track r.remesa) {
+              <tr><td data-etiqueta="Remesa"><strong>{{ r.remesa }}</strong></td><td data-etiqueta="Cliente">{{ r.cliente }}</td><td data-etiqueta="Entrega">{{ fechaCorta(r.entrega) }}</td>
+                <td data-etiqueta="Días de atraso" class="num">{{ r.atraso || '—' }}</td>
+                <td data-etiqueta="Estado"><span class="chip" [class.error]="r.estado === 'vencida'" [class.alerta]="r.estado === 'porVencer'">{{ nombreEstadoSf[r.estado] }}</span></td></tr>
+            } @empty { <tr><td colspan="5" class="vacio">No hay remesas para mostrar</td></tr> }
+          </tbody></table></div>
+      }
+      <button pie type="button" (click)="copiarSinFactura()" [disabled]="!filasSinFactura().length">Copiar lista</button>
+      <button pie type="button" class="primario" (click)="descargarSinFactura()" [disabled]="!filasSinFactura().length">Descargar Excel</button>
+    </app-modal>
+
     <app-modal [titulo]="'Cumplir soporte interno ' + ($any(soporteCumplir()?.viaje)?.soporteInterno?.mc || '')" [abierto]="!!soporteCumplir()" (cerrar)="soporteCumplir.set(null)">
       @if (soporteCumplir(); as c) {
         <form id="form-cumplir-soporte" class="formulario" (ngSubmit)="cumplirSoporte()">
@@ -927,6 +969,49 @@ export class Manifiestos {
     if (!this.puedeVerSemaforo || this.vista()) return;
     this.cargandoCupo.set(true);
     try { this.semaforo.set(await this.api.get<SemaforoRndc>('/rndc/alertas')); } catch (e) { if (avisar) this.avisos.error(e); } finally { this.cargandoCupo.set(false); }
+  }
+  // Remesas cumplidas sin factura en el RNDC (MAN025): estimado con la consulta diaria o la del botón «Actualizar»
+  readonly min = Math.min;
+  readonly nivelCupo = computed<NivelCupo | undefined>(() => {
+    const s = this.semaforo(); const f = s?.facturas?.consultado ? s.facturas.nivel : undefined;
+    return (['rojo', 'amarillo', 'verde'] as const).find(n => s?.nivel === n || f === n);
+  });
+  cuando = (f: string) => new Date(f).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+  readonly consultandoFacturas = signal(false);
+  async actualizarCupo() {
+    if (this.consultandoFacturas()) return;
+    this.consultandoFacturas.set(true);
+    try {
+      if (this.semaforo()?.facturas?.claveGuardada) await this.api.post('/rndc/facturas-remesa/actualizar', {});
+      // El servidor consulta en segundo plano: se pregunta por el avance hasta que termine (máximo 4 minutos)
+      for (let i = 0; i < 80 && !this.destruida; i += 1) {
+        await this.cargarSemaforo(!i);
+        if (!this.semaforo()?.facturas?.actualizando) break;
+        await new Promise(r => setTimeout(r, 3000));
+      }
+    } catch (e) { this.avisos.error(e); } finally { this.consultandoFacturas.set(false); }
+  }
+  private destruida = false;
+  ngOnDestroy() { this.destruida = true; }
+  readonly sinFactura = signal<RemesaSinFactura[] | null>(null);
+  readonly soloVencidas = signal(false);
+  readonly nombreEstadoSf = { vencida: 'Vencida', porVencer: 'Vence pronto', enPlazo: 'En plazo' };
+  readonly totalVencidas = computed(() => (this.sinFactura() || []).filter(r => r.estado === 'vencida').length);
+  readonly filasSinFactura = computed(() => (this.sinFactura() || []).filter(r => !this.soloVencidas() || r.estado === 'vencida'));
+  fechaCorta = (f: string) => f.split('-').reverse().join('/');
+  async verSinFactura() {
+    try { const { filas } = await this.api.get<{ filas: RemesaSinFactura[] }>('/rndc/facturas-remesa'); this.soloVencidas.set(false); this.cupoAbierto.set(false); this.sinFactura.set(filas); }
+    catch (e) { this.avisos.error(e); }
+  }
+  // Separado por tabulaciones: se pega como tabla en Excel o en un correo
+  async copiarSinFactura() {
+    const filas = this.filasSinFactura();
+    const texto = [['Remesa', 'Cliente', 'Fecha de entrega', 'Días hábiles de atraso', 'Estado'], ...filas.map(r => [r.remesa, r.cliente, this.fechaCorta(r.entrega), r.atraso, this.nombreEstadoSf[r.estado]])]
+      .map(f => f.join('\t')).join('\n');
+    try { await navigator.clipboard.writeText(texto); this.avisos.ok(`Lista copiada: ${filas.length} remesa(s)`); } catch { this.avisos.mostrar('No se pudo copiar: use «Descargar Excel»', 'error'); }
+  }
+  descargarSinFactura() {
+    this.api.descargar('/rndc/facturas-remesa', { formato: 'xlsx', solo: this.soloVencidas() ? 'vencidas' : 'todas' }, 'remesas_sin_factura.xlsx').catch(e => this.avisos.error(e));
   }
   // Panel flotante del botón «Cupo RNDC»: se cierra con otro clic, afuera o con Escape
   readonly cupoAbierto = signal(false);
