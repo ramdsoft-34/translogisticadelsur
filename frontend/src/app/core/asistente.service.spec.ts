@@ -8,6 +8,8 @@ import { Api } from './api.service';
 import { Auth } from './auth.service';
 import { CONOCIMIENTO } from './data/asistente-conocimiento';
 import { P } from './modelos';
+import { AREAS, TEMAS } from './data/asistente-temas';
+import { FRASES, charlaDe, quitarSaludo, respuestaViva, temasDe, vivoDe } from './asistente-conversacion';
 
 const hijas = (routes as Routes).find(r => r.children)!.children!;
 const rutaDe = (ruta: string) => hijas.find(h => `/${h.path}` === ruta);
@@ -23,8 +25,8 @@ const ROLES: Record<string, string[]> = {
 
 function montar(rol: string, historial: any[] = []) {
   const enviados: [string, any][] = [];
-  const api = { get: async () => historial, post: async (u: string, b: any) => { enviados.push([u, b]); return {}; } };
-  const auth = { usuario: signal({ nombre: 'Ana Pérez' }), tiene: (...p: string[]) => p.some(x => ROLES[rol].includes(x)) };
+  const api: any = { get: async () => historial, post: async (u: string, b: any) => { enviados.push([u, b]); return {}; } };
+  const auth = { usuario: signal({ nombre: 'CRISTIAN Pérez' }), tiene: (...p: string[]) => p.some(x => ROLES[rol].includes(x)) };
   TestBed.configureTestingModule({ providers: [{ provide: Api, useValue: api }, { provide: Auth, useValue: auth }] });
   return { srv: TestBed.inject(AsistenteService), enviados, api };
 }
@@ -60,6 +62,9 @@ describe('Guía del asistente', () => {
       ['reactivar un conductor', 'historicos-activar'], ['como activo un vehiculo historico', 'historicos-activar'], ['pasar un carro a historico', 'historicos-activar'],
       ['agregar chofer nuevo', 'tercero-crear'], ['cambiar mi clave', 'mi-clave'], ['pagarle a un conductor', 'pago-conductor'], ['prestamo conductor', 'prestamo'], ['cambiar la tarifa de un cliente', 'tarifas'],
       ['excel de los viajes', 'viajes-exportar'], ['donde esta el camion', 'monitoreo'], ['soat vencido', 'documentos-vencidos'], ['crear usuario', 'usuarios'], ['hacer carnet', 'carnets'],
+      ['papeles de la mula', 'documentos-vencidos'], ['tecnomecanica vencida', 'documentos-vencidos'], ['se vencio la tecnico mecanica del carro', 'documentos-vencidos'], ['por donde va la mula', 'monitoreo'],
+      ['darle la plata al chofer', 'pago-conductor'], ['liquidar la quincena de un conductor', 'pago-conductor'], ['devolver un manifiesto', 'manifiesto-anular'], ['reversar un cumplido', 'manifiesto-anular'],
+      ['subir el flete', 'tarifas'], ['prestarle plata a un conductor', 'prestamo'], ['meter una mula nueva', 'vehiculo-crear'], ['el cliente consigno', 'cobro'], ['quien no ha pagado', 'cartera'],
       ['cierre de mes', 'cierre-mes'], ['quien me debe', 'cartera'], ['liquidar la nomina', 'nomina'], ['subir la planilla', 'sst-planillas'], ['imprimir remesas', 'remesas-imprimir'], ['conductor repetido', 'terceros-repetidos'],
     ];
     const mal = casos.map(([q, id]) => [q, id, buscarEntradas(q)[0]?.entrada.id]).filter(([, id, r]) => id !== r);
@@ -88,7 +93,7 @@ describe('Asistente', () => {
     const { srv, enviados } = montar('reportero');
     srv.preguntar('anular un manifiesto');
     const m = srv.mensajes()[0];
-    expect(m.entrada).toBeNull(); expect(m.respuesta).toContain('administrador'); expect(m.relacionadas.every(e => srv.puede(e))).toBe(true);
+    expect(m.entrada).toBeNull(); expect(m.respuesta).toContain('administrador'); expect(m.respuesta).toContain('no tiene ese permiso'); expect(m.relacionadas.every(e => srv.puede(e))).toBe(true);
     expect(enviados[0][1].entradaId).toBe('');
     srv.elegir(CONOCIMIENTO.find(e => e.id === 'usuarios')!);
     expect(srv.mensajes().length).toBe(1);
@@ -128,5 +133,114 @@ describe('Asistente', () => {
     expect(el.querySelector('.respuesta h3')!.textContent).toContain('Crear usuarios');
     el.querySelector<HTMLButtonElement>('.ir')!.click();
     expect(idas[0]).toEqual([['/configuracion'], { queryParams: { tab: 'usuarios' } }]);
+  });
+});
+
+const ALERTAS = { expedidos: 335, pendientes: 40, vencidos: 3, porVencer: 2, porcentaje: 0.9, cupo: 67, limite: 20, nivel: 'verde' as const, dias: 30, plazo: 5,
+  facturas: { cumplidas: 338, sinFactura: 87, vencidas: 34, porVencer: 13, porcentaje: 10.1, cupo: 67, limite: 20, nivel: 'verde' as const, dias: 30, plazo: 5, propias: 47, consultado: '2026-12-28T17:34:00.000Z' } };
+const que = (t: string) => { const { saludo, resto } = quitarSaludo(t); return charlaDe(resto, saludo) || vivoDe(resto) || (temasDe(resto).soloTema ? `tema:${temasDe(resto).temas[0].id}` : 'buscar'); };
+
+describe('Conversación del asistente', () => {
+  it('distingue saludos, capacidades, temas, números en vivo y preguntas concretas', () => {
+    const casos: Record<string, string[]> = {
+      saludo: ['hola', 'Holaaa!!', 'buenos días', 'Buenas tardes', 'buenas', 'hola, buenas noches', 'qué tal', 'hola qué más', 'Hola, ¿cómo estás?', 'buen dia', 'hey'],
+      gracias: ['gracias', 'muchas gracias', 'listo', 'perfecto', 'ok gracias', 'listo, muchas gracias!', 'muy amable', 'excelente'],
+      chao: ['chao', 'gracias, chao', 'hasta luego', 'nos vemos', 'feliz noche'],
+      capacidades: ['¿qué puedes hacer?', 'en qué me ayudas', 'en que me puedes ayudar', 'cómo funcionas', 'qué sabes', 'qué sabes hacer', 'menú', 'opciones', 'ayuda', 'necesito ayuda', 'ayúdame por favor', 'hola, ¿qué puedes hacer?', '¿para qué sirves?', 'tengo una duda'],
+      identidad: ['quién eres', '¿eres un robot?', 'eres una persona'],
+      noSirvio: ['no me sirve', 'eso no', 'no entiendo'], niega: ['no gracias', 'nada más'], afirma: ['sí', 'sí por favor'],
+      general: ['cómo vamos hoy', '¿cómo vamos?', 'hola, cómo vamos hoy', 'resumen de hoy', 'cómo va la operación', 'alertas', 'qué hay pendiente'],
+      cupo: ['cómo va el cupo rndc', 'cupo', 'cuánto cupo me queda', 'cómo está el semáforo'],
+      vencidos: ['tengo manifiestos vencidos', '¿hay manifiestos por vencer?', 'cuántos manifiestos sin cumplir tengo', 'manifiestos pendientes'],
+      sinFactura: ['cuántas remesas están sin factura', 'remesas sin facturar', 'man025', 'cuántas remesas faltan por facturar'],
+      'tema:manifiesto': ['manifiesto', 'manifiestos', 'manifesto', 'tengo un problema con un manifiesto', 'necesito ayuda con el manifiesto', 'hola, una duda sobre manifiestos'],
+      'tema:remesa': ['remesa', 'remeza'], 'tema:vehiculo': ['carro', 'vehículo', 'mula', 'camiones', 'tengo un lío con la mula'], 'tema:conductor': ['conductor', 'chofer', 'conductores'],
+      'tema:factura': ['factura'], 'tema:pago': ['pago', 'plata'], 'tema:rndc': ['rndc'], 'tema:gps': ['gps', 'sur track'], 'tema:papeles': ['papeles', 'tecnomecánica', 'soat'], 'tema:liquidar': ['liquidar'], 'tema:flete': ['flete'], 'tema:anular': ['anular', 'devolver'],
+      buscar: ['cómo cumplo un manifiesto vencido', 'anular un manifiesto', 'crear conductor', 'soat vencido', 'facturas vencidas', 'hacer un manifiesto', 'dónde está el camión', 'conductor repetido', 'ayuda para anular una remesa', 'receta de arroz con pollo', 'cartera'],
+    };
+    const mal = Object.entries(casos).flatMap(([bien, l]) => l.map(t => [t, bien, que(t)])).filter(([, a, b]) => a !== b);
+    expect(mal).toEqual([]);
+  });
+
+  it('los temas y las áreas apuntan a guías que existen y no repiten palabras', () => {
+    const ids = new Set(CONOCIMIENTO.map(e => e.id));
+    expect(TEMAS.flatMap(t => t.guias.filter(g => !ids.has(g)))).toEqual([]);
+    expect(AREAS.filter(a => !TEMAS.some(t => t.id === a.tema))).toEqual([]);
+    const palabras = TEMAS.flatMap(t => t.palabras); expect(palabras.filter((p, i) => palabras.indexOf(p) !== i)).toEqual([]);
+  });
+
+  it('saluda por el nombre, devuelve el saludo y no repite la misma frase', () => {
+    const { srv, enviados } = montar('admin');
+    for (let i = 0; i < FRASES.saludo.length + 1; i += 1) srv.preguntar('buenas tardes');
+    const r = srv.mensajes().map(m => m.respuesta);
+    expect(r.every(x => x.startsWith('¡Buenas tardes, Cristian!'))).toBe(true);
+    expect(new Set(r.slice(0, FRASES.saludo.length)).size).toBe(FRASES.saludo.length);
+    srv.preguntar('gracias'); srv.preguntar('gracias');
+    expect(srv.mensajes().at(-1)!.respuesta).not.toBe(srv.mensajes().at(-2)!.respuesta);
+    expect(enviados.length).toBe(FRASES.saludo.length + 3);
+  });
+
+  it('«¿qué puedes hacer?» muestra solo las áreas que permite cada rol', () => {
+    for (const rol of Object.keys(ROLES)) {
+      TestBed.resetTestingModule();
+      const { srv } = montar(rol); srv.preguntar('¿Qué puedes hacer?');
+      const m = srv.mensajes()[0]; expect(m.respuesta, rol).toContain('Translogística del Sur'); expect(m.areas!.length, rol).toBeGreaterThan(0);
+      for (const a of m.areas!) { srv.elegirArea(a); const x = srv.mensajes().at(-1)!; expect([...x.relacionadas, ...(x.entrada ? [x.entrada] : [])].length, `${rol} ${a.titulo}`).toBeGreaterThan(0); }
+      expect(srv.mensajes().every(x => x.relacionadas.every(e => srv.puede(e)) && (!x.entrada || srv.puede(x.entrada)))).toBe(true);
+    }
+    TestBed.resetTestingModule();
+    const { srv } = montar('reportero'); srv.preguntar('menú');
+    expect(srv.mensajes()[0].areas!.map(a => a.titulo)).not.toContain('Manifiestos y RNDC');
+  });
+
+  it('un tema suelto pregunta y ofrece sus guías; nunca dice «No encontré»', () => {
+    const { srv, enviados } = montar('admin');
+    for (const t of ['manifiesto', 'remesa', 'carro', 'vehículo', 'conductor', 'factura', 'pago', 'rndc', 'gps']) {
+      srv.preguntar(t); const m = srv.mensajes().at(-1)!;
+      expect(m.entrada, t).toBeNull(); expect(m.relacionadas.length, t).toBeGreaterThan(2); expect(m.respuesta, t).toContain('?|:'.includes(m.respuesta.slice(-1)) ? m.respuesta.slice(-1) : '¿');
+    }
+    expect(enviados[0][1].entradaId).toBe('tema-manifiesto');
+    srv.preguntar('hola, el manifiesto quedó rarísimo'); expect(srv.mensajes().at(-1)!.respuesta).toContain('Cristian');
+    srv.preguntar('receta de arroz con pollo'); expect(srv.mensajes().at(-1)!.entrada).toBeNull();
+    expect(srv.mensajes().some(m => /no encontr/i.test(m.respuesta))).toBe(false);
+  });
+
+  it('encabeza la guía con una frase natural y la conserva en el historial', async () => {
+    const { srv, enviados } = montar('admin', [
+      { id: 'a', pregunta: 'x', respuesta: 'Te explico rápido cómo hacerlo:\nAnular…', entradaId: 'manifiesto-anular' }, { id: 'b', pregunta: 'manifiesto', respuesta: '¿Qué necesitas?', entradaId: 'tema-manifiesto' },
+      { id: 'c', pregunta: 'menú', respuesta: 'Soy tu asistente:\n• Viajes', entradaId: 'capacidades' }]);
+    srv.preguntar('hola, cómo anulo un manifiesto');
+    const m = srv.mensajes()[0]; expect(m.entrada!.id).toBe('manifiesto-anular'); expect(m.intro).toMatch(/^¡Hola, Cristian! .+:$/);
+    expect(enviados[0][1].respuesta.startsWith(m.intro!)).toBe(true);
+    await srv.abrir(); const [a, b, c] = srv.mensajes();
+    expect(a.intro).toBe('Te explico rápido cómo hacerlo:'); expect(b.relacionadas.length).toBeGreaterThan(2); expect(c.areas!.length).toBeGreaterThan(3); expect(c.respuesta).toBe('Soy tu asistente:');
+  });
+
+  it('responde con los números reales, los guarda y da el botón según el permiso', async () => {
+    const { srv, enviados, api } = montar('manifiestos'); const pedidos: string[] = [];
+    api.get = async (u: string) => { pedidos.push(u); return ALERTAS; };
+    srv.preguntar('hola, ¿cómo vamos hoy?'); expect(srv.mensajes()[0].esperando).toBe(true); expect(enviados.length).toBe(0);
+    await new Promise(r => setTimeout(r));
+    const m = srv.mensajes()[0]; expect(pedidos).toEqual(['/rndc/alertas']); expect(m.esperando).toBe(false);
+    for (const x of ['¡Hola, Cristian!', '3 manifiestos vencidos', '2 están por vencer', '87 remesas sin factura', '10,1 %', '47 remesas propias']) expect(m.respuesta).toContain(x);
+    expect(m.acciones!.map(a => a.ver)).toEqual(['cupo', 'vencidos', 'porVencer', 'sinFactura']); expect(enviados[0][1].respuesta).toBe(m.respuesta);
+    api.get = async () => { throw new Error('sin red'); };
+    srv.preguntar('cupo'); await new Promise(r => setTimeout(r)); expect(srv.mensajes()[1].respuesta).toContain('no pude consultar');
+    // Contabilidad ve los números, pero no abre Manifiestos: descarga la lista
+    TestBed.resetTestingModule(); const c = montar('contabilidad'); c.api.get = async () => ALERTAS;
+    c.srv.preguntar('cuántas remesas están sin factura'); await new Promise(r => setTimeout(r));
+    expect(c.srv.mensajes()[0].acciones).toEqual([{ texto: 'Descargar las remesas sin factura (87)', descarga: true }]);
+    // Sin permiso no se consulta nada
+    TestBed.resetTestingModule(); const s = montar('reportero'); let llamo = false; s.api.get = async () => { llamo = true; return ALERTAS; };
+    s.srv.preguntar('tengo manifiestos vencidos'); expect(llamo).toBe(false); expect(s.srv.mensajes()[0].respuesta).toContain('no tiene permiso');
+  });
+
+  it('dice la verdad cuando está todo al día, en riesgo o sin consultar', () => {
+    const bien = respuestaViva('vencidos', { ...ALERTAS, vencidos: 0, porVencer: 0, pendientes: 0 }, 'Ana', true);
+    expect(bien.texto).toContain('No tienes manifiestos vencidos. Todo está cumplido.'); expect(bien.acciones).toEqual([]);
+    const uno = respuestaViva('vencidos', { ...ALERTAS, vencidos: 1, porVencer: 1 }, '', true); expect(uno.texto).toContain('1 manifiesto vencido, con más'); expect(uno.texto).toContain('1 está por vencer');
+    expect(respuestaViva('cupo', { ...ALERTAS, nivel: 'rojo', porcentaje: 19 }, 'Ana', true).texto).toContain('riesgo de bloqueo');
+    expect(respuestaViva('cupo', { ...ALERTAS, facturas: { ...ALERTAS.facturas, nivel: 'amarillo' } }, 'Ana', true).texto).toContain('precaución');
+    const sin = respuestaViva('sinFactura', { ...ALERTAS, facturas: { ...ALERTAS.facturas, consultado: null } }, 'Ana', true); expect(sin.texto).toContain('todavía no se han consultado'); expect(sin.acciones).toEqual([]);
   });
 });

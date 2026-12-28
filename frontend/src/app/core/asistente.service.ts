@@ -3,6 +3,11 @@ import MiniSearch from 'minisearch';
 import { Api } from './api.service';
 import { Auth } from './auth.service';
 import { CONOCIMIENTO, EntradaAsistente } from './data/asistente-conocimiento';
+import { TemaAsistente } from './data/asistente-temas';
+import { AccionAsistente, AlertasRndc, Charla, FRASES, PERMISOS_VIVO, Vivo, areas, charlaDe, quitarSaludo, respuestaViva, saludoPara, temaPorId, temasDe, vivoDe } from './asistente-conversacion';
+import { P } from './modelos';
+
+export interface AreaAsistente { titulo: string; tema: string; icono: string; ejemplos: string }
 
 export interface MensajeAsistente {
   clave: string;
@@ -10,8 +15,14 @@ export interface MensajeAsistente {
   respuesta: string;                    // la misma respuesta en texto (lo que se guarda)
   entrada: EntradaAsistente | null;     // null: saludo, sin resultado, o una entrada que ya no existe o no le corresponde
   relacionadas: EntradaAsistente[];
+  intro?: string;                       // frase con la que empieza una guía
+  areas?: AreaAsistente[];              // «¿qué puedes hacer?»
+  acciones?: AccionAsistente[];         // botones de los números del momento
+  esperando?: boolean;
   sinGuardar?: boolean;
 }
+// `guardar`: texto para el historial si es distinto; `marca`: identifica un tema para volver a ofrecer sus opciones
+type Respuesta = Partial<Omit<MensajeAsistente, 'clave' | 'pregunta'>> & { respuesta: string; guardar?: string; marca?: string };
 
 // ── Búsqueda local: todo pasa en el navegador, sin servicios externos ──
 const VACIAS = new Set(('a al algo ante aqui asi como con cual cuales cuando de del desde donde el ella ellos en entre era es esa ese eso esta estan estas este esto '
@@ -19,7 +30,8 @@ const VACIAS = new Set(('a al algo ante aqui asi como con cual cuales cuando de 
   + 'sobre son su sus tal te tengo tiene toca un una uno unos unas ver y ya yo favor ayuda ayudeme ayudame explique expliqueme digame saber ok').split(' '));
 // Palabras del día a día → la que usa la plataforma
 const EQUIVALE: Record<string, string> = { chofer: 'conductor', choferes: 'conductor', motorista: 'conductor', carro: 'vehiculo', carros: 'vehiculo', camion: 'vehiculo', camiones: 'vehiculo',
-  mula: 'vehiculo', tractomula: 'vehiculo', furgon: 'vehiculo', turbo: 'vehiculo', matricula: 'placa', clave: 'contrasena', password: 'contrasena', plata: 'dinero', sueldo: 'nomina', sueldos: 'nomina',
+  mula: 'vehiculo', tractomula: 'vehiculo', furgon: 'vehiculo', turbo: 'vehiculo', tractocamion: 'vehiculo', camionero: 'conductor', camioneros: 'conductor', trailer: 'remolque',
+  papel: 'documento', papeles: 'documento', tecnicomecanica: 'tecnomecanica', rtm: 'tecnomecanica', pase: 'licencia', devolver: 'anular', devolucion: 'anular', reversar: 'anular', billete: 'dinero', cel: 'celular', matricula: 'placa', clave: 'contrasena', password: 'contrasena', plata: 'dinero', sueldo: 'nomina', sueldos: 'nomina',
   mail: 'correo', email: 'correo', wasap: 'whatsapp', watsap: 'whatsapp', wpp: 'whatsapp', gps: 'rastreo', ministerio: 'rndc', antiguo: 'viejo', antiguos: 'viejo', nit: 'cedula',
   carne: 'carnet', carnes: 'carnet', borrar: 'eliminar', quitar: 'eliminar', agregar: 'crear', anadir: 'crear', adicionar: 'crear', arreglar: 'corregir', modificar: 'editar', mandar: 'enviar', bajar: 'descargar' };
 
@@ -68,9 +80,6 @@ export function buscarEntradas(pregunta: string): Hallazgo[] {
 /** La respuesta en texto corrido (se guarda en el historial). */
 export const enTexto = (e: EntradaAsistente) => `${e.titulo}\n${e.ubicacion}\n${e.pasos.map((p, i) => `${i + 1}. ${p}`).join('\n')}${e.nota ? `\n${e.nota}` : ''}`;
 
-const SALUDO = /^(hola|buen[oa]s?( d[ií]as| tardes| noches)?|qu[eé] tal|saludos)[\s!.,]*$/i;
-const GRACIAS = /^(muchas |mil )?(gracias|listo|perfecto|ok|vale|bueno)[\s!.,]*(gracias)?[\s!.,]*$/i;
-
 @Injectable({ providedIn: 'root' })
 export class AsistenteService {
   private api = inject(Api);
@@ -100,8 +109,13 @@ export class AsistenteService {
     try {
       const lista = await this.api.get<any[]>('/asistente/historial');
       const previos = lista.map((m): MensajeAsistente => {
-        const e = porId.get(m.entradaId) || null;
-        return { clave: m.id, pregunta: m.pregunta, respuesta: m.respuesta, entrada: e && this.puede(e) ? e : null, relacionadas: [] };
+        const e = porId.get(m.entradaId) || null; const base = { clave: m.id, pregunta: m.pregunta, respuesta: m.respuesta, entrada: null, relacionadas: [] };
+        const primera = m.respuesta.split('\n')[0];
+        if (e) return this.puede(e) ? { ...base, entrada: e, intro: primera.endsWith(':') ? primera : undefined } : base;
+        // Las opciones de un tema o de «¿qué puedes hacer?» se arman de nuevo con los permisos de hoy
+        const t = String(m.entradaId || '').startsWith('tema-') ? temaPorId(m.entradaId.slice(5)) : null;
+        if (t) return { ...base, relacionadas: this.guiasDe(t) };
+        return m.entradaId === 'capacidades' ? { ...base, respuesta: primera, areas: this.areasDisponibles() } : base;
       });
       this.mensajes.update(actuales => [...previos, ...actuales]);   // lo que se preguntó mientras cargaba queda al final
       this.cargado = true;
@@ -112,29 +126,117 @@ export class AsistenteService {
   preguntar(texto: string) {
     const pregunta = texto.replace(/\s+/g, ' ').trim().slice(0, 300);
     if (!pregunta) return;
-    if (SALUDO.test(pregunta)) return this.responder(pregunta, null, '¡Hola! Cuénteme qué necesita hacer y le digo dónde está y cómo se hace.');
-    if (GRACIAS.test(pregunta)) return this.responder(pregunta, null, 'Con gusto. Aquí estoy si necesita algo más.');
-    const todos = buscarEntradas(pregunta);
+    const { saludo, resto } = quitarSaludo(pregunta);
+    const nombre = this.nombre();
+    const antes = saludo && resto ? `${saludoPara(saludo, nombre, new Date().getHours())} ` : '';   // «hola, ¿cómo anulo…?»: saluda y responde
+    const charla = charlaDe(resto, saludo);
+    if (charla) return this.conversar(pregunta, charla, saludo);
+    const vivo = vivoDe(resto);
+    if (vivo) return void this.consultar(pregunta, vivo, antes);
+    const { temas, soloTema } = temasDe(resto);
+    if (soloTema && this.aclarar(pregunta, temas[0], antes)) return;
+
+    const todos = buscarEntradas(resto || pregunta);
     const suyos = todos.filter(h => this.puede(h.entrada));
     // Lo que pide existe, pero no lo maneja su rol: se le dice, sin mostrarle los pasos
     if (todos.length && !this.puede(todos[0].entrada) && todos[0].puntos > (suyos[0]?.puntos ?? 0) * 1.5) {
-      return this.responder(pregunta, null, `«${todos[0].entrada.titulo}» no está entre los permisos de su usuario. Pídaselo al administrador de su empresa.`,
-        suyos.filter(h => h.puntos > todos[0].puntos * 0.35).slice(0, 2).map(h => h.entrada));
+      return this.responder(pregunta, { respuesta: `${antes}Eso es «${todos[0].entrada.titulo}», y tu usuario no tiene ese permiso. Pídeselo al administrador de tu empresa y con gusto te guío.`,
+        relacionadas: suyos.filter(h => h.puntos > todos[0].puntos * 0.35).slice(0, 2).map(h => h.entrada) });
     }
-    if (!suyos.length) {
-      return this.responder(pregunta, null, 'No encontré esa respuesta. Pruebe con otras palabras, por ejemplo «anular manifiesto» o «crear conductor», o elija una de estas:', this.sugeridas('').slice(0, 3));
+    if (suyos.length) {
+      const [mejor, ...otros] = suyos;
+      return this.explicar(pregunta, mejor.entrada, antes, otros.filter(h => h.puntos > mejor.puntos * 0.35).slice(0, 3).map(h => h.entrada));
     }
-    const [mejor, ...otros] = suyos;
-    this.responder(pregunta, mejor.entrada, enTexto(mejor.entrada), otros.filter(h => h.puntos > mejor.puntos * 0.35).slice(0, 3).map(h => h.entrada));
+    // Nombró algo de la plataforma aunque no se entienda qué quiere hacer: se le pregunta
+    if (temas.some(t => this.aclarar(pregunta, t, antes))) return;
+    this.responder(pregunta, { respuesta: antes + this.frase('fuera')(nombre), relacionadas: this.sugeridas('').slice(0, 3) });
   }
 
   /** Elegir una sugerencia o una respuesta relacionada: responde directo, sin buscar. */
-  elegir(e: EntradaAsistente) { if (this.puede(e)) this.responder(e.sugerida || e.titulo, e, enTexto(e)); }
+  elegir(e: EntradaAsistente) { if (this.puede(e)) this.explicar(e.sugerida || e.titulo, e); }
+  elegirArea(a: AreaAsistente) { const t = temaPorId(a.tema); if (t) this.aclarar(a.titulo, t); }
+  /** «¿Cómo vamos hoy?» desde un botón. */
+  verOperacion() { void this.consultar('¿Cómo vamos hoy?', 'general'); }
 
-  private responder(pregunta: string, entrada: EntradaAsistente | null, respuesta: string, relacionadas: EntradaAsistente[] = []) {
+  // ── Conversación ──
+  readonly puedeVivo = computed(() => { this.auth.usuario(); return this.auth.tiene(...PERMISOS_VIVO); });
+  private nombre() {
+    const n = (this.auth.usuario()?.nombre || '').trim().split(/\s+/)[0] || '';
+    return n && n === n.toUpperCase() ? n[0] + n.slice(1).toLowerCase() : n;
+  }
+  // La siguiente frase de cada situación: empieza en cualquiera y nunca sale la misma dos veces seguidas
+  private turnos: Partial<Record<keyof typeof FRASES, number>> = {};
+  private frase<K extends keyof typeof FRASES>(k: K): (...a: string[]) => string {
+    const l = FRASES[k] as ((...a: string[]) => string)[];
+    const i = this.turnos[k] === undefined ? Math.floor(Math.random() * l.length) : (this.turnos[k]! + 1) % l.length;
+    this.turnos[k] = i;
+    return l[i];
+  }
+  private guiasDe(t: TemaAsistente) { return t.guias.map(id => porId.get(id)).filter((e): e is EntradaAsistente => !!e && this.puede(e)); }
+  /** Áreas en las que se le puede guiar, con ejemplos de lo que sí tiene permitido. */
+  areasDisponibles(): AreaAsistente[] {
+    return areas.map(a => ({ ...a, ejemplos: this.guiasDe(temaPorId(a.tema)!).slice(0, 3).map(e => e.titulo).join(' · ') })).filter(a => a.ejemplos);
+  }
+
+  private conversar(pregunta: string, charla: Charla, saludo: string) {
+    const nombre = this.nombre();
+    const respuesta = this.frase(charla)(nombre, saludoPara(saludo, nombre, new Date().getHours()));
+    if (charla === 'capacidades' || charla === 'identidad') {
+      const l = this.areasDisponibles();
+      return this.responder(pregunta, { respuesta, areas: l, guardar: `${respuesta}\n${l.map(a => `• ${a.titulo}`).join('\n')}`, marca: 'capacidades' });
+    }
+    if (charla === 'noSirvio') {
+      const ultimo = this.mensajes().at(-1);
+      return this.responder(pregunta, { respuesta, relacionadas: ultimo?.relacionadas.length ? ultimo.relacionadas : this.sugeridas('').slice(0, 3) });
+    }
+    this.responder(pregunta, { respuesta });
+  }
+
+  // Tema sin acción: pregunta qué necesita y muestra todas sus guías. Devuelve false si no hay nada que ofrecer.
+  private aclarar(pregunta: string, t: TemaAsistente, antes = ''): boolean {
+    const guias = this.guiasDe(t);
+    if (guias.length === 1) { this.explicar(pregunta, guias[0], antes); return true; }
+    if (!guias.length) {
+      this.responder(pregunta, { respuesta: `${antes}Sobre ${t.nombre} tu usuario no tiene permisos. Pídeselos al administrador de tu empresa; mientras tanto, te puedo ayudar con esto:`, relacionadas: this.sugeridas('').slice(0, 3) });
+      return true;
+    }
+    this.responder(pregunta, { respuesta: antes + this.frase('tema')(t.nombre), relacionadas: guias, marca: `tema-${t.id}` });
+    return true;
+  }
+
+  private explicar(pregunta: string, e: EntradaAsistente, antes = '', relacionadas: EntradaAsistente[] = []) {
+    const intro = antes + this.frase('pasos')();
+    this.responder(pregunta, { respuesta: `${intro}\n${enTexto(e)}`, intro, entrada: e, relacionadas });
+  }
+
+  // Números del momento: el mismo dato del «Cupo RNDC» de Manifiestos
+  private async consultar(pregunta: string, cual: Vivo, antes = '') {
+    if (!this.puedeVivo()) {
+      return this.responder(pregunta, { respuesta: `${antes}Esos números son del RNDC y tu usuario no tiene permiso para verlos. Pídeselo al administrador de tu empresa. Mientras tanto, te puedo ayudar con esto:`, relacionadas: this.sugeridas('').slice(0, 3) });
+    }
+    const clave = this.agregar(pregunta, { respuesta: antes + this.frase('revisando')(), esperando: true });
+    let r: Respuesta;
+    try {
+      const { texto, acciones } = respuestaViva(cual, await this.api.get<AlertasRndc>('/rndc/alertas'), this.nombre(), this.auth.tiene(P.RNDC_OPERAR));
+      r = { respuesta: antes + texto, acciones };
+    } catch {
+      r = { respuesta: `${antes}Uy, en este momento no pude consultar los números. Inténtalo otra vez en un ratico.` };
+    }
+    if (!this.mensajes().some(m => m.clave === clave)) return;   // limpió la conversación mientras tanto
+    this.mensajes.update(l => l.map(m => (m.clave === clave ? { ...m, ...r, esperando: false } : m)));
+    this.guardar(clave, pregunta, r);
+  }
+
+  descargarSinFactura() { return this.api.descargar('/rndc/facturas-remesa', { formato: 'xlsx', solo: 'todas' }, 'remesas_sin_factura.xlsx'); }
+
+  private agregar(pregunta: string, { guardar: _g, marca: _m, ...r }: Respuesta) {
     const clave = `local-${++this.n}`;
-    this.mensajes.update(l => [...l, { clave, pregunta, respuesta, entrada, relacionadas }]);
-    void this.api.post('/asistente/mensaje', { pregunta, respuesta, entradaId: entrada?.id || '', ruta: entrada?.routerLink || '' })
+    this.mensajes.update(l => [...l, { clave, pregunta, entrada: null, relacionadas: [], ...r }]);
+    return clave;
+  }
+  private responder(pregunta: string, r: Respuesta) { this.guardar(this.agregar(pregunta, r), pregunta, r); }
+  private guardar(clave: string, pregunta: string, r: Respuesta) {
+    void this.api.post('/asistente/mensaje', { pregunta, respuesta: (r.guardar || r.respuesta).slice(0, 2000), entradaId: r.entrada?.id || r.marca || '', ruta: r.entrada?.routerLink || '' })
       .catch(() => this.mensajes.update(l => l.map(m => (m.clave === clave ? { ...m, sinGuardar: true } : m))));
   }
 

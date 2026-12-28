@@ -1,5 +1,6 @@
 import { textoLimite } from '../core/seguro';
-import { Component, ElementRef, HostListener, computed, inject, input, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, HostListener, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { Router } from '@angular/router';
 import { EnVivo } from '../core/en-vivo.service';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
@@ -329,6 +330,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                   <td data-etiqueta="Correo">@if (resumenCorreo(v._id); as rc) { <button type="button" class="chip-boton" (click)="verCorreos(v)" [title]="rc.titulo"><span class="chip" [class]="rc.clase">{{ rc.texto }}</span></button> }
                     @if (whatsappDe(v._id); as w) {
                     @if (w.estado === 'error') { <button type="button" class="chip-boton" style="display:block;margin-top:4px" (click)="verErrorWhatsapp([w._id])" [title]="'Ver qué pasó y corregirlo: ' + (w.error || '')"><span class="chip error">WhatsApp: error · ver</span></button> }
+                    @else if (w.estado === 'por_aprobar' && !conductorListo(v)) { <button type="button" class="chip-boton" style="display:block;margin-top:4px" (click)="abrirDatosWa(v, 'aprobar')" [title]="'Completar datos: no se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><span class="chip error">WhatsApp: {{ faltaCorta(v) }}</span></button> }
                     @else { <span class="chip" style="display:block;width:fit-content;margin-top:4px" [class]="claseWhatsapp(w.estado)" [title]="w.error || ('WhatsApp al conductor ' + (w.telefono || ''))">WhatsApp: {{ textoWhatsapp(w.estado) }}</span> } }
                     @else if (!whatsappClienteDe(v._id)) { <button type="button" class="pequeno texto" (click)="verCorreos(v)">Sin envío</button> }
                     @if (whatsappClienteDe(v._id); as wc) {
@@ -371,7 +373,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                             <button class="pequeno" disabled title="El envío por WhatsApp no está activado (Configuración → WhatsApp)"><app-icono nombre="enviar" [tam]="14" />WhatsApp</button>
                           } @else if (!conductorListo(v)) {
                             <!-- Sin celular válido o sin autorización no se envía: se completa primero -->
-                            <button class="pequeno por-atender" (click)="abrirDatosWa(v, porAprobarWhatsapp(id) ? 'aprobar' : 'enviar')" [disabled]="ocup" [title]="'Completar datos: no se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="alerta" [tam]="14" />WhatsApp</button>
+                            <button class="pequeno por-atender" (click)="abrirDatosWa(v, porAprobarWhatsapp(id) ? 'aprobar' : 'enviar')" [disabled]="ocup" [title]="'Completar datos: no se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="alerta" [tam]="14" />Completar</button>
                           } @else if (porAprobarWhatsapp(id)) {
                             <button class="pequeno por-atender" confirmar="¿Aprobar? Otro clic" (confirmado)="aprobarWhatsapp([id])" [disabled]="ocup"
                               [title]="'Aprobar WhatsApp: envía el PDF del manifiesto al conductor' + (wc?.estado === 'por_aprobar' ? ' y a los números del cliente' : '')"><app-icono nombre="enviar" [tam]="14" />WhatsApp</button>
@@ -419,7 +421,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                                 <button class="pequeno" disabled title="El envío por WhatsApp no está activado (Configuración → WhatsApp)"><app-icono nombre="enviar" [tam]="14" />WhatsApp</button>
                               } @else if (!conductorListo(v)) {
                                 <!-- Sin celular válido o sin autorización no se envía: se completa primero -->
-                                <button class="pequeno por-atender" (click)="abrirDatosWa(v, porAprobarWhatsapp(id) ? 'aprobar' : 'enviar')" [disabled]="ocup" [title]="'Completar datos: no se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="alerta" [tam]="14" />WhatsApp</button>
+                                <button class="pequeno por-atender" (click)="abrirDatosWa(v, porAprobarWhatsapp(id) ? 'aprobar' : 'enviar')" [disabled]="ocup" [title]="'Completar datos: no se puede enviar por WhatsApp: ' + faltaWhatsapp(v)"><app-icono nombre="alerta" [tam]="14" />Completar</button>
                               } @else if (porAprobarWhatsapp(id)) {
                                 <button class="pequeno por-atender" confirmar="¿Aprobar? Otro clic" (confirmado)="aprobarWhatsapp([id])" [disabled]="ocup"
                                   [title]="'Aprobar WhatsApp: envía el PDF del soporte al conductor' + (wc?.estado === 'por_aprobar' ? ' y a los números del cliente' : '')"><app-icono nombre="enviar" [tam]="14" />WhatsApp</button>
@@ -999,13 +1001,24 @@ export class Manifiestos {
 
   // Pestaña inicial por la dirección (?abrir=soporte)
   readonly abrir = input<string>('');
+  // Desde el asistente (?mostrar=vencidos | porVencer | sinFactura | cupo). Se quita de la dirección para poder pedirlo otra vez
+  readonly mostrar = input<string>('');
+  private router = inject(Router);
   ngOnInit() {
     if (this.vista()) this.pestana.set(this.vista() as Pestana);
     else if (['pendientes', 'manifestados', 'cumplidos', 'anulados', 'soporte'].includes(this.abrir())) this.pestana.set(this.abrir() as Pestana);
-    this.cargar();
+    if (!['vencidos', 'porVencer'].includes(this.mostrar())) this.cargar();   // esas dos cargan su propia lista
+  }
+
+  private atenderMostrar(ver: string) {
+    if (ver === 'vencidos' || ver === 'porVencer') { this.plazo.set(''); this.verPlazo(ver); }
+    else if (ver === 'sinFactura') this.verSinFactura();
+    else if (ver === 'cupo' && !this.cupoAbierto()) this.alternarCupo();
+    this.router.navigate([], { queryParams: { mostrar: null }, queryParamsHandling: 'merge', replaceUrl: true });
   }
 
   constructor() {
+    effect(() => { const cual = this.mostrar(); if (cual && !this.vista()) untracked(() => this.atenderMostrar(cual)); });
     this.api.get<any[]>('/maestros/clientes').then(c => this.clientesFiltro.set(c)).catch(() => {});
     this.api.get('/rndc/catalogos').then(c => this.catalogos.set(c)).catch(() => {});
     this.api.get<any>('/rndc/config').then(c => this.ambiente.set(c.ambiente)).catch(() => {});
@@ -1233,6 +1246,8 @@ export class Manifiestos {
     if (!c) return 'el viaje no tiene conductor';
     return [!this.celularValidoWa(c.celular) ? 'celular válido' : '', !c.whatsappAutorizado ? 'autorización del conductor' : ''].filter(Boolean).join(' y ') + ' (faltan)';
   }
+  // En la columna Envíos: no está «por aprobar», primero hay que completar el dato
+  faltaCorta(v: Viaje) { const c: any = v.conductor; return !c ? 'sin conductor' : !this.celularValidoWa(c.celular) ? (c.celular ? 'celular no válido' : 'sin celular') : 'sin autorización'; }
   readonly datosWa = signal<{ viaje: Viaje; numero: number; soporte: boolean; conductorId: string; nombre: string; celular: string; autorizadoAntes: boolean; autorizo: boolean; accion: 'aprobar' | 'enviar' } | null>(null);
   abrirDatosWa(v: Viaje, accion: 'aprobar' | 'enviar') {
     const c: any = v.conductor;
@@ -1287,11 +1302,11 @@ export class Manifiestos {
   verErrorWhatsapp(ids: string[]) { this.erroresWhatsapp.set(ids.filter(Boolean)); }
   aprobarWhatsapp(viajes: string[]) {
     // Solo salen los viajes con el conductor completo (celular válido y autorización); los incompletos se saltan
-    // sin enviarse y sin error, y quedan por aprobar para completarlos con «Completar WhatsApp»
+    // sin enviarse y sin error, y quedan por aprobar para completarlos con «Completar»
     const incompletos = this.viajes().filter((v) => viajes.includes(v._id) && this.whatsappDe(v._id)?.estado === 'por_aprobar' && !this.conductorListo(v));
     const saltados = new Set(incompletos.map((v) => v._id));
     const listos = viajes.filter((id) => !saltados.has(id));
-    const textoSaltados = incompletos.length ? `${incompletos.length} sin enviar porque al conductor le faltan datos (N° ${incompletos.map((v) => v.numero).join(', ')}): use «Completar WhatsApp»` : '';
+    const textoSaltados = incompletos.length ? `${incompletos.length} sin enviar porque al conductor le faltan datos (N° ${incompletos.map((v) => v.numero).join(', ')}): use «Completar»` : '';
     if (!listos.length) { this.avisos.mostrar(textoSaltados || 'Los viajes elegidos no tienen WhatsApp por aprobar', 'info'); return Promise.resolve(); }
     return this.tareaWhatsapp(async () => {
       const r = await this.api.post<any>('/whatsapp/aprobar', { viajes: listos });

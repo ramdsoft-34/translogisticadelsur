@@ -2,6 +2,7 @@ import { Component, ElementRef, HostListener, computed, effect, inject, signal, 
 import { NavigationEnd, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AsistenteService } from '../core/asistente.service';
+import { AccionAsistente } from '../core/asistente-conversacion';
 import { EntradaAsistente } from '../core/data/asistente-conocimiento';
 import { Auth } from '../core/auth.service';
 import { Avisos } from '../core/avisos.service';
@@ -20,7 +21,7 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
       <section class="panel" role="dialog" aria-label="Asistente de la plataforma">
         <header>
           <span class="sello"><app-icono nombre="asistente" [tam]="20" /></span>
-          <span class="quien"><strong>Asistente</strong><small>Le digo dónde está y cómo se hace</small></span>
+          <span class="quien"><strong>Asistente</strong><small>Tu compañero de Translogística del Sur</small></span>
           @if (srv.mensajes().length) {
             <button type="button" class="ico" title="Limpiar conversación" aria-label="Limpiar conversación" confirmar="Clic otra vez para limpiar" (confirmado)="limpiar()"><app-icono nombre="borrador" [tam]="17" /></button>
           }
@@ -30,9 +31,9 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
         <div class="charla" #charla role="log" aria-live="polite" aria-label="Conversación" tabindex="0">
           <div class="bienvenida">
             <strong>{{ saludo() }}</strong>
-            <p>Escriba lo que necesita hacer, con sus palabras.</p>
+            <p>Cuéntame qué necesitas hacer, con tus palabras, y lo resolvemos.</p>
           </div>
-          @if (srv.cargando()) { <p class="aviso">Cargando su conversación…</p> }
+          @if (srv.cargando()) { <p class="aviso">Cargando tu conversación…</p> }
           @if (srv.errorHistorial()) { <p class="aviso">No se pudo cargar la conversación anterior. <button type="button" class="enlace" (click)="srv.abrir()">Reintentar</button></p> }
 
           @for (m of srv.mensajes(); track m.clave; let ultimo = $last) {
@@ -40,19 +41,30 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
               <p class="suya">{{ m.pregunta }}</p>
               <div class="respuesta">
                 @if (m.entrada; as e) {
+                  @if (m.intro) { <p class="texto intro">{{ m.intro }}</p> }
                   <h3>{{ e.titulo }}</h3>
                   <p class="donde"><app-icono nombre="ubicacion" [tam]="15" /><span>{{ e.ubicacion }}</span></p>
                   <ol>@for (p of e.pasos; track $index) { <li>{{ p }}</li> }</ol>
                   @if (e.nota) { <p class="nota">{{ e.nota }}</p> }
                   <button type="button" class="primario ir" (click)="ir(e)">{{ e.textoBoton }}<app-icono nombre="chevron" [tam]="15" /></button>
-                } @else { <p class="texto">{{ m.respuesta }}</p> }
+                } @else { <p class="texto" [class.esperando]="m.esperando">{{ m.respuesta }}</p> }
+                @if (m.areas?.length) {
+                  <div class="mas">
+                    @if (srv.puedeVivo()) { <button type="button" class="opcion area" (click)="srv.verOperacion()"><app-icono nombre="grafica" [tam]="18" /><span>¿Cómo vamos hoy?<small>Cupo del RNDC, manifiestos vencidos y remesas sin factura</small></span></button> }
+                    @for (a of m.areas; track a.tema) { <button type="button" class="opcion area" (click)="srv.elegirArea(a)"><app-icono [nombre]="a.icono" [tam]="18" /><span>{{ a.titulo }}<small>{{ a.ejemplos }}</small></span></button> }
+                  </div>
+                }
+                @if (m.acciones?.length) {
+                  <div class="mas">@for (x of m.acciones; track x.texto; let primera = $first) {
+                    <button type="button" [class]="primera ? 'primario accion' : 'accion'" (click)="actuar(x)">{{ x.texto }}<app-icono [nombre]="x.descarga ? 'descargar' : 'chevron'" [class.va]="!x.descarga" [tam]="15" /></button> }</div>
+                }
                 @if (m.relacionadas.length) {
                   <div class="mas">
-                    @if (m.entrada) { <small>También le puede servir</small> }
+                    @if (m.entrada) { <small>También te puede servir</small> }
                     @for (r of m.relacionadas; track r.id) { <button type="button" class="opcion" (click)="srv.elegir(r)">{{ r.titulo }}</button> }
                   </div>
                 }
-                @if (m.sinGuardar) { <small class="sin-guardar">Este mensaje no quedó en su historial.</small> }
+                @if (m.sinGuardar) { <small class="sin-guardar">Este mensaje no quedó en tu historial.</small> }
               </div>
             </article>
           }
@@ -66,13 +78,13 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
 
         <form (submit)="enviar($event)">
           <input #entrada type="text" [value]="texto()" (input)="texto.set($any($event.target).value)" maxlength="300" autocomplete="off" enterkeyhint="send"
-            placeholder="Ej.: anular un manifiesto" aria-label="Escriba su pregunta" />
+            placeholder="Escríbeme, por ejemplo: ¿cómo vamos hoy?" aria-label="Escribe tu pregunta" />
           <button type="submit" class="primario" [disabled]="!texto().trim()" aria-label="Preguntar"><app-icono nombre="enviar" [tam]="17" /></button>
         </form>
-        <p class="pie">La conversación queda guardada en su cuenta. No escriba contraseñas.</p>
+        <p class="pie">La conversación queda guardada en tu cuenta. No escribas contraseñas.</p>
       </section>
     }
-    <button #boton type="button" class="flotante" [class.oculto]="srv.abierto()" (click)="srv.abrir()" aria-label="Abrir el asistente" title="¿Cómo se hace? Pregúntele al asistente">
+    <button #boton type="button" class="flotante" [class.oculto]="srv.abierto()" (click)="srv.abrir()" aria-label="Abrir el asistente" title="¿Cómo se hace? Pregúntale al asistente">
       <app-icono nombre="asistente" [tam]="24" /><span>Ayuda</span></button>`,
   styles: [`
     .flotante { position: fixed; right: 22px; bottom: 20px; z-index: var(--z-cabecera); height: 48px; min-height: 48px; padding: 0 18px 0 14px; gap: 9px; border-radius: 999px; border: 2px solid var(--primario);
@@ -116,6 +128,12 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
     .mas { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; } .mas small { font-size: 12.5px; font-weight: 600; color: var(--gris-5); }
     .opcion { justify-content: flex-start; width: 100%; min-height: 40px; padding: 8px 12px; text-align: left; white-space: normal; line-height: 1.35; font-size: 14px; font-weight: 600; background: var(--gris-0); }
     .opcion:hover:not(:disabled) { border-color: var(--primario-borde); background: var(--primario-claro); }
+    .intro { margin-bottom: 9px; }
+    .esperando { color: var(--gris-5); animation: latir 1.3s ease-in-out infinite; }
+    @keyframes latir { 50% { opacity: .5; } }
+    .area { gap: 11px; align-items: center; } .area app-icono { flex: none; color: var(--primario-texto); }
+    .area span { min-width: 0; display: flex; flex-direction: column; gap: 1px; } .area small { font-size: 12.5px; font-weight: 500; line-height: 1.35; color: var(--gris-5); }
+    .accion { width: 100%; min-height: 42px; white-space: normal; line-height: 1.3; } .accion app-icono { flex: none; } .accion .va { transform: rotate(-90deg); }
     .sugeridas { display: flex; flex-direction: column; gap: 7px; }
     .sin-guardar { display: block; margin-top: 9px; font-size: 12px; color: var(--ambar-texto); }
 
@@ -129,7 +147,7 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
       form input { font-size: 16px; }   /* menos de 16 px hace zoom en el iPhone */
       .ico { width: 44px; height: 44px; }
     }
-    @media (prefers-reduced-motion: reduce) { .panel, article.ultimo .respuesta { animation: none; } .flotante { transition: none; } }
+    @media (prefers-reduced-motion: reduce) { .panel, article.ultimo .respuesta, .esperando { animation: none; } .flotante { transition: none; } }
     @media print { :host { display: none; } }
   `],
 })
@@ -164,6 +182,12 @@ export class AsistenteChatComponent {
   ir(e: EntradaAsistente) {
     this.router.navigate([e.routerLink], { queryParams: e.queryParams });
     if (matchMedia('(max-width: 640px)').matches) this.srv.cerrar();   // en el celular el panel taparía la página
+  }
+
+  // Números del momento: abre la lista ya filtrada. El panel se cierra porque la taparía; la conversación sigue ahí
+  actuar(x: AccionAsistente) {
+    if (x.descarga) { this.srv.descargarSinFactura().catch(e => this.avisos.error(e)); return; }
+    this.router.navigate([x.ruta], { queryParams: { mostrar: x.ver } }); this.srv.cerrar();
   }
 
   cerrar() { this.srv.cerrar(); setTimeout(() => this.boton().nativeElement.focus()); }
