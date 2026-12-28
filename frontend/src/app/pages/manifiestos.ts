@@ -300,8 +300,8 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
               <tr>
                 @if (conSeleccion()) { <td data-etiqueta="Elegir"><input type="checkbox" [attr.aria-label]="'Seleccionar viaje ' + v.numero" [checked]="seleccion().has(v._id)" (change)="alternar(v._id)" /></td> }
                 <td data-etiqueta="N°">{{ v.numero }}</td><td data-etiqueta="Fecha">@let mo = momento(v, pestana()); <app-fecha-hora [fecha]="v.fecha" calendario [hora]="mo.hora" [accion]="mo.accion" /></td>
-                <td data-etiqueta="Cliente">{{ v.cliente?.nombre }}<br /><span class="sutil">{{ v.destino }}</span></td>
-                <td data-etiqueta="Placa"><strong>{{ v.placa }}</strong>@if ($any(v).seguro?.marcado) { <br /><span class="chip sin-punto" [class.error]="v.manifiesto.estado !== 'anulado'" title="Seguro: anular el manifiesto al día siguiente antes de las 9:00 a. m.">Seguro</span> }</td><td data-etiqueta="Conductor">{{ v.conductorNombre }}</td><td data-etiqueta="Flete" class="num">{{ v.flete | pesos }}</td>
+                <td data-etiqueta="Cliente"><div class="cliente-destino">{{ v.cliente?.nombre }}<br /><span class="sutil">{{ v.destino }}</span></div></td>
+                <td data-etiqueta="Placa"><strong>{{ v.placa }}</strong>@if ($any(v).seguro?.marcado) { <br /><span class="chip sin-punto" [class.error]="v.manifiesto.estado !== 'anulado'" title="Seguro: anular el manifiesto al día siguiente antes de las 9:00 a. m.">Seguro</span> }</td><td data-etiqueta="Conductor">{{ v.conductorNombre }}</td><td data-etiqueta="Flete" class="num flete">{{ v.flete | pesos }}</td>
                 @if (pestana() === 'soporte') {
                 <td data-etiqueta="Remesa">@if ($any(v).soporteInterno?.rc) { {{ $any(v).soporteInterno.rc }}<br /><span class="chip ok sin-punto">interna</span> } @else { <span class="chip alerta sin-punto">sin soporte</span> }</td>
                 <td data-etiqueta="Manifiesto">@if ($any(v).soporteInterno?.mc) { {{ $any(v).soporteInterno.mc }}<br /><span class="chip" [class]="chipSoporte($any(v))">{{ textoSoporte($any(v)) }}</span>
@@ -362,7 +362,8 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                         </app-menu-fila>
                       }
                       @case ('manifestados') {
-                        <div class="cuatro">
+                        <div class="cuatro con-ver">
+                          <button class="pequeno ver" (click)="verPdf(v)" [attr.aria-label]="'Ver el manifiesto ' + v.manifiesto.numero + ' y su remesa'" title="Ver el manifiesto y la remesa"><app-icono nombre="ojo" [tam]="16" />Ver</button>
                           @let w = whatsappDe(id);
                           @let wc = whatsappClienteDe(id);
                           @if (!whatsappActivo()) {
@@ -386,7 +387,6 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                         </div>
                         <app-menu-fila [etiqueta]="'Más acciones del manifiesto ' + v.manifiesto.numero" [ocupado]="verificandoRndc().has(id)">
                           <section data-titulo="Documentos">
-                            <button opcion (click)="verPdf(v)"><app-icono nombre="ojo" [tam]="16" />Ver PDF</button>
                             @if (clienteWhatsapp(v); as c) {
                               <button opcion confirmar="¿Enviar? Otro clic" (confirmado)="enviarWhatsappCliente(v)" [disabled]="ocup" [title]="'Vuelve a enviar este manifiesto a los números activos del cliente · ' + c.titulo"><app-icono nombre="personas" [tam]="16" />WhatsApp al cliente</button>
                             }
@@ -787,6 +787,8 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
     .fila-compacta { gap: 6px; justify-content: flex-end; }
     .cuatro { display: grid; grid-template-columns: repeat(2, max-content); gap: 4px; }
     .cuatro button { min-height: 28px; padding: 2px 6px; font-size: 12px; gap: 4px; justify-content: flex-start; }
+    .cuatro.con-ver { grid-template-columns: repeat(3, max-content); }
+    .cuatro .ver { grid-row: span 2; flex-direction: column; justify-content: center; gap: 2px; padding: 2px 8px; }
     .cuatro .por-atender { border-color: var(--primario-borde); background: color-mix(in srgb, var(--primario) 16%, var(--gris-0)); }
     .linea-doc { display: flex; align-items: center; gap: 6px; }
     .etiquetas { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
@@ -812,7 +814,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
     @media (max-width: 760px) {
       .fila-compacta { flex-wrap: nowrap !important; align-items: stretch; }
       .fila-compacta > button { flex: 1; min-height: 40px; }
-      .cuatro { flex: 1; grid-template-columns: 1fr 1fr; gap: 8px; } .cuatro button { min-height: 40px; justify-content: center; font-size: 13.5px; }
+      .cuatro, .cuatro.con-ver { flex: 1; grid-template-columns: 1fr 1fr; gap: 8px; } .cuatro .ver { grid-row: auto; grid-column: span 2; flex-direction: row; gap: 6px; } .cuatro button { min-height: 40px; justify-content: center; font-size: 13.5px; }
       .fila-compacta app-menu-fila { width: 44px; }
       .linea-doc, .etiquetas { justify-content: flex-end; } td[data-etiqueta="Correo"] .chip { margin-left: auto; }
     }
