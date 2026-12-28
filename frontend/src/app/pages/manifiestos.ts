@@ -1,5 +1,5 @@
 import { textoLimite } from '../core/seguro';
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, ElementRef, HostListener, computed, inject, input, signal, viewChild } from '@angular/core';
 import { EnVivo } from '../core/en-vivo.service';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
@@ -86,6 +86,41 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
               <app-icono nombre="enviar" />Enviar al cliente ({{ seleccion().size }})</button>
           }
         }
+        @if (puedeVerSemaforo && !vista()) {
+          <div class="cupo-rndc">
+            <button type="button" #botonCupo class="cupo-boton" (click)="alternarCupo()" [attr.aria-expanded]="cupoAbierto()" aria-controls="cupo-panel"
+              [title]="semaforo() ? 'Manifiestos vencidos sin cumplir: ' + nombreNivel[semaforo()!.nivel] : 'Manifiestos vencidos sin cumplir'">
+              <span class="cupo-punto {{ semaforo()?.nivel }}" aria-hidden="true"></span>Cupo RNDC</button>
+            @if (cupoAbierto()) {
+              <section id="cupo-panel" class="cupo-panel" role="dialog" aria-label="Control RNDC, regla del 20 %">
+                <header><h2>Control RNDC · Regla del 20 %</h2>
+                  <button type="button" class="cupo-enlace" (click)="cargarSemaforo(true)" [disabled]="cargandoCupo()">{{ cargandoCupo() ? 'Actualizando…' : 'Actualizar' }}</button></header>
+                @if (semaforo(); as s) {
+                  <div class="cupo-fila">
+                    <div class="cupo-linea"><span>Vencidos (&gt; {{ s.plazo }} días hábiles)</span><strong>{{ s.porcentaje.toLocaleString('es-CO') }} %</strong></div>
+                    <div class="cupo-barra {{ s.nivel }}" role="progressbar" aria-label="Uso del cupo de manifiestos vencidos" aria-valuemin="0" [attr.aria-valuemax]="s.limite"
+                      [attr.aria-valuenow]="valorCupo()" [attr.aria-valuetext]="s.porcentaje + ' % de un límite del ' + s.limite + ' %. ' + nombreNivel[s.nivel]">
+                      <span [style.width.%]="anchoSemaforo()"></span></div>
+                    <p>{{ s.vencidos }} de {{ s.cupo }} cupos usados ({{ s.expedidos }} expedidos en {{ s.dias }} días)</p>
+                    @if (s.nivel !== 'verde') { <p class="cupo-aviso {{ s.nivel }}">{{ nombreNivel[s.nivel] }}: el RNDC no deja expedir al pasar del {{ s.limite }} %.</p> }
+                    @if (s.vencidos || s.porVencer || plazo()) {
+                      <div class="cupo-filtros">
+                        @if (s.vencidos || plazo() === 'vencidos') {
+                          <button type="button" [class.activo]="plazo() === 'vencidos'" [attr.aria-pressed]="plazo() === 'vencidos'" (click)="verPlazo('vencidos')">Ver vencidos ({{ s.vencidos }})</button> }
+                        @if (s.porVencer || plazo() === 'porVencer') {
+                          <button type="button" [class.activo]="plazo() === 'porVencer'" [attr.aria-pressed]="plazo() === 'porVencer'" (click)="verPlazo('porVencer')"
+                            title="Les quedan 1 o 2 días hábiles">Por vencer ({{ s.porVencer }})</button> }
+                      </div>
+                    }
+                  </div>
+                } @else { <p class="cupo-fila">{{ cargandoCupo() ? 'Consultando…' : 'No se pudo consultar. Pulse «Actualizar».' }}</p> }
+                <div class="cupo-fila cupo-info">
+                  <div class="cupo-linea"><span>Remesas sin factura (MAN025)</span><em>Pendiente de sincronizar</em></div>
+                </div>
+              </section>
+            }
+          </div>
+        }
         @if (puedeCrear && !vista()) { <button class="primario" (click)="nuevoManifiesto()"><app-icono nombre="mas" />Nuevo manifiesto</button> }
       </div>
     </div>
@@ -108,30 +143,6 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
               @if (puedeQuitarSeguro) { <button type="button" class="texto pequeno" confirmar="Clic otra vez para quitar la marca de seguro" (confirmado)="quitarSeguro(x)">Quitar marca</button> }</li>
           }
         </ul>
-      </section>
-    }
-
-    @if (!vista() && semaforo(); as s) {
-      <section class="semaforo {{ s.nivel }}" aria-label="Límite del RNDC para manifiestos sin cumplir">
-        <div class="semaforo-cifra">
-          <span class="semaforo-luz" aria-hidden="true"></span>
-          <div><strong>{{ s.porcentaje.toLocaleString('es-CO') }} %</strong><span class="semaforo-nivel">{{ nombreNivel[s.nivel] }}</span></div>
-        </div>
-        <div class="semaforo-centro">
-          <div class="semaforo-texto"><strong>Manifiestos vencidos sin cumplir</strong>
-            <span>{{ s.vencidos }} de {{ s.cupo }} cupos usados</span></div>
-          <div class="semaforo-barra" role="img" [attr.aria-label]="s.porcentaje + ' % usado de un límite del ' + s.limite + ' %'">
-            <span class="semaforo-uso" [style.width.%]="anchoSemaforo()"></span><i style="left:60%"></i><i style="left:85%"></i></div>
-          <p>El RNDC no deja expedir si los vencidos pasan del {{ s.limite }} % de los {{ s.expedidos }} manifiestos de los últimos {{ s.dias }} días.</p>
-        </div>
-        <div class="semaforo-filtros" role="group" aria-label="Ver los manifiestos por plazo">
-          <button type="button" class="vencidos" [class.activo]="plazo() === 'vencidos'" [attr.aria-pressed]="plazo() === 'vencidos'" (click)="verPlazo('vencidos')"
-            [disabled]="!s.vencidos && plazo() !== 'vencidos'" title="Más de 5 días hábiles desde la expedición">
-            <b>{{ s.vencidos }}</b><span>Vencidos<small>más de {{ s.plazo }} días hábiles</small></span></button>
-          <button type="button" class="por-vencer" [class.activo]="plazo() === 'porVencer'" [attr.aria-pressed]="plazo() === 'porVencer'" (click)="verPlazo('porVencer')"
-            [disabled]="!s.porVencer && plazo() !== 'porVencer'" title="Van en el día hábil 4 o 5 desde la expedición">
-            <b>{{ s.porVencer }}</b><span>Por vencer<small>quedan 1 o 2 días hábiles</small></span></button>
-        </div>
       </section>
     }
 
@@ -910,12 +921,27 @@ export class Manifiestos {
   readonly plazo = signal<'' | 'vencidos' | 'porVencer'>('');
   readonly nombreNivel = { verde: 'Normal', amarillo: 'Precaución', rojo: 'Riesgo de bloqueo' };
   readonly anchoSemaforo = computed(() => { const s = this.semaforo(); return s ? Math.min(100, (s.porcentaje / s.limite) * 100) : 0; });
-  private cargarSemaforo() {
-    if (this.puedeVerSemaforo && !this.vista()) this.api.get<SemaforoRndc>('/rndc/alertas').then(s => this.semaforo.set(s)).catch(() => {});
+  readonly valorCupo = computed(() => { const s = this.semaforo(); return s ? Math.min(s.limite, s.porcentaje) : 0; });
+  readonly cargandoCupo = signal(false);
+  async cargarSemaforo(avisar = false) {
+    if (!this.puedeVerSemaforo || this.vista()) return;
+    this.cargandoCupo.set(true);
+    try { this.semaforo.set(await this.api.get<SemaforoRndc>('/rndc/alertas')); } catch (e) { if (avisar) this.avisos.error(e); } finally { this.cargandoCupo.set(false); }
+  }
+  // Panel flotante del botón «Cupo RNDC»: se cierra con otro clic, afuera o con Escape
+  readonly cupoAbierto = signal(false);
+  private readonly botonCupo = viewChild<ElementRef<HTMLButtonElement>>('botonCupo');
+  alternarCupo() { this.cupoAbierto.update(x => !x); if (this.cupoAbierto()) this.cargarSemaforo(); }
+  @HostListener('document:mousedown', ['$event']) alPulsarFuera(e: Event) {
+    if (this.cupoAbierto() && !(e.target as Element)?.closest?.('.cupo-rndc')) this.cupoAbierto.set(false);
+  }
+  @HostListener('document:keydown.escape') alEscape() {
+    if (this.cupoAbierto()) { this.cupoAbierto.set(false); this.botonCupo()?.nativeElement.focus(); }
   }
   // Deja en «Manifestados» solo los vencidos o por vencer (otro clic lo quita). Limpia los demás filtros para no esconder ninguno.
   verPlazo(p: 'vencidos' | 'porVencer') {
     const nuevo = this.plazo() === p ? '' : p;
+    this.cupoAbierto.set(false);
     this.filtro = { desde: '', hasta: '', cliente: '', q: '' }; this.periodo.set('todos');
     this.pestana.set('manifestados'); this.seleccion.set(new Set()); this.estadoFiltro.set(''); this.soporteEstado.set('');
     this.plazo.set(nuevo); this.listaViajes.limpiar(); this.cargar();

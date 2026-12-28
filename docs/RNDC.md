@@ -87,7 +87,7 @@ Fuentes: guía «Cumplido de remesa y manifiesto» (junio de 2026), manual del W
 
 ## Semáforo de manifiestos sin cumplir
 
-En **Manifiestos**, arriba de las pestañas (permisos `rndc.operar` o `rndc.consultar`). `GET /api/rndc/alertas`, en `services/alertasRndc.js`.
+En **Manifiestos**, botón «Cupo RNDC» que abre un panel (permisos `rndc.operar` o `rndc.consultar`). `GET /api/rndc/alertas`, en `services/alertasRndc.js`.
 
 - **Regla del RNDC** (Resolución 20263040016075 de 2026): no deja expedir manifiestos si los pendientes de cumplir con más de 5 días hábiles
   superan el 20 % de los expedidos en los últimos 30 días calendario.
