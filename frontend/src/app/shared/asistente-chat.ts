@@ -12,7 +12,7 @@ import { Icono } from './icono';
 const rutaDe = (url: string) => url.split(/[?#]/)[0];
 
 // Asistente de la plataforma: botón abajo a la derecha y panel con la conversación.
-// Responde con la guía local (core/data/asistente-conocimiento.ts); no consulta ningún servicio externo.
+// Contesta Gemini desde el servidor o, si no está disponible, el motor local (core/asistente.service.ts).
 @Component({
   selector: 'app-asistente-chat',
   imports: [Icono, Confirmar],
@@ -54,6 +54,10 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
                     @for (a of m.areas; track a.tema) { <button type="button" class="opcion area" (click)="srv.elegirArea(a)"><app-icono [nombre]="a.icono" [tam]="18" /><span>{{ a.titulo }}<small>{{ a.ejemplos }}</small></span></button> }
                   </div>
                 }
+                @if (m.boton; as b) { <button type="button" class="primario ir" (click)="irRuta(b.ruta)">{{ b.texto }}<app-icono nombre="chevron" [tam]="15" /></button> }
+                @if (ultimo && m.sugerencias?.length) {
+                  <div class="mas">@for (s of m.sugerencias; track s) { <button type="button" class="opcion" (click)="srv.preguntar(s)">{{ s }}</button> }</div>
+                }
                 @if (m.acciones?.length) {
                   <div class="mas">@for (x of m.acciones; track x.texto; let primera = $first) {
                     <button type="button" [class]="primera ? 'primario accion' : 'accion'" (click)="actuar(x)">{{ x.texto }}<app-icono [nombre]="x.descarga ? 'descargar' : 'chevron'" [class.va]="!x.descarga" [tam]="15" /></button> }</div>
@@ -81,7 +85,7 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
             placeholder="Escríbeme, por ejemplo: ¿cómo vamos hoy?" aria-label="Escribe tu pregunta" />
           <button type="submit" class="primario" [disabled]="!texto().trim()" aria-label="Preguntar"><app-icono nombre="enviar" [tam]="17" /></button>
         </form>
-        <p class="pie">La conversación queda guardada en tu cuenta. No escribas contraseñas.</p>
+        <p class="pie">La conversación queda guardada en tu cuenta. No escribas contraseñas ni datos personales.</p>
       </section>
     }
     <button #boton type="button" class="flotante" [class.oculto]="srv.abierto()" (click)="srv.abrir()" aria-label="Abrir el asistente" title="¿Cómo se hace? Pregúntale al asistente">
@@ -168,7 +172,7 @@ export class AsistenteChatComponent {
     this.router.events.pipe(takeUntilDestroyed()).subscribe(e => { if (e instanceof NavigationEnd) this.ruta.set(rutaDe(e.urlAfterRedirects)); });
     // Al abrir: el cursor en la pregunta y la conversación al final
     effect(() => { if (this.srv.abierto()) untracked(() => setTimeout(() => { this.entrada()?.nativeElement.focus(); this.alFinal(); })); });
-    effect(() => { const n = this.srv.mensajes().length; if (n) untracked(() => setTimeout(() => this.alFinal())); });
+    effect(() => { const l = this.srv.mensajes(); if (l.length) untracked(() => setTimeout(() => this.alFinal())); });
   }
 
   // Deja a la vista la última pregunta con el comienzo de su respuesta (no el final de los pasos)
@@ -177,13 +181,19 @@ export class AsistenteChatComponent {
     if (caja && a) caja.scrollTop = a.offsetTop - caja.offsetTop - 12;
   }
 
-  enviar(e: Event) { e.preventDefault(); this.srv.preguntar(this.texto()); this.texto.set(''); }
+  enviar(e: Event) { e.preventDefault(); void this.srv.preguntar(this.texto()); this.texto.set(''); }
 
   ir(e: EntradaAsistente) {
     this.router.navigate([e.routerLink], { queryParams: e.queryParams });
     if (matchMedia('(max-width: 640px)').matches) this.srv.cerrar();   // en el celular el panel taparía la página
   }
 
+  // Página sugerida por Gemini: el servidor ya comprobó que existe y que su rol puede abrirla
+  irRuta(ruta: string) {
+    if (!/^\/[a-z0-9]/.test(ruta)) return;
+    this.router.navigateByUrl(ruta);
+    if (ruta.includes('mostrar=') || matchMedia('(max-width: 640px)').matches) this.srv.cerrar();
+  }
   // Números del momento: abre la lista ya filtrada. El panel se cierra porque la taparía; la conversación sigue ahí
   actuar(x: AccionAsistente) {
     if (x.descarga) { this.srv.descargarSinFactura().catch(e => this.avisos.error(e)); return; }

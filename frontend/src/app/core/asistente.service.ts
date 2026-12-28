@@ -19,12 +19,16 @@ export interface MensajeAsistente {
   areas?: AreaAsistente[];              // «¿qué puedes hacer?»
   acciones?: AccionAsistente[];         // botones de los números del momento
   esperando?: boolean;
+  boton?: { ruta: string; texto: string };   // página que sugiere Gemini (el servidor la valida)
+  sugerencias?: string[];
   sinGuardar?: boolean;
 }
 // `guardar`: texto para el historial si es distinto; `marca`: identifica un tema para volver a ofrecer sus opciones
 type Respuesta = Partial<Omit<MensajeAsistente, 'clave' | 'pregunta'>> & { respuesta: string; guardar?: string; marca?: string };
 
-// ── Búsqueda local: todo pasa en el navegador, sin servicios externos ──
+interface RespuestaIa { ia: boolean; guardado?: boolean; respuesta: string; rutaSugerida?: string; textoBoton?: string; sugerencias?: string[] }
+
+// ── Motor local: corre en el navegador. Responde lo inmediato (saludos, menú, números) y todo lo demás cuando Gemini no está disponible ──
 const VACIAS = new Set(('a al algo ante aqui asi como con cual cuales cuando de del desde donde el ella ellos en entre era es esa ese eso esta estan estas este esto '
   + 'estos ha hacer haga hago han hasta hay la las le les lo los me mi mis muy nos o para pero por porque puedo puede que quien quiero necesito quisiera se ser si '
   + 'sobre son su sus tal te tengo tiene toca un una uno unos unas ver y ya yo favor ayuda ayudeme ayudame explique expliqueme digame saber ok').split(' '));
@@ -109,7 +113,7 @@ export class AsistenteService {
     try {
       const lista = await this.api.get<any[]>('/asistente/historial');
       const previos = lista.map((m): MensajeAsistente => {
-        const e = porId.get(m.entradaId) || null; const base = { clave: m.id, pregunta: m.pregunta, respuesta: m.respuesta, entrada: null, relacionadas: [] };
+        const e = porId.get(m.entradaId) || null; const base = { clave: m.id, pregunta: m.pregunta, respuesta: m.respuesta, entrada: null, relacionadas: [], boton: m.boton, sugerencias: m.sugerencias };
         const primera = m.respuesta.split('\n')[0];
         if (e) return this.puede(e) ? { ...base, entrada: e, intro: primera.endsWith(':') ? primera : undefined } : base;
         // Las opciones de un tema o de «¿qué puedes hacer?» se arman de nuevo con los permisos de hoy
@@ -123,16 +127,31 @@ export class AsistenteService {
   }
   cerrar() { this.abierto.set(false); }
 
-  preguntar(texto: string) {
+  async preguntar(texto: string): Promise<void> {
     const pregunta = texto.replace(/\s+/g, ' ').trim().slice(0, 300);
     if (!pregunta) return;
     const { saludo, resto } = quitarSaludo(pregunta);
     const nombre = this.nombre();
     const antes = saludo && resto ? `${saludoPara(saludo, nombre, new Date().getHours())} ` : '';   // «hola, ¿cómo anulo…?»: saluda y responde
     const charla = charlaDe(resto, saludo);
-    if (charla) return this.conversar(pregunta, charla, saludo);
+    // «Sí», «no» o «no me sirvió» dependen de lo que se venía hablando: los entiende mejor Gemini
+    if (charla && !['afirma', 'niega', 'noSirvio'].includes(charla)) return this.conversar(pregunta, charla, saludo);
     const vivo = vivoDe(resto);
-    if (vivo) return void this.consultar(pregunta, vivo, antes);
+    if (vivo) return this.consultar(pregunta, vivo, antes);   // cifras exactas, sin pasar por el modelo
+
+    const clave = this.agregar(pregunta, { respuesta: 'Escribiendo…', esperando: true });
+    const r = await this.api.post<RespuestaIa>('/asistente/mensaje', { pregunta }).catch(() => null);
+    if (!this.mensajes().some(m => m.clave === clave)) return;   // limpió la conversación mientras tanto
+    if (r?.ia) {
+      return this.mensajes.update(l => l.map(m => (m.clave === clave ? { ...m, esperando: false, respuesta: r.respuesta, sugerencias: r.sugerencias, sinGuardar: r.guardado === false,
+        boton: r.rutaSugerida ? { ruta: r.rutaSugerida, texto: r.textoBoton || 'Ir a la página' } : undefined } : m)));
+    }
+    this.destino = clave;
+    try { if (charla) this.conversar(pregunta, charla, saludo); else this.responderLocal(pregunta, resto, antes); } finally { this.destino = ''; }
+  }
+
+  private responderLocal(pregunta: string, resto: string, antes: string): void {
+    const nombre = this.nombre();
     const { temas, soloTema } = temasDe(resto);
     if (soloTema && this.aclarar(pregunta, temas[0], antes)) return;
 
@@ -186,7 +205,7 @@ export class AsistenteService {
       return this.responder(pregunta, { respuesta, areas: l, guardar: `${respuesta}\n${l.map(a => `• ${a.titulo}`).join('\n')}`, marca: 'capacidades' });
     }
     if (charla === 'noSirvio') {
-      const ultimo = this.mensajes().at(-1);
+      const ultimo = this.mensajes().filter(m => !m.esperando).at(-1);
       return this.responder(pregunta, { respuesta, relacionadas: ultimo?.relacionadas.length ? ultimo.relacionadas : this.sugeridas('').slice(0, 3) });
     }
     this.responder(pregunta, { respuesta });
@@ -229,7 +248,12 @@ export class AsistenteService {
 
   descargarSinFactura() { return this.api.descargar('/rndc/facturas-remesa', { formato: 'xlsx', solo: 'todas' }, 'remesas_sin_factura.xlsx'); }
 
+  private destino = '';
   private agregar(pregunta: string, { guardar: _g, marca: _m, ...r }: Respuesta) {
+    if (this.destino) {   // reemplaza el «Escribiendo…» de esa pregunta
+      const d = this.destino; this.mensajes.update(l => l.map(m => (m.clave === d ? { ...m, esperando: false, ...r } : m)));
+      return d;
+    }
     const clave = `local-${++this.n}`;
     this.mensajes.update(l => [...l, { clave, pregunta, entrada: null, relacionadas: [], ...r }]);
     return clave;

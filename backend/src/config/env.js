@@ -55,6 +55,13 @@ export const env = {
     pausaMs: entero(process.env.GEMINI_PAUSA_MS, 6000),
     timeoutMs: entero(process.env.GEMINI_TIMEOUT_MS, 90000),
   },
+  // Asistente de ayuda con Gemini: usa la misma clave. Apagado (o sin clave) responde el motor local, sin costo.
+  asistente: {
+    activo: bool(process.env.ASISTENTE_GEMINI, false),
+    modelo: process.env.ASISTENTE_MODELO || 'gemini-3.5-flash-lite',
+    maxDia: entero(process.env.ASISTENTE_MAX_DIA, 400),
+    timeoutMs: entero(process.env.ASISTENTE_TIMEOUT_MS, 12000),
+  },
 };
 
 export function validarEnv() {
