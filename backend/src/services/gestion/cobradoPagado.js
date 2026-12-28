@@ -4,7 +4,7 @@
 // Lo cobrado es lo de la relación de cobro (tarifa del destino o lo escrito a mano) y el flete pagado es el del viaje, como en
 // el pago a conductores. Un viaje «[NO FACTURAR]» no se cobra, pero sí se paga.
 import { noFacturar } from '../calculos.js';
-import { fopat } from './liquidacionConductor.js';
+import { fopat, pbvParaFopat } from './liquidacionConductor.js';
 import { REGLAS_BASE } from './reglas.js';
 
 const n = (v) => Math.round(Number(v) || 0);
@@ -17,7 +17,7 @@ export function lineaCobradoPagado(v, l, vehiculo, reglas = REGLAS_BASE) {
   const fletePagado = n(v.flete); const auxiliarPagado = n(l.totalAuxiliarPagado);
   const cobrado = fleteCobrado + auxiliarCobrado;
   const retefuente = n(cobrado * (Number(reglas.retefuenteFacturaPct) || 0) / 100);
-  const fp = fopat(cobrado, vehiculo?.aplicaFopat === true ? Infinity : vehiculo?.pbv, v.destino, reglas);
+  const fp = fopat(cobrado, pbvParaFopat(vehiculo), v.destino, reglas);
   return { fleteCobrado, fletePagado, auxiliarCobrado, auxiliarPagado, cobrado, retefuente, fopat: fp,
     queda: cobrado - fletePagado - auxiliarPagado - retefuente - fp, noFacturar: !cobra };
 }

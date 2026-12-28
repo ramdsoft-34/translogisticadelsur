@@ -213,3 +213,15 @@ para consultarla sin cerrar el formulario. Es un soporte interno: no se envía p
 - **Dónde:** colección `facturaremesarndcs` (`services/rndc/facturasRemesa.js`). Nada se borra: lo que el RNDC deja de devolver queda `vigente: false`.
 - **Es un estimado:** se cuentan también las pendientes de meses anteriores. La norma no lo aclara y el RNDC no entrega su porcentaje.
 - **Lista:** «Ver sin factura» en el panel «Cupo RNDC» (`GET /rndc/facturas-remesa`, con `formato=xlsx` para Excel).
+
+## Contabilidad y RNDC
+
+- **Pago del saldo:** `POST /gestion/contabilidad/pagos` responde 422 si la liquidación tiene manifiestos sin cumplir (`services/gestion/controlPago.js`).
+  Solo el rol administrador puede pagar con `autorizar.motivo` (10 caracteres o más); queda en la auditoría como `autorizar_pago_sin_cumplir`.
+  Al liquidar solo se avisa. Los viajes con soporte interno y los históricos no van al RNDC y no se revisan.
+- **FOPAT:** un vehículo marcado «aplica FOPAT» la descuenta aunque no tenga PBV, igual que en el manifiesto (`pbvParaFopat`). Las liquidaciones ya hechas no cambian.
+- **Factura en Cumplidos:** etiqueta con el número, «Sin factura» o «Factura sin leer». Filtro `GET /viajes?factura=con|sin|vencida|sinConsultar`. El panel «Cupo RNDC» abre la lista filtrada.
+- **Cruce de valores:** `GET /viajes/:id/cruce` (permiso de ver liquidaciones) compara manifiesto, cumplido y pago al conductor. Solo informa.
+  - Los valores salen de consultas tipo 3 de los procesos 4 y 6 (campos y rango de 30 días comprobados en producción el 28/12/2026) y se guardan en `viaje.valoresRndc` (`services/rndc/valoresRndc.js`).
+  - La verificación automática lee los que falten; «Leer del RNDC» (`POST /rndc/viajes/:id/valores`) trae los de un viaje. Un documento reexpedido se vuelve a leer.
+  - La FOPAT se compara con la del cumplido, que es la definitiva. El auxiliar y los préstamos no entran: no se reportan al RNDC.

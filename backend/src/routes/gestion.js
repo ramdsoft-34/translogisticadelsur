@@ -33,6 +33,8 @@ import { nombreCompleto } from '../utils/nombres.js';
 import { registrarUso } from '../services/usoMaestros.js';
 import { programarEnvios as programarEnviosCorreo } from '../services/correo.js';
 import * as compras from '../services/gestion/compras.js';
+import { sinCumplir, textoSinCumplir } from '../services/gestion/controlPago.js';
+import { diferenciasDe } from '../services/gestion/cruceFinanciero.js';
 import rutasCompras from './contabilidadCompras.js';
 import rutasTributario from './tributario.js';
 import rutasNomina from './nominaActivos.js';
@@ -91,6 +93,10 @@ r.post('/liq-conductores/calcular', verLiq, async (req, res) => {
     const pendiente = await pre.pendienteTotal(req.empresaId, ced);
     if (p.total || pendiente) prestamos[ced] = { ...p, pendiente };
   }
+  // Avisos por viaje: manifiesto sin cumplir y valores distintos a los del RNDC
+  const ids = c.lineas.map(l => l.viaje);
+  const [pendientes, dif] = await Promise.all([sinCumplir(req.empresaId, ids), diferenciasDe(req.empresaId, ids)]);
+  for (const l of c.lineas) { l.sinCumplir = pendientes.get(String(l.viaje))?.motivo || ''; l.diferencias = dif.get(String(l.viaje)) || []; }
   res.json({ ...c, prestamos });
 });
 
@@ -318,8 +324,15 @@ r.post('/contabilidad/cobros', gestCont, async (req, res) => {
   res.json(await cont.cobrar(req.empresaId, { ...d, fecha: parseFecha(d.fecha) || hoy(), usuario: req.usuario._id }));
 });
 r.post('/contabilidad/pagos', gestCont, async (req, res) => {
-  const d = z.object({ liquidacion: z.string(), valor: z.coerce.number().min(0).optional(), fecha: z.string().optional(), cuenta: z.enum(['1110', '1105']).default('1110') }).parse(req.body);
-  const pago = await cont.pagarLiquidacion(req.empresaId, { ...d, fecha: parseFecha(d.fecha) || hoy(), usuario: req.usuario._id });
+  const { autorizar, ...d } = z.object({ liquidacion: z.string(), valor: z.coerce.number().min(0).optional(), fecha: z.string().optional(), cuenta: z.enum(['1110', '1105']).default('1110'),
+    // Pagar con manifiestos sin cumplir en el RNDC: solo el administrador y con el motivo (queda en la auditoría)
+    autorizar: z.object({ motivo: z.string().trim().min(10, 'escriba el motivo (mínimo 10 caracteres)').max(300) }).optional() }).parse(req.body);
+  if (autorizar && req.usuario.rol !== 'admin') throw new ErrorHttp(403, 'Solo el administrador puede autorizar el pago de un viaje sin cumplir en el RNDC');
+  const { pendientes, valor, ...pago } = await cont.pagarLiquidacion(req.empresaId, { ...d, fecha: parseFecha(d.fecha) || hoy(), usuario: req.usuario._id, autorizado: !!autorizar });
+  if (pendientes.length) {
+    await auditar(req, 'autorizar_pago_sin_cumplir', { entidad: 'LiquidacionConductor', entidadId: pago.liquidacion._id,
+      detalle: { liquidacion: pago.liquidacion.numero, valor, asiento: pago.asiento, motivo: autorizar.motivo, manifiestos: pendientes.map(textoSinCumplir) } });
+  }
   await avisarLiquidacion(req.empresaId, pago.liquidacion.numero);
   res.json(pago);
 });
@@ -390,7 +403,7 @@ r.get('/contabilidad/informes/:tipo', verCont, async (req, res) => {
     columnas = ['Factura', 'Fecha', 'Cliente', 'Neto', 'Cobrado', 'Saldo'];
     filas = datos.map(f => [f.numero, fmtFecha(f.fecha), f.cliente, f.neto, f.cobrado, f.saldo]);
   } else if (t === 'cxp') {
-    datos = await cont.cuentasPorPagar(req.empresaId); titulo = 'Cuentas por pagar a conductores';
+    datos = await cont.cuentasPorPagar(req.empresaId, { conControl: true }); titulo = 'Cuentas por pagar a conductores';
     columnas = ['Liquidación', 'Fecha', 'Conductor', 'Placa', 'Neto', 'Pagado', 'Saldo'];
     filas = datos.map(l => [l.numero, fmtFecha(l.fecha), l.conductor, l.placa, l.neto, l.pagado, l.saldo]);
   } else if (t === 'cxpProv') {
@@ -615,7 +628,7 @@ r.get('/relaciones/viajes', verRep, async (req, res) => {
 r.get('/relaciones/informe', verRep, async (req, res) => {
   const { desde, hasta, viajes, linea } = await viajesPeriodo(req);
   const reglas = await reglasDe(req.empresaId);
-  const pbv = new Map((await Vehiculo.find(deEmpresa(req, { placa: { $in: [...new Set(viajes.map(v => v.placa))] } })).select('placa pbv').lean()).map(v => [v.placa, v.pbv]));
+  const pbv = new Map((await Vehiculo.find(deEmpresa(req, { placa: { $in: [...new Set(viajes.map(v => v.placa))] } })).select('placa pbv aplicaFopat').lean()).map(v => [v.placa, liq.pbvParaFopat(v)]));
   const g = new Map();
   for (const v of viajes) {
     const l = linea(v);

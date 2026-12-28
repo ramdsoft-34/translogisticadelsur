@@ -26,6 +26,8 @@ import { bloqueoCambio, bloqueoDocumento, exigirSinDocumento, soporteVigente } f
 import { exigirNoFacturado, bloqueadosPorRelacion } from '../services/gestion/relaciones.js';
 import { datosSeguro, limiteSeguro } from '../services/gestion/seguros.js';
 import { nombreCompleto } from '../utils/nombres.js';
+import { facturasDe, filtroFactura } from '../services/rndc/facturasRemesa.js';
+import { cruceDe, diferenciasDe } from '../services/gestion/cruceFinanciero.js';
 import { registrarUso } from '../services/usoMaestros.js';
 
 const r = Router();
@@ -97,7 +99,8 @@ const POBLAR = (req) => [
 
 const nombreTercero = (t) => (t ? nombreCompleto(t) : '');
 function presentar(v) {
-  return { ...v, conductorNombre: nombreTercero(v.conductor) || v.conductorNombre || '', titularNombre: nombreTercero(v.titular),
+  const { valoresRndc, ...resto } = v;             // los valores del RNDC se ven en el cruce (GET /:id/cruce), con su permiso
+  return { ...resto, conductorNombre: nombreTercero(v.conductor) || v.conductorNombre || '', titularNombre: nombreTercero(v.titular),
     saldo: saldoViaje(v), utilidad: utilidadViaje(v), auxiliarPagado: auxiliarYaPagado(v), bloqueo: bloqueoDocumento(v) };
 }
 
@@ -166,6 +169,8 @@ r.get('/', permitir(P.VIAJES_VER), async (req, res) => {
   // En la agregación los identificadores no se convierten solos
   const filtroAgg = { ...filtro, empresa: new mongoose.Types.ObjectId(String(req.empresaId)) };
   if (typeof filtroAgg.cliente === 'string') filtroAgg.cliente = new mongoose.Types.ObjectId(filtroAgg.cliente);
+  const factura = z.enum(['', 'con', 'sin', 'vencida', 'sinConsultar']).catch('').parse(req.query.factura);
+  if (factura) { const c = await filtroFactura(req.empresaId, factura); filtro.$and = [...(filtro.$and || []), c]; filtroAgg.$and = filtro.$and; }
   // Total y sumas de todo el filtro solo en la primera página (o si se piden con contar=1): en las demás el navegador ya los tiene
   const contar = p.contar;
   const [{ items: listaSinAux, total }, sumas] = await Promise.all([
@@ -175,6 +180,17 @@ r.get('/', permitir(P.VIAJES_VER), async (req, res) => {
     contar ? Viaje.aggregate([{ $match: filtroAgg }, { $group: { _id: null, flete: { $sum: '$flete' }, anticipo: { $sum: '$anticipo' }, tarifa: { $sum: '$tarifa' } } }]) : null,
   ]);
   const lista = await conAuxiliar(req, listaSinAux);
+  // Manifiestos: factura de cada remesa cumplida y diferencias de valores, según los permisos de quien consulta
+  if (req.query.extras === '1') {
+    const puede = (...ps) => ps.some(p => tienePermiso(req.usuario.rol, p));
+    const [fact, dif] = await Promise.all([
+      puede(P.RNDC_OPERAR, P.RNDC_CONSULTAR, P.LIQUIDACION_VER) ? facturasDe(req.empresaId, lista.filter(v => v.estado === 'cumplido').map(v => v.remesa?.numero)) : null,
+      puede(P.LIQUIDACION_VER) ? diferenciasDe(req.empresaId, lista.map(v => v._id)) : null]);
+    for (const v of lista) {
+      if (fact && v.estado === 'cumplido' && v.remesa?.numero) v.facturaRndc = fact.get(v.remesa.numero) || { estado: 'sinConsultar', numero: '' };
+      const d = dif?.get(String(v._id)); if (d) v.diferenciasRndc = d;
+    }
+  }
   // Sin coincidencias la agregación no devuelve grupo: las sumas son cero
   const s = sumas ? (sumas[0] || { flete: 0, anticipo: 0, tarifa: 0 }) : null;
   res.json({ total, pagina, limite, viajes: lista.map(presentar),
@@ -189,6 +205,12 @@ async function conAuxiliar(req, viajes) {
   return viajes.map(v => ({ ...v, auxiliar: lineaLiquidacion(v, porId.get(String(v.tarifaRef?._id || v.tarifaRef)), { respaldo: respaldo.get(String(v.cliente?._id || v.cliente)) }).totalAuxiliarPagado }));
 }
 
+// Cruce de valores: manifiesto, cumplido y pago al conductor (solo lectura)
+r.get('/:id/cruce', permitir(P.LIQUIDACION_VER), async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ErrorHttp(400, 'Identificador inválido');
+  res.json(await cruceDe(req.empresaId, req.params.id));
+});
+
 // Próximo N° de registro (sin consumirlo), para mostrarlo en el formulario
 r.get('/siguiente-numero', permitir(P.VIAJES_VER), async (req, res) => res.json({ numero: await proximo(req.empresaId, 'viaje') }));
 
@@ -198,9 +220,9 @@ async function sumasConductor(req, filtro) {
   if (!viajes.length) return { auxiliar: 0, retefuente: 0, fopat: 0 };
   const [reglas, tarifas, vehiculos] = await Promise.all([reglasDe(req.empresaId),
     Tarifa.find(deEmpresa(req, { cliente: { $in: [...new Set(viajes.map(v => String(v.cliente)))] } })).lean(),
-    Vehiculo.find(deEmpresa(req, { placa: { $in: [...new Set(viajes.map(v => v.placa))] } })).select('placa pbv').lean()]);
+    Vehiculo.find(deEmpresa(req, { placa: { $in: [...new Set(viajes.map(v => v.placa))] } })).select('placa pbv aplicaFopat').lean()]);
   const porId = new Map(tarifas.map(t => [String(t._id), t])); const respaldo = respaldosAuxiliar(tarifas);
-  const pbv = new Map(vehiculos.map(v => [v.placa, v.pbv]));
+  const pbv = new Map(vehiculos.map(v => [v.placa, liq.pbvParaFopat(v)]));
   const t = { auxiliar: 0, retefuente: 0, fopat: 0 };
   for (const v of viajes) {
     const flete = Number(v.flete) || 0;

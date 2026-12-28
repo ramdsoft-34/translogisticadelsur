@@ -886,6 +886,10 @@ const CONSULTAS = {
   manifiesto:{ tipo: 3, proceso: 4, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'FECHAEXPEDICIONMANIFIESTO', 'CODMUNICIPIOORIGENMANIFIESTO', 'CODMUNICIPIODESTINOMANIFIESTO', 'NUMIDTITULARMANIFIESTO', 'NUMPLACA', 'NUMIDCONDUCTOR', 'VALORFLETEPACTADOVIAJE'] },
   cumplidoRemesa:    { tipo: 3, proceso: 5, campos: ['INGRESOID', 'FECHAING', 'CONSECUTIVOREMESA', 'TIPOCUMPLIDOREMESA', 'CANTIDADCARGADA', 'CANTIDADENTREGADA'] },
   cumplidoManifiesto:{ tipo: 3, proceso: 6, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'TIPOCUMPLIDOMANIFIESTO', 'VALORADICIONALFLETE', 'VALORDESCUENTOFLETE'] },
+  // Valores en dinero del manifiesto y de su cumplido (comprobado en el RNDC real el 28/12/2026). Los usa valoresRndc.js
+  valoresManifiesto: { tipo: 3, proceso: 4, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'VALORFLETEPACTADOVIAJE', 'VALORANTICIPOMANIFIESTO', 'RETENCIONFUENTEMANIFIESTO', 'RETENCIONICAMANIFIESTOCARGA', 'RETENCIONFOPAT'] },
+  valoresCumplido: { tipo: 3, proceso: 6, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'VALORADICIONALHORASCARGUE', 'VALORADICIONALHORASDESCARGUE', 'VALORADICIONALFLETE', 'VALORDESCUENTOFLETE',
+    'VALORSOBREANTICIPO', 'RETENCIONFOPAT', 'MOTIVOVALORADICIONAL', 'MOTIVOVALORDESCUENTOMANIFIESTO', 'ESTADO'] },
   // Factura de cada remesa cumplida (comprobado en el RNDC real el 28/12/2026): «FV123» si ya está registrada; «.» o «NO» si no
   facturaRemesa: { tipo: 3, proceso: 5, campos: ['INGRESOID', 'FECHAING', 'CONSECUTIVOREMESA', 'FACTURAELECTRONICA', 'ESTADO', 'FECHASALIDADESCARGUE', 'FECHAENTRADADESCARGUE'] },
   generadorRemesa: { tipo: 3, proceso: 3, campos: ['INGRESOID', 'CONSECUTIVOREMESA', 'CODTIPOIDPROPIETARIO', 'NUMIDPROPIETARIO'] },
@@ -899,11 +903,11 @@ const CONSULTAS = {
 const FILTROS = {
   tercero: ['CODTIPOIDTERCERO', 'NUMIDTERCERO'], vehiculo: ['NUMPLACA'], remesa: ['CONSECUTIVOREMESA', 'INGRESOID'],
   manifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID', 'NUMPLACA'], cumplidoRemesa: ['CONSECUTIVOREMESA', 'INGRESOID'],
-  cumplidoManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'], facturaRemesa: ['CONSECUTIVOREMESA'], generadorRemesa: ['CONSECUTIVOREMESA'], rna: ['PLACA'],
+  cumplidoManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'], valoresManifiesto: ['NUMMANIFIESTOCARGA'], valoresCumplido: ['NUMMANIFIESTOCARGA'], facturaRemesa: ['CONSECUTIVOREMESA'], generadorRemesa: ['CONSECUTIVOREMESA'], rna: ['PLACA'],
   anulacionRemesa: ['CONSECUTIVOREMESA', 'INGRESOID'], anulacionManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'],
 };
-// Las usan solo el control de facturas (facturasRemesa.js) y la validación previa (rna.js), no la pantalla de consultas
-export const TIPOS_CONSULTA = Object.keys(CONSULTAS).filter(k => !['facturaRemesa', 'generadorRemesa', 'rna'].includes(k));
+// Las usan solo el control de facturas (facturasRemesa.js), el cruce de valores (valoresRndc.js) y la validación previa (rna.js), no la pantalla de consultas
+export const TIPOS_CONSULTA = Object.keys(CONSULTAS).filter(k => !['facturaRemesa', 'generadorRemesa', 'rna', 'valoresManifiesto', 'valoresCumplido'].includes(k));
 
 // ── Traer maestros desde el RNDC ────────────────────────────────────────────
 // Consulta el RNDC y crea o actualiza el tercero/vehículo de la empresa con esos

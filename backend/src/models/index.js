@@ -438,6 +438,13 @@ const viajeSchema = new Schema({
     fecha, resultado: { type: String, enum: ['', 'cumplido', 'parcial', 'pendiente', 'anulado'], default: '' },
     alerta: str(),                      // diferencia que debe revisar una persona (no cambia nada por sí sola)
   },
+  // Valores en dinero leídos del RNDC para cruzarlos con el pago al conductor (services/rndc/valoresRndc.js)
+  valoresRndc: { type: new Schema({
+    manifiesto: { type: new Schema({ numero: str(), radicado: str(), leidoEn: fecha, flete: Number, anticipo: Number, retefuente: Number, ica: Number, fopat: Number }, { _id: false }), default: undefined },
+    cumplido: { type: new Schema({ numero: str(), radicado: str(), leidoEn: fecha, adicionalCargue: Number, adicionalDescargue: Number, adicionalFlete: Number, descuento: Number, sobreanticipo: Number,
+      fopat: Number, motivoAdicional: str(), motivoDescuento: str() }, { _id: false }), default: undefined },
+    intentos: { type: Schema.Types.Mixed, default: undefined },
+  }, { _id: false }), default: undefined },
   liquidacion: { type: Schema.Types.ObjectId, ref: 'Liquidacion', default: null },
   manifiestoReemplazado: str(),
   // Número anulado de cada documento: mientras el reemplazo no sea aceptado, se expide con ese número + la marca

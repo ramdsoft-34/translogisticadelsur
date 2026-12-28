@@ -28,7 +28,7 @@ export function crearSimulador() {
     const c = new Date(Date.now() - 5 * 3600000).toISOString();   // hora de Colombia
     estado.datosCumplido.set(k, { NUMNITEMPRESATRANSPORTE: nit, ingresoid: datos.ingresoid || ++radicado,
       fechaing: `${c.slice(8, 10)}/${c.slice(5, 7)}/${c.slice(0, 4)} ${c.slice(11, 19)}`,
-      ...(k.startsWith('CR') ? { CONSECUTIVOREMESA: numero, TIPOCUMPLIDOREMESA: 'C' } : { NUMMANIFIESTOCARGA: numero, TIPOCUMPLIDOMANIFIESTO: 'C' }), ...datos });
+      ...(k.startsWith('CR') ? { CONSECUTIVOREMESA: numero, TIPOCUMPLIDOREMESA: 'C' } : { NUMMANIFIESTOCARGA: numero, TIPOCUMPLIDOMANIFIESTO: 'C', ESTADO: 'AC' }), ...datos });
   }
   const vigentes = (prefijo) => [...estado.cumplidos].filter(k => k.startsWith(prefijo)).map(k => { if (!estado.datosCumplido.has(k)) cumplir(k); return estado.datosCumplido.get(k); });
   // Anulación con los datos que devuelven las consultas 9 y 32 (k: «R|nit|número» o «M|nit|número»)
@@ -143,7 +143,7 @@ export function crearSimulador() {
       : proceso === 5 ? vigentes('CR|') : proceso === 6 ? vigentes('CM|') : proceso === 9 ? anulaciones('R|') : proceso === 32 ? anulaciones('M|') : [];
     const rango = entre(xml, 'documentorango'); const ini = entre(rango, 'iniFECHAING').replace(/'/g, ''); const fin = entre(rango, 'finFECHAING').replace(/'/g, '');
     const docs = fuente.filter(d => Object.entries(filtros).every(([k, val]) => k === 'NUMNITEMPRESATRANSPORTE' ? d.NUMNITEMPRESATRANSPORTE === val : String(d[k] ?? d[k.toLowerCase()] ?? '') === val))
-      .filter(d => !ini || ![5, 6, 9, 32].includes(proceso) || (diaIngreso(d.fechaing) >= ini && diaIngreso(d.fechaing) < fin));   // el RNDC real no incluye el día final
+      .filter(d => !ini || ![4, 5, 6, 9, 32].includes(proceso) || (proceso === 4 && !d.fechaing) || (diaIngreso(d.fechaing) >= ini && diaIngreso(d.fechaing) < fin));   // el RNDC real no incluye el día final
     // Como el RNDC real cuando la consulta no trae nada
     if (!docs.length && [5, 6, 9, 32].includes(proceso)) return error('Error RNDC11: Documento no encontrado');
     const cuerpo = docs.map(d => `<documento>${campos.map(c => `<${c.toLowerCase()}>${esc(d[c] ?? d[c.toLowerCase()] ?? '')}</${c.toLowerCase()}>`).join('')}</documento>`).join('');

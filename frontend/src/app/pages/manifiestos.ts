@@ -23,13 +23,15 @@ import { leerArchivos } from '../shared/adjuntos';
 import { RevisionRndcVista, RevisionRndc, CorreccionRndc } from '../shared/revision-rndc';
 import { ErrorWhatsapp } from '../shared/error-whatsapp';
 import { PdfLienzo, pdfEnLienzo } from '../shared/pdf-lienzo';
+import { CruceFinanciero, DiferenciaRndc, textoDiferencias } from '../shared/cruce-financiero';
 
 type Pestana = 'pendientes' | 'anulados' | 'manifestados' | 'cumplidos' | 'soporte' | 'correos' | 'historial';
 type PestanaViajes = 'pendientes' | 'anulados' | 'manifestados' | 'cumplidos' | 'soporte';
 interface SemaforoRndc { expedidos: number; pendientes: number; vencidos: number; porVencer: number; porcentaje: number; cupo: number; limite: number;
   nivel: NivelCupo; dias: number; plazo: number; facturas?: FacturasRndc }
 type NivelCupo = 'verde' | 'amarillo' | 'rojo';
-interface FacturasRndc { cumplidas: number; sinFactura: number; vencidas: number; recientes: number; porVencer: number; porcentaje: number; cupo: number; limite: number;
+type FiltroFactura = '' | 'con' | 'sin' | 'vencida' | 'sinConsultar';
+interface FacturasRndc { enCumplidos?: number; cumplidas: number; sinFactura: number; vencidas: number; recientes: number; porVencer: number; porcentaje: number; cupo: number; limite: number;
   nivel: NivelCupo; dias: number; plazo: number; consultado: string | null; error: string; actualizando: boolean; claveGuardada: boolean }
 interface RemesaSinFactura { remesa: string; radicado: string; cliente: string; entrega: string; atraso: number; estado: 'vencida' | 'porVencer' | 'enPlazo' }
 type PeriodoM = 'todos' | 'hoy' | 'ayer' | 'semana' | 'mes' | 'rango';
@@ -48,7 +50,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
 
 @Component({
   selector: 'app-manifiestos',
-  imports: [FormsModule, Modal, Icono, Moneda, Paginador, ExpedirRndc, SelectorMunicipio, BuscarTercero, Confirmar, RevisionRndcVista, ErrorWhatsapp, PdfLienzo, ...FORMATOS],
+  imports: [FormsModule, Modal, Icono, Moneda, Paginador, ExpedirRndc, SelectorMunicipio, BuscarTercero, Confirmar, RevisionRndcVista, ErrorWhatsapp, PdfLienzo, CruceFinanciero, ...FORMATOS],
   template: `
     <div class="pagina-cab">
       <div><h1>{{ titulo() }}</h1><p class="sutil">{{ descripcion() }}</p></div>
@@ -128,7 +130,12 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                       <p>{{ x.vencidas }} de {{ x.cupo }} cupos usados ({{ x.cumplidas }} cumplidas en {{ x.dias }} días)</p>
                       <p>{{ x.recientes }} de los últimos {{ x.dias }} días · {{ x.porVencer }} {{ x.porVencer === 1 ? 'vence' : 'vencen' }} pronto</p>
                       @if (x.nivel !== 'verde') { <p class="cupo-aviso {{ x.nivel }}">{{ x.porcentaje > x.limite ? 'Sobre el límite' : nombreNivel[x.nivel] }}: el RNDC puede frenar la expedición (MAN025).</p> }
-                      @if (x.sinFactura) { <div class="cupo-filtros"><button type="button" (click)="verSinFactura()">Ver sin factura ({{ x.sinFactura }})</button></div> }
+                      @if (x.sinFactura || facturaFiltro() === 'sin') {
+                        <div class="cupo-filtros">
+                          @if (x.enCumplidos || facturaFiltro() === 'sin') {
+                            <button type="button" [class.activo]="facturaFiltro() === 'sin'" [attr.aria-pressed]="facturaFiltro() === 'sin'" (click)="verCumplidosSinFactura()">Ver en Cumplidos ({{ x.enCumplidos || 0 }})</button> }
+                          @if (x.sinFactura) { <button type="button" (click)="verSinFactura()" title="Todas las remesas pendientes, también las expedidas fuera de la plataforma. Se puede descargar en Excel">Lista completa ({{ x.sinFactura }})</button> }
+                        </div> }
                     } @else { <div class="cupo-linea"><span>Remesas sin factura (MAN025)</span><em>{{ x.actualizando ? 'Consultando el RNDC…' : 'Sin consultar' }}</em></div> }
                     @if (x.actualizando && x.consultado) { <p class="cupo-pie">Consultando el RNDC…</p> }
                     @else if (!x.claveGuardada) { <p class="cupo-pie">Guarde la contraseña del RNDC en Configuración para consultarlas.</p> }
@@ -193,9 +200,14 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
         <div class="campo"><label for="m-est">Estado</label>
           <select id="m-est" [ngModel]="estadoFiltro()" (ngModelChange)="estadoFiltro.set($event); cargar()" [disabled]="estadosPestana().length <= 1">
             @for (e of estadosPestana(); track e[0]) { <option [value]="e[0]">{{ e[1] }}</option> }</select></div>
+        @if (pestana() === 'cumplidos' && puedeVerSemaforo) {
+          <div class="campo"><label for="m-fac">Factura</label>
+            <select id="m-fac" [ngModel]="facturaFiltro()" (ngModelChange)="facturaFiltro.set($event); cargar()">
+              <option value="">Todas</option><option value="con">Con factura</option><option value="sin">Sin factura</option><option value="vencida">Sin factura, plazo vencido</option><option value="sinConsultar">Sin consultar</option></select></div>
+        }
         <div class="campo crece"><label for="m-q">Buscar</label>
           <input id="m-q" type="search" placeholder="Placa, destino, remesa o manifiesto" [(ngModel)]="filtro.q" (keyup.enter)="cargar()" (search)="cargar()" /></div>
-        @if (periodo() !== 'todos' || filtro.cliente || filtro.q || estadoFiltro() || plazo()) { <button type="button" class="pequeno texto" (click)="limpiarFiltros()">Quitar filtros</button> }
+        @if (periodo() !== 'todos' || filtro.cliente || filtro.q || estadoFiltro() || plazo() || facturaFiltro()) { <button type="button" class="pequeno texto" (click)="limpiarFiltros()">Quitar filtros</button> }
       } @else {
         @if (pestana() === 'historial') {
           <div class="campo"><label for="m-res">Resultado</label>
@@ -298,6 +310,8 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                   @if (v.manifiesto.radicado && v.manifiesto.estado === 'aceptado') { <br /><span class="sutil">Rad. {{ v.manifiesto.radicado }}</span> }
                   @if (pestana() === 'anulados' && $any(v).manifiesto.estado === 'anulado' && $any(v).manifiesto.mensaje) { <div class="sutil">{{ $any(v).manifiesto.mensaje }}</div> }
                   @if (pestana() === 'cumplidos' || pestana() === 'manifestados') {
+                    @if (pestana() === 'cumplidos' && facturaDe(v); as fa) { <div><span class="chip sin-punto {{ claseFactura[fa.estado] }}" [title]="tituloFactura[fa.estado]">{{ fa.numero || textoFactura[fa.estado] }}</span></div> }
+                    @if (diferenciasDe(v); as d) { <div><button type="button" class="chip-boton" (click)="cruceViaje.set(v._id)" [title]="'No coincide con lo que se paga · ' + textoDiferencias(d)"><span class="chip alerta">Valores distintos</span></button></div> }
                     @if (pestana() === 'cumplidos' && $any(v).cumplidoManifiesto?.radicado) { <div class="sutil">Cumplido rad. {{ v.cumplidoManifiesto.radicado }}{{ v.cumplidoManifiesto.origen === 'portal' ? ' · en el portal' : '' }}</div> }
                     @if (pestana() === 'manifestados' && $any(v).cumplidoRemesa?.estado === 'aceptado') { <div><span class="chip alerta sin-punto" [title]="'Radicado ' + v.cumplidoRemesa.radicado + ': falta el cumplido del manifiesto'">Remesa ya cumplida</span></div> }
                     @if (v.consultaCumplido?.fecha; as cf) { <div class="sutil verificado" title="Última vez que se consultó este manifiesto en el RNDC">Verificado en RNDC<br /><app-fecha-hora [fecha]="cf" /></div> }
@@ -365,6 +379,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                             <button class="pequeno" (click)="verificarRndc(v)" [disabled]="verificandoRndc().has(v._id)" title="Consulta en el RNDC si este manifiesto ya está cumplido (no envía nada)">
                               <app-icono nombre="buscar" [tam]="15" />{{ verificandoRndc().has(v._id) ? 'Consultando…' : 'Verificar en RNDC' }}</button>
                           }
+                          @if (puedeVerCruce) { <button class="pequeno" (click)="cruceViaje.set(v._id)" title="Compara los valores del manifiesto con el pago al conductor"><app-icono nombre="dinero" [tam]="15" />Cruce de valores</button> }
                           <div class="fila-acciones">
                             <button class="pequeno primario" (click)="abrirCumplido(v)">Cumplir</button>
                             <button class="pequeno peligro" (click)="abrirAnular(v)">Anular</button>
@@ -424,6 +439,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                             <button class="pequeno" (click)="verificarRndc(v)" [disabled]="verificandoRndc().has(v._id)" title="Consulta en el RNDC si este manifiesto ya está cumplido (no envía nada)">
                               <app-icono nombre="buscar" [tam]="15" />{{ verificandoRndc().has(v._id) ? 'Consultando…' : 'Verificar en RNDC' }}</button>
                           }
+                          @if (puedeVerCruce) { <button class="pequeno" (click)="cruceViaje.set(v._id)" title="Compara los valores del manifiesto, del cumplido y del pago al conductor"><app-icono nombre="dinero" [tam]="15" />Cruce de valores</button> }
                           <button class="pequeno peligro" (click)="abrirAnular(v)">Anular cumplido</button>
                         </div>
                       }
@@ -463,6 +479,8 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
     }
 
     <!-- Cumplido y anulación del soporte interno -->
+    <app-cruce-financiero [viaje]="cruceViaje()" (cerrar)="cruceViaje.set(null)" (leido)="listaViajes.refrescar()" />
+
     <app-modal titulo="Remesas sin factura en el RNDC" [abierto]="!!sinFactura()" (cerrar)="sinFactura.set(null)" [ancho]="true">
       @if (sinFactura(); as filas) {
         <div class="sf-barra">
@@ -778,7 +796,7 @@ export class Manifiestos {
   // Listas por páginas desde el servidor: viajes de la pestaña, envíos al RNDC y correos.
   // Los filtros se conservan al cambiar de página; al filtrar se vuelve a la primera.
   readonly listaViajes = new ListaServidor<Viaje>({
-    pedir: (p) => this.api.get<any>('/viajes', { ...FILTROS[this.pestana() as PestanaViajes], ...this.filtrosViajes(), historico: 0, ...this.filtroSoporte(), ...p }),
+    pedir: (p) => this.api.get<any>('/viajes', { ...FILTROS[this.pestana() as PestanaViajes], ...this.filtrosViajes(), historico: 0, ...this.filtroSoporte(), extras: ['manifestados', 'cumplidos'].includes(this.pestana()) ? 1 : '', ...p }),
     items: (r) => r.viajes,
     alCargar: (r) => { this.cargarCorreos(r.viajes); if (this.pestana() === 'pendientes') this.revisar(r.viajes); },
     alError: (e) => this.avisos.error(e),
@@ -838,9 +856,10 @@ export class Manifiestos {
     const e = this.estadoFiltro();
     if (e && ['pendientes', 'anulados'].includes(this.pestana())) f['estado'] = e;
     if (this.plazo() && this.pestana() === 'manifestados') f['plazoRndc'] = this.plazo();
+    if (this.facturaFiltro() && this.pestana() === 'cumplidos') f['factura'] = this.facturaFiltro();
     return f;
   }
-  limpiarFiltros() { this.filtro = { desde: '', hasta: '', cliente: '', q: '' }; this.periodo.set('todos'); this.estadoFiltro.set(''); this.soporteEstado.set(''); this.plazo.set(''); this.cargar(); }
+  limpiarFiltros() { this.filtro = { desde: '', hasta: '', cliente: '', q: '' }; this.periodo.set('todos'); this.estadoFiltro.set(''); this.soporteEstado.set(''); this.plazo.set(''); this.facturaFiltro.set(''); this.cargar(); }
 
   // ── Periodo (como en Viajes). «Todos» es el inicial: lo pendiente de días anteriores no se esconde ──
   readonly periodos: [PeriodoM, string][] = [['todos', 'Todos'], ['hoy', 'Hoy'], ['ayer', 'Ayer'], ['semana', '7 días'], ['mes', 'Este mes'], ['rango', 'Rango']];
@@ -952,7 +971,7 @@ export class Manifiestos {
   }
 
   ir(p: Pestana) {
-    this.pestana.set(p); this.seleccion.set(new Set()); this.texto.set(''); this.buscarTexto.cancelar(); this.estadoFiltro.set(''); this.soporteEstado.set(''); this.plazo.set('');
+    this.pestana.set(p); this.seleccion.set(new Set()); this.texto.set(''); this.buscarTexto.cancelar(); this.estadoFiltro.set(''); this.soporteEstado.set(''); this.plazo.set(''); this.facturaFiltro.set('');
     this.listaViajes.limpiar(); this.listaHist.limpiar(); this.listaCorreos.limpiar();
     this.cargar();
   }
@@ -1029,8 +1048,28 @@ export class Manifiestos {
     this.cupoAbierto.set(false);
     this.filtro = { desde: '', hasta: '', cliente: '', q: '' }; this.periodo.set('todos');
     this.pestana.set('manifestados'); this.seleccion.set(new Set()); this.estadoFiltro.set(''); this.soporteEstado.set('');
-    this.plazo.set(nuevo); this.listaViajes.limpiar(); this.cargar();
+    this.plazo.set(nuevo); this.facturaFiltro.set(''); this.listaViajes.limpiar(); this.cargar();
   }
+  // Factura de la remesa en «Cumplidos» (la lee el servidor del RNDC una vez al día)
+  readonly facturaFiltro = signal<FiltroFactura>('');
+  readonly textoFactura = { con: 'Con factura', sin: 'Sin factura', vencida: 'Sin factura', sinConsultar: 'Factura sin leer' };
+  readonly claseFactura = { con: 'ok', sin: 'alerta', vencida: 'error', sinConsultar: '' };
+  readonly tituloFactura = { con: 'Factura registrada en el RNDC para esta remesa', sin: 'La remesa todavía no tiene factura en el RNDC',
+    vencida: 'Sin factura y ya pasaron los 5 días hábiles: cuenta para el MAN025', sinConsultar: 'La factura de esta remesa aún no se ha leído del RNDC' };
+  facturaDe(v: Viaje) { return ((v as any).facturaRndc || null) as { estado: 'con' | 'sin' | 'vencida' | 'sinConsultar'; numero: string } | null; }
+  // Segunda barra del «Cupo RNDC»: abre «Cumplidos» con las que no tienen factura (otro clic la quita)
+  verCumplidosSinFactura() {
+    const nuevo: FiltroFactura = this.facturaFiltro() === 'sin' ? '' : 'sin';
+    this.cupoAbierto.set(false);
+    this.filtro = { desde: '', hasta: '', cliente: '', q: '' }; this.periodo.set('todos');
+    this.pestana.set('cumplidos'); this.seleccion.set(new Set()); this.estadoFiltro.set(''); this.soporteEstado.set(''); this.plazo.set('');
+    this.facturaFiltro.set(nuevo); this.listaViajes.limpiar(); this.cargar();
+  }
+  // Cruce de valores entre el manifiesto, el cumplido y el pago al conductor
+  readonly puedeVerCruce = this.auth.tiene(P.LIQUIDACION_VER);
+  readonly cruceViaje = signal<string | null>(null);
+  readonly textoDiferencias = textoDiferencias;
+  diferenciasDe(v: Viaje) { return ((v as any).diferenciasRndc || null) as DiferenciaRndc[] | null; }
 
   // Seguros por anular (alerta arriba de las pestañas)
   readonly seguros = signal<any[]>([]);

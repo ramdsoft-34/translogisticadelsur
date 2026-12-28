@@ -8,7 +8,7 @@ import { ErrorHttp } from '../../middleware/auth.js';
 import { fmtFecha, txt, soloDigitos } from '../../utils/texto.js';
 import { lugarRndc } from '../../utils/lugares.js';
 import { idCliente } from '../rndc/documentos.js';
-import { fopat, retefuente } from './liquidacionConductor.js';
+import { fopat, pbvParaFopat, retefuente } from './liquidacionConductor.js';
 import { reglasDe } from './reglas.js';
 import { nombreCompleto } from '../../utils/nombres.js';
 import { aplicarEncabezadoSeguro } from './pdfSeguro.js';
@@ -48,7 +48,7 @@ export async function soporteInterno(empresa, viajeId, { asignar = true, reempla
   const cond = v.conductor;
   const flete = Math.round(v.flete || 0); const anticipo = Math.round(v.anticipo || 0);
   const reglas = await reglasDe(empresa._id);
-  const rete = retefuente(flete, reglas); const fp = fopat(flete, veh?.pbv, v.destino, reglas);
+  const rete = retefuente(flete, reglas); const fp = fopat(flete, pbvParaFopat(veh), v.destino, reglas);
   const neto = flete - rete - fp;
   const origen = (await lugar(v.codOrigen || empresa.rndc?.codOrigen)) || 'PASTO NARINO';
   const destino = (await lugar(v.codDestino)) || txt(v.destino).replace(/\s+\d+([.,]\d+)?$/, '').toUpperCase();

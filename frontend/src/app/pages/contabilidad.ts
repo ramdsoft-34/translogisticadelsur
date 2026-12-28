@@ -289,9 +289,9 @@ const lineaVacia = () => ({ cuenta: '', debito: null as number | null, credito: 
         <div class="tabla-caja"><table class="tabla-movil">
           <thead><tr><th>Liquidación</th><th>Fecha</th><th>Conductor</th><th>Placa</th><th class="num">Neto</th><th class="num">Pagado</th><th class="num">Saldo</th><th></th></tr></thead>
           <tbody>@for (l of pagPagos.items(); track l.numero) {
-            <tr><td data-etiqueta="Liquidación"><strong>{{ l.numero }}</strong></td><td data-etiqueta="Fecha">{{ l.fecha | dia }}</td><td data-etiqueta="Conductor">{{ l.conductor }}</td><td data-etiqueta="Placa">{{ l.placa }}</td>
+            <tr><td data-etiqueta="Liquidación"><strong>{{ l.numero }}</strong>@if (l.sinCumplir?.length) { <br /><span class="chip alerta" [title]="l.sinCumplir.join('\n')">{{ l.sinCumplir.length }} sin cumplir en el RNDC</span> }</td><td data-etiqueta="Fecha">{{ l.fecha | dia }}</td><td data-etiqueta="Conductor">{{ l.conductor }}</td><td data-etiqueta="Placa">{{ l.placa }}</td>
               <td data-etiqueta="Neto" class="num">{{ l.neto | pesos }}</td><td data-etiqueta="Pagado" class="num">{{ l.pagado | pesos }}</td><td data-etiqueta="Saldo" class="num"><strong>{{ l.saldo | pesos }}</strong></td>
-              <td>@if (puedeGestionar) { <button class="pequeno primario" (click)="abrir('pago', { liquidacion: l.numero, valor: l.saldo })">Registrar pago</button> }</td></tr>
+              <td>@if (puedeGestionar) { <button class="pequeno primario" (click)="abrir('pago', { liquidacion: l.numero, valor: l.saldo, sinCumplir: l.sinCumplir || [], motivo: '' })">Registrar pago</button> }</td></tr>
           } @empty { <tr><td colspan="8" class="vacio">No hay pagos pendientes a conductores</td></tr> }</tbody></table>
           <app-paginador [total]="pagPagos.total()" [pagina]="pagPagos.pagina()" [porPagina]="pagPagos.porPagina()" unidad="liquidaciones" (cambio)="pagPagos.ir($event)" /></div>
       }
@@ -492,6 +492,14 @@ const lineaVacia = () => ({ cuenta: '', debito: null as number | null, credito: 
               <div class="campo"><label for="fc-k">Recibe en</label><select id="fc-k" name="k" [(ngModel)]="fm.cuenta"><option value="1110">1110 Bancos</option><option value="1105">1105 Caja</option></select></div>
             }
             @case ('pago') {
+              @if (fm.sinCumplir?.length) {
+                <div class="mensaje alerta" role="alert" style="grid-column:1/-1"><strong>Hay {{ fm.sinCumplir.length === 1 ? 'un viaje' : fm.sinCumplir.length + ' viajes' }} sin cumplir en el RNDC</strong>
+                  <ul style="margin:6px 0 0;padding-left:18px">@for (x of fm.sinCumplir; track x) { <li>{{ x }}</li> }</ul>
+                  <p style="margin:8px 0 0">{{ esAdmin ? 'Cúmplalos primero, o autorice el pago con el motivo: queda registrado en la auditoría con su usuario.' : 'El saldo se puede pagar cuando estén cumplidos. Solo el administrador puede autorizar una excepción.' }}</p></div>
+                @if (esAdmin) {
+                  <div class="campo" style="grid-column:1/-1"><label for="fp-m">Motivo de la autorización</label><textarea id="fp-m" name="motivo" rows="2" minlength="10" maxlength="300" required [(ngModel)]="fm.motivo" placeholder="Por qué se paga antes de cumplir (mínimo 10 caracteres)"></textarea></div>
+                }
+              }
               <div class="campo"><label for="fp-v">Valor pagado ({{ fm.liquidacion }})</label><div class="moneda"><input id="fp-v" moneda name="v" [(ngModel)]="fm.valor" required /></div></div>
               <div class="campo"><label for="fp-f">Fecha</label><input id="fp-f" type="date" name="f" [(ngModel)]="fm.fecha" /></div>
               <div class="campo"><label for="fp-k">Paga desde</label><select id="fp-k" name="k" [(ngModel)]="fm.cuenta"><option value="1110">1110 Bancos</option><option value="1105">1105 Caja</option></select></div>
@@ -550,7 +558,7 @@ const lineaVacia = () => ({ cuenta: '', debito: null as number | null, credito: 
         </form>
       }
       <ng-container pie><button type="button" (click)="form.set(null)">Cancelar</button>
-        <button class="primario" type="submit" form="form-cont" [disabled]="trabajando() || (form()?.tipo === 'manual' && !manualValido())">Guardar</button></ng-container>
+        <button class="primario" type="submit" form="form-cont" [disabled]="trabajando() || (form()?.tipo === 'manual' && !manualValido()) || pagoBloqueado()">{{ form()?.sinCumplir?.length && esAdmin ? 'Autorizar y pagar' : 'Guardar' }}</button></ng-container>
     </app-modal>`,
   styles: [`
     :host { --t: var(--primario-borde); --t-fondo: var(--primario-claro); --t-texto: var(--primario-texto); }
@@ -702,6 +710,9 @@ export class Contabilidad {
   private avisos = inject(Avisos);
   private router = inject(Router);
   readonly puedeGestionar = this.auth.tiene(P.CONTABILIDAD_GESTIONAR);
+  // Pagar con manifiestos sin cumplir en el RNDC: solo el administrador (el servidor también lo exige)
+  readonly esAdmin = this.auth.usuario()?.rol === 'admin';
+  pagoBloqueado() { const f = this.form(); return f?.tipo === 'pago' && !!f.sinCumplir?.length && (!this.esAdmin || String(f.motivo || '').trim().length < 10); }
   readonly anulables = ANULABLES;
   readonly modulos = MODULOS;
   readonly informes = INFORMES;
@@ -898,7 +909,8 @@ export class Contabilidad {
         ...(this.viajesFactura().length ? { viajes: this.seleccionados().map(v => v._id) } : {}) }],
       cobro: ['/gestion/contabilidad/cobros', { factura: f.factura, valor: f.valor, fecha: f.fecha, cuenta: f.cuenta }],
       nota: [`/gestion/contabilidad/facturas/${f.factura}/notas`, { tipo: f.tipoNota, valor: f.valor, motivo: f.motivo, fecha: f.fecha, cude: f.cude || '' }],
-      pago: ['/gestion/contabilidad/pagos', { liquidacion: f.liquidacion, valor: f.valor, fecha: f.fecha, cuenta: f.cuenta }],
+      pago: ['/gestion/contabilidad/pagos', { liquidacion: f.liquidacion, valor: f.valor, fecha: f.fecha, cuenta: f.cuenta,
+        ...(f.sinCumplir?.length && this.esAdmin ? { autorizar: { motivo: String(f.motivo || '').trim() } } : {}) }],
       gasto: ['/gestion/contabilidad/gastos', { fecha: f.fecha, cuenta: f.cuenta, concepto: f.concepto, valor: f.valor, tercero: f.tercero, formaPago: f.formaPago, placa: String(f.placa || '').trim().toUpperCase() }],
       manual: ['/gestion/contabilidad/asientos', { fecha: f.fecha, concepto: f.concepto, centroCosto: f.centroCosto, documento: f.documento, terceroDoc: f.terceroDoc, tercero: f.tercero,
         lineas: this.lineasManual().filter(l => l.cuenta).map(l => ({ cuenta: String(l.cuenta).trim(), debito: Number(l.debito) || 0, credito: Number(l.credito) || 0 })) }],

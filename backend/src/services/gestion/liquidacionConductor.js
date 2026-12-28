@@ -1,7 +1,7 @@
 // Liquidación del conductor (pago por conductor, o por placa y empresa, en un periodo). Reglas de la
 // plantilla, con porcentajes y destinos configurables por empresa (ver reglas.js):
 //   Retefuente: 1 % del flete a todos los viajes.
-//   FOPAT: 0,1 % del flete solo si el PBV del vehículo supera 10.500 kg y el destino no es Pasto.
+//   FOPAT: 0,1 % del flete solo si el PBV del vehículo supera 10.500 kg (o está marcado «aplica FOPAT») y el destino no es Pasto.
 //   Anticipo reconocido (RN-05): si el anticipo es mayor o igual al flete y el destino es Pasto,
 //     Mayorista o Popayán, cuenta como 0.
 //   Neto (RN-06) = flete + auxiliar pendiente − anticipo reconocido − retefuente − FOPAT − préstamos.
@@ -21,6 +21,8 @@ export const esPasto = (destino) => /pasto/i.test(String(destino || ''));
 export const retefuente = (flete, reglas = REGLAS_BASE) => Math.round(flete * (Number(reglas.retefuenteConductorPct) || 0) / 100);
 export const fopat = (flete, pbv, destino, reglas = REGLAS_BASE) => (Number(pbv) > Number(reglas.pbvFopat) && !destinoEn(destino, reglas.ciudadesSinFopat)
   ? Math.round(flete * (Number(reglas.fopatPct) || 0) / 100) : 0);
+// PBV con el que se decide la FOPAT, igual que en el manifiesto: un vehículo marcado «aplica FOPAT» la lleva aunque no tenga PBV escrito
+export const pbvParaFopat = (vehiculo) => (vehiculo?.aplicaFopat === true ? Infinity : vehiculo?.pbv);
 export const anticipoReconocido = (anticipo, flete, destino, reglas = REGLAS_BASE) =>
   (anticipo > 0 && anticipo >= flete && destinoEn(destino, reglas.ciudadesAnticipoCero) ? 0 : anticipo);
 const nombre = (t) => (t ? nombreCompleto(t) : '');
@@ -42,7 +44,7 @@ export async function calcular(empresaId, { desde, hasta, q = '', placa = '', co
   if (conductor) f.conductor = conductor;
   const viajes = await Viaje.find(f).sort({ placa: 1, fecha: 1, numero: 1 })
     .populate([pob(empresaId, 'conductor', 'nombres apellido1 apellido2 numId'), pob(empresaId, 'cliente', 'nombre siglas')]).lean();
-  const pbv = new Map((await Vehiculo.find({ empresa: empresaId, placa: { $in: [...new Set(viajes.map(v => v.placa))] } }).select('placa pbv').lean()).map(v => [v.placa, v.pbv]));
+  const pbv = new Map((await Vehiculo.find({ empresa: empresaId, placa: { $in: [...new Set(viajes.map(v => v.placa))] } }).select('placa pbv aplicaFopat').lean()).map(v => [v.placa, pbvParaFopat(v)]));
   const tarifas = await Tarifa.find({ empresa: empresaId, cliente: { $in: [...new Set(viajes.map(v => String(v.cliente?._id || v.cliente)))] } }).lean();
   const porId = new Map(tarifas.map(t => [String(t._id), t]));
   const respaldo = respaldosAuxiliar(tarifas);

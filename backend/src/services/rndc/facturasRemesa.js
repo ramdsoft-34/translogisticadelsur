@@ -152,8 +152,25 @@ export async function resumen(empresa, ahora = new Date()) {
     Empresa.findById(empresa).select('rndc.facturas').lean(), claveRndc.estado(empresa),
   ]);
   const f = e?.rndc?.facturas || {};
-  return { cumplidas, sinFactura, vencidas, recientes, porVencer, ...semaforo(cumplidas, vencidas), dias: DIAS_VENTANA, plazo: PLAZO_HABILES,
+  // De las pendientes, las que tienen su viaje en la pestaña «Cumplidos» (las demás se expidieron fuera de la plataforma)
+  const enCumplidos = sinFactura ? await Viaje.countDocuments({ empresa, estado: 'cumplido', historico: { $ne: true }, ...(await filtroFactura(empresa, 'sin', ahora)) }) : 0;
+  return { enCumplidos, cumplidas, sinFactura, vencidas, recientes, porVencer, ...semaforo(cumplidas, vencidas), dias: DIAS_VENTANA, plazo: PLAZO_HABILES,
     consultado: f.ultima || null, error: f.error || '', actualizando: ocupadas.has(String(empresa)), claveGuardada: clave.guardada };
+}
+
+// Factura de unas remesas cumplidas: Map remesa → { estado: 'con' | 'sin' | 'vencida', numero }. La que no está no se ha consultado.
+export async function facturasDe(empresa, remesas, ahora = new Date()) {
+  const lista = remesas.filter(Boolean); if (!lista.length) return new Map();
+  const vence = corteHabiles(PLAZO_HABILES, ahora);
+  return new Map((await FacturaRemesaRndc.find({ empresa, vigente: true, remesa: { $in: lista } }).select('remesa factura sinFactura entrega').lean())
+    .map(x => [x.remesa, x.sinFactura ? { estado: x.entrega && x.entrega < vence ? 'vencida' : 'sin', numero: '' } : { estado: 'con', numero: x.factura }]));
+}
+// Condición para filtrar viajes por la factura de su remesa: 'con' | 'sin' (incluye las vencidas) | 'vencida' | 'sinConsultar'
+export async function filtroFactura(empresa, cual, ahora = new Date()) {
+  const f = { empresa, vigente: true, ...(cual === 'con' ? { sinFactura: false } : cual === 'sinConsultar' ? {} : { sinFactura: true }),
+    ...(cual === 'vencida' ? { entrega: { $lt: corteHabiles(PLAZO_HABILES, ahora) } } : {}) };
+  const remesas = await FacturaRemesaRndc.distinct('remesa', f);
+  return { 'remesa.numero': cual === 'sinConsultar' ? { $nin: remesas } : { $in: remesas } };
 }
 
 // De la más antigua a la más reciente

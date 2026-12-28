@@ -25,6 +25,7 @@ import { validarViaje } from '../services/rndc/rna.js';
 import { verificarViaje, verificarConsecutivos, verificacionVigente } from '../services/rndc/verificacion.js';
 import * as claveRndc from '../services/rndc/claveGuardada.js';
 import * as sinc from '../services/rndc/sincronizacion.js';
+import { leerValores } from '../services/rndc/valoresRndc.js';
 import { alertasCumplido } from '../services/alertasRndc.js';
 import * as facturasRemesa from '../services/rndc/facturasRemesa.js';
 import { libroExcel } from '../services/reportes/comun.js';
@@ -501,6 +502,13 @@ r.post('/viajes/:id/verificar-cumplido', operar, async (req, res) => {
     () => sinc.verificarCumplido(req.empresaId, req.params.id, d.clave, req.usuario._id, req));
 });
 r.get('/viajes/:id/verificar-cumplido/:trabajo', operar, avanceVerificacion('|cumplido'));
+
+// Panel «$»: lee del RNDC los valores del manifiesto y del cumplido de un viaje (solo consulta)
+r.post('/viajes/:id/valores', permitir(P.RNDC_OPERAR, P.RNDC_CONSULTAR), async (req, res) => {
+  const d = z.object({ clave }).parse(req.body);
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ErrorHttp(400, 'Identificador inválido');
+  res.json(await leerValores(req.empresaId, req.params.id, d.clave, req.usuario._id));
+});
 
 const configurar = permitir(P.CONFIG_GESTIONAR);
 r.get('/sincronizacion', configurar, async (req, res) => { res.json(await sinc.estadoSincronizacion(req.empresaId)); });

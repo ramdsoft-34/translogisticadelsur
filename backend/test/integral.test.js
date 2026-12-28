@@ -2004,6 +2004,9 @@ test('Gestión: préstamo, liquidación del conductor con descuento y contabilid
   assert.equal((await s.conta.get('/api/gestion/contabilidad/facturas?pagina=1&limite=5&buscar=zzz-no-existe')).body.total, 0);
   assert.ok(Array.isArray((await s.conta.get('/api/gestion/contabilidad/facturas')).body), 'sin página, la lista de siempre');
   assert.equal((await s.conta.post('/api/gestion/contabilidad/cobros', { factura: f.body.numero })).status, 200);
+  // Sin el manifiesto cumplido en el RNDC no se paga; cumplido, sí
+  assert.equal((await s.conta.post('/api/gestion/contabilidad/pagos', { liquidacion: L.numero })).status, 422);
+  await mongoose.connection.collection('viajes').updateOne({ _id: new mongoose.Types.ObjectId(String(v1.body._id)) }, { $set: { estado: 'cumplido' } });
   assert.equal((await s.conta.post('/api/gestion/contabilidad/pagos', { liquidacion: L.numero })).status, 200);
   assert.equal((await s.conta.get('/api/gestion/contabilidad/informes/cxp')).body.filas.length, 0, 'liquidación pagada');
   // Partida doble: activos = pasivos + patrimonio + resultado

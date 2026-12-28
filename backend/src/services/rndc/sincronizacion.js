@@ -316,6 +316,11 @@ export async function sincronizar(empresaId, { ahora = new Date() } = {}) {
     }
     await anotarPendientes(empresaId, desde, abiertos);
     await guardarEstado(empresaId, { alDia: ahora, ultima: new Date(), error: '', ultimoResultado: r });
+    // Valores del manifiesto y del cumplido para el cruce con el pago. Si falla, los cumplidos ya quedaron guardados
+    try { r.valores = await (await import('./valoresRndc.js')).completarValores(empresaId, clave, { ahora }); } catch (e) {
+      if (e instanceof RechazoClave) throw e;
+      console.warn(`Valores del RNDC (${empresaId}): ${e.message}`);
+    }
     if (r.cumplidos || r.parciales || r.anulados) publicar(empresaId, { recurso: 'viajes', ruta: '/rndc/sincronizacion', metodo: 'POST', origen: '' });
     return { desde, hasta: hoy, ...r };
   } catch (e) {

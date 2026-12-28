@@ -15,6 +15,7 @@ import { FORMATOS, hoyIso, inicioMesIso } from '../shared/formato';
 import { Confirmar } from '../shared/confirmar';
 import { BuscarTercero } from '../shared/buscar-tercero';
 import { VisorPdf } from '../shared/visor-pdf';
+import { CruceFinanciero, textoDiferencias } from '../shared/cruce-financiero';
 
 type Pestana = 'liquidar' | 'liquidaciones' | 'prestamos' | 'relacion';
 const isoLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -31,7 +32,7 @@ const quincena = () => {
 // Descuento de préstamos: las cuotas vencidas o el valor que se escoja. Dos liquidaciones por hoja al imprimir.
 @Component({
   selector: 'app-pago-conductores',
-  imports: [FormsModule, Icono, Modal, Moneda, Confirmar, BuscarTercero, VisorPdf, ...FORMATOS, Paginador],
+  imports: [FormsModule, Icono, Modal, Moneda, Confirmar, BuscarTercero, VisorPdf, CruceFinanciero, ...FORMATOS, Paginador],
   template: `
     <div class="pagina-cab"><div><h1>Pago a conductores</h1>
       <p class="sutil">Liquide lo que se le paga a cada conductor o placa: flete más auxiliar, menos el anticipo reconocido, la retefuente, el FOPAT y sus préstamos.</p></div></div>
@@ -99,7 +100,9 @@ const quincena = () => {
                   <tbody>@for (l of g.lineas; track l.viaje) {
                     <tr><td data-etiqueta="Elegir"><input type="checkbox" [checked]="sel().has(l.viaje)" (change)="alternar(l.viaje)" [attr.aria-label]="'Viaje ' + l.numero" /></td>
                       <td data-etiqueta="Fecha">{{ l.fecha | dia }}</td><td data-etiqueta="Placa">{{ l.placa }}</td><td data-etiqueta="Empresa">{{ l.empresa }}</td>
-                      <td data-etiqueta="Destino">{{ l.destino }}</td><td data-etiqueta="Manifiesto">{{ l.manifiesto }}</td>
+                      <td data-etiqueta="Destino">{{ l.destino }}</td><td data-etiqueta="Manifiesto">{{ l.manifiesto }}
+                        @if (l.sinCumplir) { <div><span class="chip alerta" [title]="'En el RNDC: ' + l.sinCumplir + '. Se puede liquidar, pero el saldo no se podrá pagar hasta cumplirlo.'">Sin cumplir en el RNDC</span></div> }
+                        @if (l.diferencias?.length) { <div><button type="button" class="texto pequeno" (click)="cruceViaje.set(l.viaje)" [title]="'No coincide con el RNDC · ' + textoDiferencias(l.diferencias)"><app-icono nombre="dinero" [tam]="14" />Valores distintos</button></div> }</td>
                       <td data-etiqueta="Flete" class="num">{{ l.flete | pesos }}</td><td data-etiqueta="Auxiliar" class="num">{{ l.auxiliar | pesos }}@if (l.auxiliar && l.auxiliarPagado) { <br /><small class="aux-pagado">Pagado</small> }</td>
                       <td data-etiqueta="Anticipo" class="num">@if (l.anticipoReconocido !== l.anticipo) { <s class="sutil" title="No se descuenta: pago completo en Pasto, Mayorista o Popayán">{{ l.anticipo | pesos }}</s><br /> }{{ l.anticipoReconocido | pesos }}</td>
                       <td data-etiqueta="Saldo" class="num"><strong>{{ (l.flete + (l.auxiliarPagado ? 0 : l.auxiliar) - l.anticipoReconocido) | pesos }}</strong></td></tr>
@@ -243,7 +246,9 @@ const quincena = () => {
         </form>
       }
       <ng-container pie><button type="button" (click)="abono.set(null)">Cancelar</button><button class="primario" type="submit" form="form-ab" [disabled]="trabajando()">Abonar</button></ng-container>
-    </app-modal>`,
+    </app-modal>
+
+    <app-cruce-financiero [viaje]="cruceViaje()" (cerrar)="cruceViaje.set(null)" (leido)="calcular()" />`,
   styles: [`
     .aux-pagado { color: var(--verde, #2E7D32); font-weight: 650; font-size: .78rem; }
     .cifras { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 0 0 14px; }
@@ -271,6 +276,8 @@ export class PagoConductores {
   private auth = inject(Auth);
   private avisos = inject(Avisos);
   readonly puedeGestionar = this.auth.tiene(P.LIQUIDACION_GESTIONAR);
+  readonly cruceViaje = signal<string | null>(null);
+  readonly textoDiferencias = textoDiferencias;
   readonly pestana = signal<Pestana>('liquidar');
   readonly trabajando = signal(false);
   f = { desde: quincena()[0], hasta: quincena()[1], q: '' };

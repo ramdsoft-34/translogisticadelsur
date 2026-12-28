@@ -4,6 +4,7 @@ import mongoose from 'mongoose';
 import { CuentaContable, Asiento, FacturaCont, LiquidacionConductor, Viaje, Cliente, Tarifa, Empresa, CompraCont, Nomina, siguiente, pob } from '../../models/index.js';
 import { ErrorHttp } from '../../middleware/auth.js';
 import { asegurarMesAbierto } from './cierre.js';
+import { sinCumplir, textoSinCumplir } from './controlPago.js';
 import { lineaLiquidacion, respaldosAuxiliar, NO_FACTURAR } from '../calculos.js';
 
 // Plan de cuentas base para una empresa de transporte (S.A.S.). Las cuentas que falten se agregan solas
@@ -258,17 +259,20 @@ export async function cobrar(empresaId, { factura, valor, fecha = new Date(), cu
   return { factura: f, asiento: a.numero };
 }
 
-export async function pagarLiquidacion(empresaId, { liquidacion, valor, fecha = new Date(), cuenta = '1110', usuario }) {
+export async function pagarLiquidacion(empresaId, { liquidacion, valor, fecha = new Date(), cuenta = '1110', usuario, autorizado = false }) {
   const l = await LiquidacionConductor.findOne({ empresa: empresaId, numero: liquidacion });
   if (!l || l.estado === 'ANULADA') throw new ErrorHttp(404, 'Liquidación no encontrada');
   const saldo = l.neto - l.pagado;
   const v = Math.round(valor || saldo);
   if (v <= 0 || v > saldo) throw new ErrorHttp(400, `El valor debe estar entre 1 y el saldo (${saldo})`);
+  // Los manifiestos deben estar cumplidos en el RNDC; la excepción la autoriza el administrador (routes/gestion.js)
+  const pendientes = [...(await sinCumplir(empresaId, l.viajes)).values()];
+  if (pendientes.length && !autorizado) throw new ErrorHttp(422, 'No se puede pagar el saldo: hay manifiestos sin cumplir en el RNDC', pendientes.map(textoSinCumplir));
   const a = await postear(empresaId, { fecha, documento: l.numero, concepto: `Pago liquidación ${l.numero} - ${l.conductorNombre}`, origen: 'PAG',
     terceroDoc: l.cedula, tercero: l.conductorNombre, usuario, lineas: [['2205', v], [cuenta, -v]] });
   l.pagado += v;
   await l.save();
-  return { liquidacion: l, asiento: a.numero };
+  return { liquidacion: l, asiento: a.numero, valor: v, pendientes };
 }
 
 // placa: vehículo al que se carga el gasto (centro de costo), para la rentabilidad por vehículo (fase 6)
@@ -412,10 +416,11 @@ export async function cuentasPorCobrar(empresaId) {
     .map(f => ({ numero: f.numero, fecha: f.fecha, cliente: f.cliente?.nombre, neto: f.neto + (f.ajusteNeto || 0), cobrado: f.cobrado, saldo: saldoFactura(f) }));
 }
 
-export async function cuentasPorPagar(empresaId) {
-  return (await LiquidacionConductor.find({ empresa: empresaId, estado: 'VIGENTE' }).sort({ fecha: 1 }).lean())
-    .filter(l => l.neto - (l.pagado || 0) > 0)
-    .map(l => ({ numero: l.numero, fecha: l.fecha, conductor: l.conductorNombre, placa: l.placa, neto: l.neto, pagado: l.pagado || 0, saldo: l.neto - (l.pagado || 0) }));
+// `conControl`: agrega los manifiestos sin cumplir de cada liquidación (bloquean su pago)
+export async function cuentasPorPagar(empresaId, { conControl = false } = {}) {
+  const lista = (await LiquidacionConductor.find({ empresa: empresaId, estado: 'VIGENTE' }).sort({ fecha: 1 }).lean()).filter(l => l.neto - (l.pagado || 0) > 0);
+  const pend = conControl ? await sinCumplir(empresaId, lista.flatMap(l => l.viajes)) : null;
+  return lista.map(l => ({ ...(pend ? { sinCumplir: l.viajes.map(v => pend.get(String(v))).filter(Boolean).map(textoSinCumplir) } : {}), numero: l.numero, fecha: l.fecha, conductor: l.conductorNombre, placa: l.placa, neto: l.neto, pagado: l.pagado || 0, saldo: l.neto - (l.pagado || 0) }));
 }
 
 // Cartera por edades: saldo de las facturas pendientes por cliente según los días desde la factura
