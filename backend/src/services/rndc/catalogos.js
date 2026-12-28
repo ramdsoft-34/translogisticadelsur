@@ -51,8 +51,17 @@ export const PROCESOS = {
   38: 'Corregir remesa',
   43: 'Remesas del manifiesto',
   45: 'Cumplido inicial de remesa',
+  46: 'Novedad de monitoreo del manifiesto',
   54: 'Anular cumplido inicial de remesa',
+  60: 'Monitoreo del manifiesto (llegada y salida)',
+  68: 'Anular monitoreo del manifiesto',
 };
+// Monitoreo de flota: solo en el simulador hasta tener el certificado técnico y el usuario tipo 2 del RNDC (ver docs/RNDC.md)
+export const SOLO_SIMULADOR = Object.freeze([46, 60, 68]);
+export const NOVEDAD_MONITOREO = Object.freeze({
+  1: 'El vehículo no apareció en las 24 horas siguientes a la cita', 2: 'La placa no está registrada en la empresa de monitoreo', 3: 'El vehículo está suspendido o desactivado en la empresa de monitoreo',
+  4: 'El GPS del vehículo está funcionando mal', 5: 'No hay relación con la empresa de transporte', 6: 'No hay vías de acceso para llegar al punto',
+});
 
 export const TIPOS_ID = {
   C: 'Cédula de ciudadanía', N: 'NIT', P: 'Pasaporte', E: 'Cédula de extranjería', T: 'Tarjeta de identidad', U: 'NUIP',

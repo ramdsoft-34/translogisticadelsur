@@ -373,6 +373,19 @@ export async function recorrido(empresaId, viajeId) {
     eventos: v.rastreo.eventos || [], modalidad: v.rastreo.modalidad || 'destino' };
 }
 
+// Puntos sin simplificar, para buscar la hora de llegada y de salida de un sitio (piloto GPS del RNDC)
+export async function puntosOriginales(empresaId, v) {
+  if (!v?.rastreo?.externoId) return { puntos: [], activo: false };
+  if (!v.rastreo.activo) {
+    const g = await RecorridoRastreo.findOne({ empresa: empresaId, viaje: v._id }).select('puntos').lean();
+    return { activo: false, puntos: (g?.puntos || []).map(([lat, lng, velocidad, t]) => ({ lat, lng, velocidad, hora: new Date(t) })) };
+  }
+  await exigirHabilitado(empresaId);
+  const servidor = servidorDe(v.rastreo);
+  const r = await enCache(`rec:${servidor}:${v.rastreo.externoId}`, 10000, () => llamar(`/rastreo/${encodeURIComponent(v.rastreo.externoId)}`, { servidor }));
+  return { activo: true, puntos: (r.puntos || []).map(p => ({ ...p, velocidad: kmh(p.velocidad), hora: new Date(p.hora) })) };
+}
+
 const datosViaje = (v) => ({ numero: v.numero, fecha: v.fecha, placa: v.placa, conductor: v.conductorNombre, destino: v.destino,
   codigoExterno: v.rastreo.codigoExterno, estado: v.estado, rastreo: v.rastreo.estado, activado: v.rastreo.activado, finalizado: v.rastreo.finalizado });
 

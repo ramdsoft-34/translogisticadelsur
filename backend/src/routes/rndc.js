@@ -224,6 +224,7 @@ async function verificarNumeroLibre(req, empresa, clave, numero) {
 
 r.put('/config', permitir(P.CONFIG_GESTIONAR), async (req, res) => {
   const { siguienteRemesa, siguienteManifiesto, consecutivoRemesa, consecutivoManifiesto, motivoConsecutivo, ...d } = configSchema.partial().parse(req.body);
+  if (d.operacion === 'U') throw new ErrorHttp(400, 'El tipo por defecto no puede ser «Viaje municipal o urbano»: deje «General» y la plataforma lo cambia sola cuando el origen y el destino son el mismo municipio');
   // Un consecutivo ya en uso solo cambia con una razón escrita por el administrador
   const pedirMotivo = async (claveC, cambia) => {
     if (cambia && !motivoConsecutivo && await proximo(req.empresaId, claveC) > 1) {
@@ -303,6 +304,7 @@ r.post('/viajes/:id/aplicar-correccion', operar, async (req, res) => {
   if (!v) throw new ErrorHttp(404, 'Viaje no encontrado');
   if (!['registrado', 'remesa'].includes(v.estado)) throw new ErrorHttp(409, `El viaje ya está ${v.estado}`);
   if (v[d.documento]?.estado === 'aceptado') throw new ErrorHttp(409, `La ${d.documento} ya fue aceptada: no se puede cambiar`);
+  if (d.documento === 'manifiesto' && d.variable === 'CODOPERACIONTRANSPORTE') await op.exigirTipoPosible(req.empresaId, v._id, { ...(v.ajustesRndc?.manifiesto || {}), [d.variable]: d.valor });
   const antes = { codDestinoManifiesto: v.codDestinoManifiesto, ajustes: v.ajustesRndc?.[d.documento] || {} };
   if (d.variable === 'CODMUNICIPIODESTINOMANIFIESTO') v.codDestinoManifiesto = d.valor;
   else v.set(`ajustesRndc.${d.documento}`, { ...(v.ajustesRndc?.[d.documento] || {}), [d.variable]: d.valor });
@@ -407,6 +409,10 @@ r.put('/viajes/:id/datos', operar, async (req, res) => {
         d[rol] = String(t._id);
         delete man[campo];
         delete man[campo === 'NUMIDCONDUCTOR' ? 'CODIDCONDUCTOR' : 'CODIDTITULARMANIFIESTO'];
+      }
+      // Si en el mismo guardado cambia la ruta, el tipo se revisa en la vista previa y al enviar
+      if (!['cliente', 'tarifaRef', 'destinatario', 'remitente', 'codOrigen', 'codDestino', 'codDestinoManifiesto'].some(k => k in d && JSON.stringify(d[k]) !== JSON.stringify(v[k]?.toObject?.() ?? v[k]))) {
+        await op.exigirTipoPosible(req.empresaId, v._id, man);
       }
       d['ajustesRndc.manifiesto'] = man;
     }

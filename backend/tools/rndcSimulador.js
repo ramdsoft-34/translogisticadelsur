@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { DICCIONARIO } from '../src/services/rndc/diccionario.js';
+import { responderMonitoreo } from '../src/services/rndc/simuladorGps.js';
 
 const desescapar = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -17,7 +18,7 @@ const entre = (t, tag) => { const m = String(t).match(new RegExp(`<${tag}>([\\s\
 
 export function crearSimulador() {
   let radicado = 1000;
-  const estado = { remesas: new Map(), manifiestos: new Map(), maestros: new Map(), cumplidos: new Set(), datosCumplido: new Map(), anulados: new Set(), datosAnulacion: new Map(), exigeFopat: new Set(), rna: new Map(), facturas: new Set(), fallas: new Map(), log: [] };
+  const estado = { remesas: new Map(), manifiestos: new Map(), maestros: new Map(), cumplidos: new Set(), datosCumplido: new Map(), anulados: new Set(), datosAnulacion: new Map(), exigeFopat: new Set(), monitoreo: [], rna: new Map(), facturas: new Set(), fallas: new Map(), log: [] };
   const ok = (extra = '') => `<?xml version="1.0" encoding="ISO-8859-1" ?><root><ingresoid>${++radicado}</ingresoid>${extra}</root>`;
   const error = (m) => `<?xml version="1.0" encoding="ISO-8859-1" ?><root><ErrorMSG>SIMULADOR: ${esc(m)}</ErrorMSG></root>`;
 
@@ -164,6 +165,17 @@ export function crearSimulador() {
           if (!v.CODTIPOIDDESTINATARIONUEVO || !v.NUMIDDESTINATARIONUEVO || !v.CODSEDEDESTINATARIONUEVO) return error('Faltan los datos de la sede nueva');
           Object.assign(x, { CODTIPOIDDESTINATARIO: v.CODTIPOIDDESTINATARIONUEVO, NUMIDDESTINATARIO: v.NUMIDDESTINATARIONUEVO, CODSEDEDESTINATARIO: v.CODSEDEDESTINATARIONUEVO });
         } else return error('Código de cambio no válido');
+        return ok();
+      }
+      // Monitoreo de flota: las mismas reglas del piloto GPS de la plataforma
+      case 46: case 60: case 68: {
+        const m = [...estado.manifiestos.values()].find(x => String(x.ingresoid) === v.INGRESOIDMANIFIESTO);
+        const remesa = m && [...estado.remesas.values()].find(x => x.NUMNITEMPRESATRANSPORTE === m.NUMNITEMPRESATRANSPORTE && m.remesas.includes(x.CONSECUTIVOREMESA));
+        const cita = (f, h) => (f && h ? new Date(`${f.split('/').reverse().join('-')}T${h}:00-05:00`) : null);
+        const r = responderMonitoreo(proceso, v, { registros: estado.monitoreo, manifiesto: m ? { placa: m.NUMPLACA, tipo: m.CODOPERACIONTRANSPORTE,
+          citas: { 1: cita(remesa?.FECHACITAPACTADACARGUE, remesa?.HORACITAPACTADACARGUE), 2: cita(remesa?.FECHACITAPACTADADESCARGUE, remesa?.HORACITAPACTADADESCARGUEREMESA) } } : null });
+        if (r.error) return error(r.error);
+        if (r.anula) r.anula.anulado = true; else estado.monitoreo.push({ proceso, variables: v, radicado: String(radicado + 1) });
         return ok();
       }
       default: return error(`Proceso ${proceso} no implementado en el simulador`);

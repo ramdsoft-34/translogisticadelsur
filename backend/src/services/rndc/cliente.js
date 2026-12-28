@@ -4,7 +4,7 @@
 // en TransaccionRndc sin la clave.
 import { env } from '../../config/env.js';
 import { TransaccionRndc } from '../../models/index.js';
-import { ENDPOINTS, SOAP_ACTION, urlsProduccion } from './catalogos.js';
+import { ENDPOINTS, SOAP_ACTION, SOLO_SIMULADOR, urlsProduccion } from './catalogos.js';
 import { sobreSoap, ocultarClave } from './xml.js';
 import { enCola, esPrioridadBaja } from './limitador.js';
 
@@ -16,6 +16,10 @@ export class ErrorRndc extends Error {
 // oficiales si el servidor no los tiene habilitados (protege contra envíos
 // reales desde equipos de desarrollo o pruebas). En producción el servidor depende de lo que se pide (guía V5).
 export function urlsAmbiente(ambiente, peticion = {}) {
+  // Candado del piloto GPS: estos procesos no salen a ningún ambiente oficial
+  if (['PRODUCCION', 'PRUEBAS'].includes(ambiente) && SOLO_SIMULADOR.includes(Number(peticion.proceso))) {
+    throw new ErrorRndc('El monitoreo GPS está en piloto: solo se prueba en el simulador, no se envía al RNDC.', 403);
+  }
   if (ambiente === 'PRODUCCION') {
     if (!env.rndc.permitirProduccion) {
       throw new ErrorRndc('El envío al RNDC de producción está deshabilitado en este servidor (RNDC_PERMITIR_PRODUCCION).', 403);

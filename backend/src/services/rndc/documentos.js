@@ -158,6 +158,14 @@ export function tipoManifiesto(base, codOrigen, codDestino) {
   return (base === 'G' || !base) && mismoMunicipio(codOrigen, codDestino) ? 'U' : (base || 'G');
 }
 
+// Un manifiesto municipal o urbano (U) solo sirve dentro del mismo municipio (MAN092). Vacío = está bien o no se sabe todavía.
+export const TIPO_URBANO_MAL = 'Tipo de manifiesto: «Viaje municipal o urbano» (U) solo sirve cuando el origen y el destino son el mismo municipio. Cámbielo a «General» (G)';
+export const problemaTipoUrbano = (tipo, codOrigen, codDestino) => (tipo === 'U' && municipioDe(codOrigen) && municipioDe(codDestino) && !mismoMunicipio(codOrigen, codDestino) ? TIPO_URBANO_MAL : '');
+export function problemaTipoManifiesto(variables) {
+  const m = new Map(variables);
+  return problemaTipoUrbano(m.get('CODOPERACIONTRANSPORTE'), m.get('CODMUNICIPIOORIGENMANIFIESTO'), m.get('CODMUNICIPIODESTINOMANIFIESTO'));
+}
+
 // Origen, destino y tipo del manifiesto de un viaje.
 // El origen debe ser el municipio de la remesa: el de la sede del remitente (MAN353). El destino, el de la sede del
 // destinatario (MAN354): el fijado a mano (tras un MAN354), si no el de la sede del destinatario.
@@ -182,7 +190,9 @@ export function destinoDistintoTarifa(viaje, ctx) {
 // pero nunca en un viaje municipal o urbano (MAN271: «La retención de FOPAT no aplica para viajes municipales»).
 export function valoresManifiesto(empresa, viaje, vehiculo) {
   const cfg = empresa.rndc || {};
-  const municipal = rutaManifiesto(empresa, viaje).operacion === 'U';
+  // Con el tipo corregido a mano en el viaje. Un «U» entre municipios distintos no es municipal: sale como general, con FOPAT
+  const ruta = rutaManifiesto(empresa, viaje); const tipo = viaje.ajustesRndc?.manifiesto?.CODOPERACIONTRANSPORTE || ruta.operacion;
+  const municipal = tipo === 'U' && !problemaTipoUrbano(tipo, ruta.codOrigen, ruta.codDestino);
   const flete = Math.round(Number(viaje.flete) || 0);
   const retefuente = retencionFuente(flete, cfg.retefuentePct ?? 1);
   const ica = Math.round(flete * (Number(cfg.reteIca) || 0) / 1000);

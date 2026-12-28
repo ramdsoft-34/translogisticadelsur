@@ -216,7 +216,8 @@ revise el resultado en el Historial y pase la fila a la primera tabla.
 ## No implementado (y por qué)
 
 - **Información de carga (1), información de viaje (2) y cumplido inicial (45):** son opcionales en el flujo del manual. La plantilla de Excel tampoco los usaba.
-- **Procesos municipales (81, 83 y siguientes), GPS/monitoreo (46, 60) y factura electrónica (86):** no estaban en la operación actual. Se pueden agregar con la misma arquitectura (`services/rndc/documentos.js` + `operaciones.js`).
+- **Procesos municipales (79, 81 y 83):** descartados el 28/12/2026 por decisión de la empresa. El manifiesto tipo «U» cumple con la Resolución 20263040016075 de 2026.
+- **GPS/monitoreo (46, 60 y 68):** solo piloto en el simulador; ver «Piloto de monitoreo GPS».
 - **Firma electrónica del manifiesto (8.6.7):** según el manual, se hace en el portal del RNDC y no por web service.
 
 ## Remesa como soporte interno para el cumplido (fase 7B)
@@ -255,3 +256,18 @@ para consultarla sin cerrar el formulario. Es un soporte interno: no se envía p
   - Los valores salen de consultas tipo 3 de los procesos 4 y 6 (campos y rango de 30 días comprobados en producción el 28/12/2026) y se guardan en `viaje.valoresRndc` (`services/rndc/valoresRndc.js`).
   - La verificación automática lee los que falten; «Leer del RNDC» (`POST /rndc/viajes/:id/valores`) trae los de un viaje. Un documento reexpedido se vuelve a leer.
   - La FOPAT se compara con la del cumplido, que es la definitiva. El auxiliar y los préstamos no entran: no se reportan al RNDC.
+
+## Tipo «U» y aceptación del cumplido
+
+- **Tipo «U» entre municipios distintos:** no se deja enviar, ni elegir en «Expedir», en los destinos del cliente o como tipo por defecto (`problemaTipoUrbano` en `documentos.js`). Se comparan los 5 primeros dígitos DIVIPOLA. Con «General» la plataforma pone «U» sola si es el mismo municipio.
+- **Cumplido aceptado por el titular:** el plazo para aceptarlo o rechazarlo termina al final del día siguiente al radicado. Después, el asistente de anulación avisa que el RNDC puede no dejar anularlo. Solo avisa: no bloquea.
+
+## Piloto de monitoreo GPS
+
+Monitoreo → «Tiempos RNDC» (permiso de operar el RNDC). **No envía nada al RNDC.**
+
+- **Llegada y salida:** `services/rastreo/visitas.js` las busca en el recorrido de Sur Track, dentro del radio de la sede. Cuenta una visita desde 5 minutos. Si el GPS no vio la llegada o la salida, lo dice.
+- **Ubicación de las sedes:** la marca una persona en el mapa y queda en `ubicacionsedes`. La plataforma no tenía coordenadas.
+- **Mensajes:** `services/rndc/pilotoGps.js` arma los procesos 60, 46 y 68 según la guía del 19/11/2025 y los responde `simuladorGps.js` dentro del mismo programa, sin red. Quedan en `pilotogps`, aparte del historial del RNDC; el viaje no cambia.
+- **Candado:** `cliente.js` rechaza los procesos 46, 60 y 68 en los ambientes PRODUCCION y PRUEBAS (`SOLO_SIMULADOR`).
+- **Para activarlo faltan:** el certificado técnico y el usuario tipo 2 (monitoreo) en el portal del RNDC, su clave guardada aparte de la de la empresa, quitar el candado y hacer un primer envío real vigilado. El tamaño de las variables no está en la guía: es supuesto.

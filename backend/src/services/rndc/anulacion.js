@@ -185,6 +185,14 @@ async function viajeAnulable(empresaId, viajeId) {
   return v;
 }
 
+/** El titular acepta o rechaza el cumplido hasta el final del día siguiente al que se radicó (hora de Colombia); después queda aceptado solo. */
+export function cierreAceptacion(radicado) {
+  if (!radicado) return null;
+  const c = new Date(new Date(radicado).getTime() - COLOMBIA);
+  return new Date(Date.UTC(c.getUTCFullYear(), c.getUTCMonth(), c.getUTCDate() + 2) + COLOMBIA);
+}
+const diaTexto = (f) => new Date(f).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Bogota' });
+
 /** Tope mensual de anulaciones que le aplica a un manifiesto, con los manifiestos de ese mes que hay en la plataforma. */
 export async function topeDelMes(empresaId, fecha) {
   if (!fecha) return null;
@@ -200,6 +208,11 @@ export async function estadoAnulacion(empresaId, viajeId, clave, usuarioId) {
   const real = await leerRndc(empresaId, clave, usuarioId, v);
   const factura = numeroFactura(real.cumplidoRemesa?.facturaelectronica);
   const avisos = [];
+  // Solo avisa: la norma no deja anular un cumplido aceptado por el titular, pero no se ha visto que el RNDC lo rechace siempre
+  const cumplidoEn = momentoRndc(real.cumplidoManifiesto?.fechaing); const cierre = cierreAceptacion(cumplidoEn);
+  if (cierre && Date.now() >= cierre.getTime()) {
+    avisos.push(`El cumplido del manifiesto se registró el ${diaTexto(cumplidoEn)}. El plazo del titular para aceptarlo o rechazarlo cerró al final del ${diaTexto(cierre.getTime() - 1)}, así que el RNDC lo da por aceptado y puede no dejar anularlo (Resolución 20263040016075 de 2026). Puede intentarlo: si lo rechaza, no se anula nada más.`);
+  }
   for (const [doc, dias] of Object.entries(PLAZO_DIAS)) {
     const f = momentoRndc(real[doc]?.fechaing);
     if (f && Date.now() - f.getTime() > dias * DIA) avisos.push(`${DOCS[doc].nombre}: se registró hace más de ${dias} días y el RNDC puede rechazar su anulación.`);

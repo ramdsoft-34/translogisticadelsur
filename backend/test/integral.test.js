@@ -531,7 +531,9 @@ test('Revisión «Por enviar»: detecta MAN092 antes de enviar, aplica la correc
   const id = v.body._id;
   // Manifiesto forzado a «municipal o urbano» con origen y destino en municipios distintos
   const aj = await s.manif.put(`/api/rndc/viajes/${id}/datos`, { ajustes: { manifiesto: { CODOPERACIONTRANSPORTE: 'U' } } });
-  assert.equal(aj.status, 200, JSON.stringify(aj.body));
+  assert.equal(aj.status, 422, 'ya no se deja elegir'); assert.match(aj.body.error, /General/);
+  // Un viaje guardado antes del bloqueo puede traerlo: la revisión lo sigue detectando y corrigiendo
+  await M.Viaje.updateOne({ empresa: s.empresaA, _id: id }, { $set: { 'ajustesRndc.manifiesto': { CODOPERACIONTRANSPORTE: 'U' } } });
   assert.equal((await s.reportero.post('/api/rndc/revision', { viajes: [id] })).status, 403, 'solo quien opera el RNDC');
   assert.equal((await s.manif.post('/api/rndc/revision', { viajes: ['x'] })).status, 400);
   const r = await s.manif.post('/api/rndc/revision', { viajes: [id] });

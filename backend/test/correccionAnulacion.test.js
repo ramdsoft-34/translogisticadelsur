@@ -306,3 +306,12 @@ test('El RNDC no responde: no se anula ni se corrige nada', async () => {
   } finally { env.rndc[clave] = url; }
   assert.deepEqual(await enviados(v), []); assert.equal((await leer(v)).estado, 'cumplido'); assert.equal((await leer(v)).enviandoRndc, null);
 });
+
+test('Anulación: avisa cuando el titular ya no puede rechazar el cumplido, sin bloquear', async () => {
+  const v = await abierto({ cumplido: 'ambos' }); const k = `CM|${NIT}|${v.manifiesto.numero}`;
+  const con = async (dias) => { const c = new Date(Date.now() - 5 * 3600e3 - dias * 86400e3).toISOString();
+    sim.cumplir(k, { fechaing: `${c.slice(8, 10)}/${c.slice(5, 7)}/${c.slice(0, 4)} 08:00:00` }); return (await estadoDe(v)).body; };
+  const tacito = (e) => e.avisos.filter(a => /da por aceptado/.test(a)).length;
+  assert.equal(tacito(await con(0)), 0); assert.equal(tacito(await con(1)), 0, 'el día siguiente todavía puede');
+  const e = await con(2); assert.equal(tacito(e), 1, JSON.stringify(e.avisos)); assert.ok(e.caminos.todo.length, 'se puede intentar');
+});

@@ -6,6 +6,7 @@
 // Nunca envía nada ni cambia datos: las correcciones se aplican solo si el usuario lo pide.
 import crypto from 'node:crypto';
 import { vistaPrevia } from './operaciones.js';
+import { TIPO_URBANO_MAL } from './documentos.js';
 import { CONOCIDOS, conocido, codigosDe, esAplicable, mensajeClaro } from './conocimiento.js';
 import { casosAprendidos, resueltoAntes, patronesQueAplican, esPersonal } from './aprendizaje.js';
 import { diagnostico } from './ia.js';
@@ -38,7 +39,8 @@ export function hallazgosDeReglas(p) {
   const h = [];
   const add = (nivel, titulo, detalle, extra = {}) => h.push({ nivel, titulo, detalle, fuente: 'regla', ...extra });
   for (const x of p.remesa.problemas || []) add('error', 'Remesa: falta o está mal un dato', x);
-  for (const x of p.manifiesto.problemas || []) if (!(p.remesa.problemas || []).includes(x)) add('error', 'Manifiesto: falta o está mal un dato', x);
+  // El tipo «U» entre municipios distintos se explica abajo (MAN092), con su corrección de un clic
+  for (const x of p.manifiesto.problemas || []) if (x !== TIPO_URBANO_MAL && !(p.remesa.problemas || []).includes(x)) add('error', 'Manifiesto: falta o está mal un dato', x);
   for (const m of p.maestros || []) {
     if (m.estado === 'no_existe') add('error', `${m.rol}: no está registrado`, `${m.referencia} no está en la plataforma. Regístrelo o tráigalo del RNDC antes de enviar.`);
     // Ya registrado en el RNDC: lo que falte en la plataforma no impide el envío (solo un nuevo registro)

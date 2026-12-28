@@ -1098,3 +1098,5 @@ export async function proximo(empresa, clave) {
 export const pob = (empresa, path, select) => ({ path, ...(select ? { select } : {}), match: { empresa } });
 // Fase 11: relaciones de cobro (en su propio archivo)
 export { RelacionCliente } from './relaciones.js';
+// Piloto de monitoreo GPS del RNDC (solo simulador)
+export { PilotoGps, UbicacionSede } from './pilotoGps.js';

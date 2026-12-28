@@ -66,6 +66,12 @@ export const CONOCIMIENTO: EntradaAsistente[] = [
     routerLink: '/monitoreo', textoBoton: 'Ir a Monitoreo', permisoRequerido: [P.VIAJES_VER], sugerida: '¿Dónde veo los vehículos en el mapa?',
     preguntas: ['dónde está el camión', 'rastreo gps', 'mapa de vehículos', 'sur track', 'ver recorrido', 'ubicación del conductor', 'activar rastreo de un viaje', 'rastrear', 'sin señal'] },
 
+  { id: 'piloto-gps', modulo: 'Operación', titulo: 'Probar los tiempos de llegada y salida para el RNDC (piloto)', ubicacion: 'Operación → Monitoreo → pestaña «Tiempos RNDC»',
+    pasos: ['Elija un viaje de la lista: salen los que tienen manifiesto aceptado y rastreo de Sur Track.', 'La primera vez, pulse «Ubicar en el mapa» y marque dónde queda la sede; la ubicación queda guardada para los próximos viajes.', 'Revise la hora de llegada y de salida que detectó el GPS y corríjalas si hace falta.', 'Pulse «Confirmar y probar» para ver qué respondería el RNDC.'],
+    nota: 'Es un piloto: responde un simulador y no se envía nada al RNDC.',
+    routerLink: '/monitoreo', textoBoton: 'Ir a Monitoreo', permisoRequerido: [P.RNDC_OPERAR],
+    preguntas: ['tiempos logísticos', 'monitoreo gps rndc', 'proceso 60', 'proceso 46', 'llegada y salida del cargue', 'novedad de monitoreo'] },
+
   // ── Documentos ──
   { id: 'manifiesto-expedir', modulo: 'Documentos', titulo: 'Expedir la remesa y el manifiesto', ubicacion: 'Documentos → Manifiestos → pestaña «Por enviar» → botón «Expedir»',
     pasos: ['En «Por enviar» busque el viaje y pulse «Expedir».', 'Revise la remesa, el manifiesto, el vehículo y las personas; lo que falte sale señalado.', 'Pulse «Enviar al RNDC».', 'Cuando el RNDC lo acepta, pasa a la pestaña «Manifestados» con su PDF.'],
@@ -91,7 +97,7 @@ export const CONOCIMIENTO: EntradaAsistente[] = [
     routerLink: '/manifiestos', textoBoton: 'Ir a Manifiestos', permisoRequerido: [P.RNDC_OPERAR],
     preguntas: ['verificar en rndc', 'anulado en el portal', 'cumplido en el portal', 'manifiesto ya cumplido en el ministerio', 'consultar si está cumplido', 'sigue abierto pero ya lo cumplí', 'fecha de verificación'] },
   { id: 'manifiesto-anular', modulo: 'Documentos', titulo: 'Anular un manifiesto o una remesa', ubicacion: 'Documentos → Manifiestos → pestaña «Manifestados» → botón «Anular»',
-    pasos: ['En «Manifestados» pulse «Anular» en el viaje.', 'Elija qué anula (manifiesto, remesa o ambos) y el motivo.', 'Confirme. Pasa a la pestaña «Anulados».', 'Para hacerlo de nuevo, abra allí la flecha ▾ y elija «Expedir reemplazo».'],
+    pasos: ['En «Manifestados» pulse «Anular» en el viaje.', 'Elija qué anula (manifiesto, remesa o ambos) y el motivo.', 'Confirme. Pasa a la pestaña «Anulados».', 'Para hacerlo de nuevo, pulse allí «Expedir reemplazo», al lado de «Ver».'],
     nota: 'Si ya está cumplido, primero use «Anular cumplido» en la pestaña «Cumplidos».',
     routerLink: '/manifiestos', textoBoton: 'Ir a Manifiestos', permisoRequerido: [P.RNDC_OPERAR],
     preguntas: ['anular manifiesto', 'anular remesa', 'cancelar manifiesto', 'expedir reemplazo', 'anular cumplido', 'me equivoqué en el manifiesto'] },

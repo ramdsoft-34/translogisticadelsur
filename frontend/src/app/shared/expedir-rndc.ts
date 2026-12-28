@@ -343,8 +343,11 @@ const div8 = (c: any) => { const x = String(c ?? '').trim(); return /^\d{8}$/.te
                             @if (c.opciones) {
                               <select [id]="'aj-manifiesto-' + c.clave" [name]="'aj-manifiesto-' + c.clave" [ngModel]="c.valor" (ngModelChange)="ajustar('manifiesto', c.clave, $event)" [disabled]="p.documentos.manifiesto.estado === 'aceptado' || modoVer()">
                                 @if (!c.conocido) { <option [value]="c.valor">{{ c.valor || '(vacío)' }}</option> }
-                                @for (o of c.opciones; track o[0]) { <option [value]="o[0]">{{ o[1] }}</option> }
+                                @for (o of c.opciones; track o[0]) { <option [value]="o[0]" [disabled]="esTipo(c.clave) && o[0] === 'U' && otroMunicipio()">{{ o[1] }}{{ esTipo(c.clave) && o[0] === 'U' && otroMunicipio() ? ' (solo en el mismo municipio)' : '' }}</option> }
                               </select>
+                              @if (esTipo(c.clave) && c.valor === 'U' && otroMunicipio() && p.documentos.manifiesto.estado !== 'aceptado') {
+                                <small class="tipo-mal" role="alert">El origen y el destino son municipios distintos: debe ir como General. @if (!modoVer()) { <button type="button" class="pequeno" (click)="ajustar('manifiesto', c.clave, 'G')">Cambiar a General</button> }</small>
+                              }
                             } @else {
                               <input [id]="'aj-manifiesto-' + c.clave" [name]="'aj-manifiesto-' + c.clave" [ngModel]="c.valor" (ngModelChange)="ajustar('manifiesto', c.clave, $event)" maxlength="250" [disabled]="p.documentos.manifiesto.estado === 'aceptado' || modoVer()" />
                             }
@@ -433,6 +436,7 @@ const div8 = (c: any) => { const x = String(c ?? '').trim(); return /^\d{8}$/.te
     details.seccion > .valores, details.seccion > .nota-valores { margin: 0 14px 14px; }
     .campo .ayuda { color: var(--gris-6); }
     .campo.cambiado input, .campo.cambiado select { border-color: var(--ambar); box-shadow: 0 0 0 1px var(--ambar); }
+    .campo .tipo-mal { color: var(--rojo-texto); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
     .campo .corregido { color: var(--ambar-texto); }
     .campo .corregido button { padding: 0; min-height: 0; font-size: inherit; text-decoration: underline; }
     fieldset.sin-marco { border: 0; padding: 0; margin: 0; min-width: 0; }
@@ -563,6 +567,15 @@ export class ExpedirRndc {
   // Tipos de manifiesto del RNDC (Guía de Manifiesto v7): la remesa usa otra lista para el mismo campo
   static readonly TIPOS_MANIFIESTO: [string, string][] = [['G', 'G · General'], ['W', 'W · Viaje vacío'], ['D', 'D · Varios viajes en el día'],
     ['I', 'I · Viaje de ida y regreso'], ['M', 'M · Viaje multiparada'], ['U', 'U · Viaje municipal o urbano']];
+  esTipo(k: string) { return k === 'CODOPERACIONTRANSPORTE'; }
+  /** El manifiesto (con lo corregido en el formulario) va de un municipio a otro: no puede ser municipal o urbano. */
+  readonly otroMunicipio = computed(() => {
+    const p = this.previa(); if (!p) return false;
+    const base = new Map<string, string>(p.manifiesto.base || p.manifiesto.variables); const a = this.ajustes().manifiesto;
+    const mun = (k: string) => String(a[k] ?? base.get(k) ?? '').replace(/\D/g, '').slice(0, 5);
+    const o = mun('CODMUNICIPIOORIGENMANIFIESTO'); const d = mun('CODMUNICIPIODESTINOMANIFIESTO');
+    return o.length === 5 && d.length === 5 && o !== d;
+  });
   private opcionesDe(k: string, doc: 'remesa' | 'manifiesto' = 'remesa'): [string, string][] | null {
     if (k === 'CODOPERACIONTRANSPORTE' && doc === 'manifiesto') return ExpedirRndc.TIPOS_MANIFIESTO;
     if (/^COD(TIPO)?ID/.test(k)) return ExpedirRndc.TIPOS_DOC.map(([c, n]) => [c, `${c} · ${n}`] as [string, string]);
@@ -603,7 +616,7 @@ export class ExpedirRndc {
     const otras = [...base.keys()].filter(k => !usados.has(k)).map(campo);
     if (otras.length) salida.push({ titulo: 'Otros datos', campos: otras, cambiados: otras.filter(c => c.cambiado).length, resumen: resumir(otras), abierta: false });
     // Se abre la sección con correcciones o con datos vacíos
-    for (const x of salida) x.abierta = x.cambiados > 0 || x.campos.some(c => !c.valor);
+    for (const x of salida) x.abierta = x.cambiados > 0 || x.campos.some(c => !c.valor || (doc === 'manifiesto' && this.esTipo(c.clave) && c.valor === 'U' && this.otroMunicipio()));
     return salida;
   }
   // Retenciones del manifiesto editables a mano (se guardan como corrección del formulario del RNDC)

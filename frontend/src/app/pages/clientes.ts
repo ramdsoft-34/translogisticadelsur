@@ -215,8 +215,9 @@ const idCliente = (c: any) => c?.tipoId === 'N' ? digitos(c.nit) + digitos(c.dv)
         <div class="campo"><label for="tac">Auxiliar: cobro al cliente</label><div class="moneda"><input id="tac" moneda name="tac" [(ngModel)]="t.tarifaAuxiliar" /></div></div>
         <div class="campo"><label for="tap">Auxiliar: pago</label><div class="moneda"><input id="tap" moneda name="tap" [(ngModel)]="t.auxiliarPagado" /></div></div>
         <div class="campo"><label for="tp">Peso habitual (kg)</label><input id="tp" type="number" min="0" name="tp" [(ngModel)]="t.pesoKg" /></div>
-        <div class="campo"><label for="to">Tipo de manifiesto</label><select id="to" name="op" [(ngModel)]="t.operacion"><option value="">El de la empresa</option><option value="G">General</option><option value="W">Viaje vacío</option><option value="D">Varios viajes en el día</option><option value="I">Viaje de ida y regreso</option><option value="M">Viaje multiparada</option><option value="U">Viaje municipal o urbano</option></select>
-          <small>Con origen y destino en el mismo municipio sale como municipal o urbano.</small></div>
+        <div class="campo"><label for="to">Tipo de manifiesto</label><select id="to" name="op" [(ngModel)]="t.operacion"><option value="">El de la empresa</option><option value="G">General</option><option value="W">Viaje vacío</option><option value="D">Varios viajes en el día</option><option value="I">Viaje de ida y regreso</option><option value="M">Viaje multiparada</option><option value="U" [disabled]="destinoOtroMunicipio(t)">Viaje municipal o urbano</option></select>
+          @if (t.operacion === 'U' && destinoOtroMunicipio(t)) { <small class="tipo-mal" role="alert">Este destino queda en otro municipio: no puede ir como municipal o urbano. <button type="button" class="pequeno" (click)="t.operacion = 'G'">Cambiar a General</button></small> }
+          @else { <small>Con origen y destino en el mismo municipio sale como municipal o urbano.</small> }</div>
         <div class="campo"><label for="tgr">Grupo de la relación de cobro</label><input id="tgr" name="tgr" maxlength="30" list="grupos-rel" [(ngModel)]="t.grupoRelacion" placeholder="Ej.: Viajeros o TAT" />
           <datalist id="grupos-rel"><option value="Viajeros"></option><option value="TAT"></option></datalist>
           <small>Para sacar relaciones separadas por grupo. Vacío = sin grupo.</small></div>
@@ -237,6 +238,7 @@ const idCliente = (c: any) => c?.tipoId === 'N' ? digitos(c.nit) + digitos(c.dv)
         <button class="primario" type="submit" form="form-sede">Crear sede</button></ng-container>
     </app-modal>`,
   styles: [`
+    .campo .tipo-mal { color: var(--rojo-texto); display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
     .punto-activa { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--verde, #2e7d32); margin-left: 7px; vertical-align: middle; }.nota-rndc { margin: 0; font-size: 13px; color: var(--gris-6); display: flex; gap: 8px; align-items: center; }
     .marca-rndc, :host ::ng-deep .va-rndc label::after { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: .04em; line-height: 1;
       padding: 3px 6px; border-radius: 999px; background: var(--azul-claro); color: var(--azul); vertical-align: middle; }
@@ -355,6 +357,8 @@ export class Clientes {
     ...(this.puedeTarifas ? [{ valor: NUEVA, texto: '+ Crear una sede nueva…', extra: true }] : []),
   ]);
   existeSede(cod: string) { return this.sedesCliente().some(x => x.sede.codigo === String(cod)); }
+  /** El destino queda en un municipio distinto al de la sede de cargue del cliente. */
+  destinoOtroMunicipio(t: any) { const o = String(this.sedeCargue()?.codMunicipio || '').slice(0, 5); const d = String(t?.codMunicipio || '').slice(0, 5); return o.length === 5 && d.length === 5 && o !== d; }
   readonly sedeCargue = computed(() => this.sedesCliente().find(x => String(x.sede.codigo) === String(this.sel()?.sedeRemitente || '')) || null);
   // El destino es una sede del mismo cliente (sin destinatario o con su mismo documento)
   esDelCliente(t: any) {

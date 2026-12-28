@@ -13,6 +13,7 @@ import usuarios from './routes/usuarios.js';
 import maestros from './routes/maestros.js';
 import viajes from './routes/viajes.js';
 import rndc from './routes/rndc.js';
+import pilotoGps from './routes/pilotoGps.js';
 import liquidaciones from './routes/liquidaciones.js';
 import gestion from './routes/gestion.js';
 import reportes from './routes/reportes.js';
@@ -59,6 +60,7 @@ export function crearApp() {
   app.use('/api/usuarios', usuarios);
   app.use('/api/maestros', maestros);
   app.use('/api/viajes', viajes);
+  app.use('/api/rndc/piloto-gps', pilotoGps);
   app.use('/api/rndc', rndc);
   app.use('/api/correo', correo);
   app.use('/api/whatsapp', whatsappBusiness);

@@ -11,6 +11,7 @@ import { Avisos } from '../core/avisos.service';
 import { P } from '../core/modelos';
 import { ESTADOS_RASTREO, Rastreo } from '../core/rastreo.service';
 import { Icono } from '../shared/icono';
+import { PilotoGps } from '../shared/piloto-gps';
 import { Modal } from '../shared/modal';
 import { Confirmar } from '../shared/confirmar';
 import { FORMATOS } from '../shared/formato';
@@ -39,7 +40,7 @@ const duracion = (desde: string | Date | null | undefined) => {
 // primero), el mapa (dónde) y el panel del viaje elegido (todo su detalle sin tapar el mapa).
 @Component({
   selector: 'app-monitoreo',
-  imports: [FormsModule, RouterLink, Icono, Modal, Confirmar, ChecklistConductor, ...FORMATOS, Paginador],
+  imports: [FormsModule, RouterLink, Icono, Modal, Confirmar, ChecklistConductor, PilotoGps, ...FORMATOS, Paginador],
   template: `
     <div class="pagina-cab">
       <div><h1>Monitoreo</h1>
@@ -52,9 +53,11 @@ const duracion = (desde: string | Date | null | undefined) => {
     <div class="pestanas">
       <button [class.activa]="pestana() === 'vivo'" (click)="irA('vivo')">En vivo</button>
       <button [class.activa]="pestana() === 'historial'" (click)="irA('historial')">Historial</button>
+      @if (puedeRndc) { <button [class.activa]="pestana() === 'piloto'" (click)="irA('piloto')">Tiempos RNDC<span class="chip alerta sin-punto">Piloto</span></button> }
     </div>
 
-    @if (pestana() === 'historial') {
+    @if (pestana() === 'piloto') { <app-piloto-gps /> }
+    @else if (pestana() === 'historial') {
       <p class="sutil" style="margin:0 0 10px">Viajes con el rastreo terminado. Los que están en curso se ven en «En vivo».</p>
       <section class="barra" aria-label="Filtros del historial">
         <div class="campo"><label for="hi-d">Desde</label><input id="hi-d" type="date" [(ngModel)]="h.desde" (change)="cargarHistorial()" /></div>
@@ -478,6 +481,7 @@ export class Monitoreo implements AfterViewInit, OnDestroy {
   private rastreo = inject(Rastreo);
   private auth = inject(Auth);
   readonly puedeConfigurar = this.auth.tiene(P.CONFIG_GESTIONAR);
+  readonly puedeRndc = this.auth.tiene(P.RNDC_OPERAR);
   readonly puedeRegistrar = this.auth.tiene(P.VIAJES_REGISTRAR);
   readonly COLORES = COLORES;
   readonly CONTADORES = [{ v: 'en_ruta', t: 'En ruta' }, { v: 'detenido', t: 'Detenidos' }, { v: 'sin_senal', t: 'Sin señal' },
@@ -520,7 +524,7 @@ export class Monitoreo implements AfterViewInit, OnDestroy {
   private viajeInicial = inject(ActivatedRoute).snapshot.queryParamMap.get('viaje');
 
   // Cambios de otros usuarios: la pantalla se actualiza sola
-  private enVivo = inject(EnVivo).al(['rastreo', 'viajes', 'rndc'], () => (this.pestana() === 'historial' ? this.hist.refrescar() : this.estado()?.habilitado && this.cargar()));
+  private enVivo = inject(EnVivo).al(['rastreo', 'viajes', 'rndc'], () => (this.pestana() === 'historial' ? this.hist.refrescar() : this.pestana() === 'vivo' && this.estado()?.habilitado && this.cargar()));
 
   async ngAfterViewInit() {
     await this.rastreo.cargar(true);
@@ -767,11 +771,11 @@ export class Monitoreo implements AfterViewInit, OnDestroy {
   entregadosDe(d: any) { return (d.clientes || []).filter((c: any) => c.estadoEntrega && c.estadoEntrega !== 'pendiente').length; }
 
   // ── Pestañas e historial ──
-  readonly pestana = signal<'vivo' | 'historial'>('vivo');
-  irA(p: 'vivo' | 'historial') {
+  readonly pestana = signal<'vivo' | 'historial' | 'piloto'>('vivo');
+  irA(p: 'vivo' | 'historial' | 'piloto') {
     if (this.pestana() === p) return;
     this.pestana.set(p);
-    if (p === 'historial') { this.mapa?.remove(); this.mapa = null; this.marcadores.clear(); this.lineas = []; this.capas = []; this.recorrido.set(null); this.elegido.set(null); this.cargarHistorial(); }
+    if (p !== 'vivo') { this.mapa?.remove(); this.mapa = null; this.marcadores.clear(); this.lineas = []; this.capas = []; this.recorrido.set(null); this.elegido.set(null); if (p === 'historial') this.cargarHistorial(); }
     else if (this.estado()?.habilitado) { this.primeraVez = true; setTimeout(() => this.iniciarMapa(), 0); }
   }
   h = { desde: '', hasta: '', placa: '', modalidad: '' };

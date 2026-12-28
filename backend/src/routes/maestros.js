@@ -11,7 +11,7 @@ import { P } from '../config/permisos.js';
 import { auditar, cambios } from '../services/auditoria.js';
 import { normalizar, escaparRegex, quitarTildes } from '../utils/texto.js';
 import { clienteSchema, tarifaSchema, terceroSchema, vehiculoSchema } from '../validaciones/maestros.js';
-import { variablesTercero, variablesVehiculo, huella, idCliente } from '../services/rndc/documentos.js';
+import { variablesTercero, variablesVehiculo, huella, idCliente, problemaTipoUrbano } from '../services/rndc/documentos.js';
 import { documentosPorVencer } from '../services/sst/vencimientos.js';
 import { reglasDe, pesoPorTamano } from '../services/gestion/reglas.js';
 import { sincronizarDestinoViajes } from '../services/gestion/sincronizarDestino.js';
@@ -141,6 +141,15 @@ async function clienteDeEmpresa(req, id) {
   if (!c) throw new ErrorHttp(400, 'El cliente no pertenece a su empresa');
 }
 
+// Tipo «U» en un destino de otro municipio: el origen es el de la sede de cargue del cliente o, si no tiene, el de la empresa
+async function exigirTipoDestino(req, t) {
+  if (t.operacion !== 'U' || !t.codMunicipio || t.activo === false) return;
+  const c = await Cliente.findOne(deEmpresa(req, { _id: t.cliente })).lean();
+  const sede = c?.sedeRemitente ? await Tercero.findOne(deEmpresa(req, { tipoId: c.tipoId || 'N', numId: idCliente(c), 'sede.codigo': c.sedeRemitente })).select('codMunicipio').lean() : null;
+  const origen = sede?.codMunicipio || (await Empresa.findById(req.empresaId).select('rndc.codOrigen').lean())?.rndc?.codOrigen;
+  if (problemaTipoUrbano('U', origen, t.codMunicipio)) throw new ErrorHttp(400, 'El tipo «Viaje municipal o urbano» no sirve para este destino: queda en otro municipio. Elija «General»; si algún viaje carga y descarga en el mismo municipio, la plataforma lo cambia sola');
+}
+
 // Destinos con su sede de descargue ya resuelta (la tabla de la pantalla y su Excel)
 async function tarifasConSede(req, filtro) {
   const tarifas = await Tarifa.find(filtro).sort({ destino: 1 }).populate(pob(req.empresaId, 'cliente', 'nombre nit dv tipoId sedeRemitente')).lean();
@@ -218,6 +227,7 @@ r.get('/tarifas/excel', ver, async (req, res) => {
 r.post('/tarifas', editarTarifas, async (req, res) => {
   const d = tarifaSchema.parse(req.body);
   await clienteDeEmpresa(req, d.cliente);
+  await exigirTipoDestino(req, d);
   // Sin peso: se toma de la capacidad escrita en el destino (1.0 → 800 kg, 3.0 → 1.500 kg…)
   if (!d.pesoKg) d.pesoKg = pesoPorTamano(d.destino, await reglasDe(req.empresaId));
   const x = await Tarifa.create({ ...d, empresa: req.empresaId });
@@ -229,6 +239,7 @@ r.put('/tarifas/:id', editarTarifas, async (req, res) => {
   if (d.cliente) await clienteDeEmpresa(req, d.cliente);
   const antes = await Tarifa.findOne(deEmpresa(req, { _id: req.params.id })).lean();
   if (!antes) throw new ErrorHttp(404, 'Tarifa no encontrada');
+  await exigirTipoDestino(req, { ...antes, ...d });
   // Sin peso: se toma de la capacidad escrita en el destino
   if (d.pesoKg === 0 || (d.destino && d.pesoKg === undefined && !antes.pesoKg)) {
     const kg = pesoPorTamano(d.destino || antes.destino, await reglasDe(req.empresaId));

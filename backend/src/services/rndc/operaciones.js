@@ -12,7 +12,7 @@ import { enviar, registrarTransaccion } from './cliente.js';
 import { xmlRegistro, xmlConsulta, bloqueRemesas, interpretarRegistro, interpretarConsulta, validarVariables, ocultarClave } from './xml.js';
 import {
   contextoViaje, variablesRemesa, variablesManifiesto, variablesCumplidoRemesa, variablesCumplidoManifiesto,
-  variablesTercero, variablesVehiculo, huella, idCliente, destinoIgualOrigen, PROBLEMA_DESTINO, valoresManifiesto, textoAuxiliar, destinoDistintoTarifa,
+  variablesTercero, variablesVehiculo, huella, idCliente, destinoIgualOrigen, PROBLEMA_DESTINO, valoresManifiesto, textoAuxiliar, destinoDistintoTarifa, problemaTipoManifiesto,
 } from './documentos.js';
 import { TIPOS_ID_CONDUCTOR } from './catalogos.js';
 import { revisarRemesa, revisarManifiesto } from './validarCumplido.js';
@@ -275,6 +275,15 @@ export function conAjustes(variables, ajustes) {
 const varsRemesa = (empresa, v, ctx, num) => conAjustes(variablesRemesa(empresa, v, ctx, num), v.ajustesRndc?.remesa);
 const varsManifiesto = (empresa, v, ctx, num) => conAjustes(variablesManifiesto(empresa, v, ctx, num), v.ajustesRndc?.manifiesto);
 
+// No deja guardar el tipo «U» en un viaje entre municipios distintos. ajustes: correcciones del manifiesto que se quieren guardar
+export async function exigirTipoPosible(empresaId, viajeId, ajustes) {
+  if (ajustes?.CODOPERACIONTRANSPORTE !== 'U') return;
+  const empresa = await empresaConRndc(empresaId);
+  const { v, vehiculo } = await cargarViaje(empresaId, viajeId);
+  const problema = problemaTipoManifiesto(conAjustes(variablesManifiesto(empresa, v, contextoViaje(empresa, v, vehiculo), 'X'), ajustes));
+  if (problema) throw new ErrorHttp(422, problema);
+}
+
 // Nombre legible de los códigos de sede y municipio que van en la remesa y el manifiesto
 async function descripciones(empresaId, vars) {
   const m = new Map(vars);
@@ -379,7 +388,7 @@ export async function vistaPrevia(empresaId, viajeId) {
     ] },
     manifiesto: { variables: manifiesto, base: baseManifiesto, ajustes: v.ajustesRndc?.manifiesto || {}, problemas: [
       ...validarVariables(4, manifiesto.map(([n, x]) => [n, n === 'NUMMANIFIESTOCARGA' ? 'X' : x])),
-      ...(v.manifiesto?.estado !== 'aceptado' && revDestino.problema ? [revDestino.problema] : []),
+      ...(v.manifiesto?.estado !== 'aceptado' ? [revDestino.problema, problemaTipoManifiesto(manifiesto)].filter(Boolean) : []),
     ] },
   };
 }
@@ -649,6 +658,10 @@ export async function despachar(empresaId, viajeId, clave, usuarioId, { confirma
       }
     };
     const meta = { usuario: usuarioId, viaje: v._id, referencia: `Viaje ${v.numero}` };
+
+    // Antes de enviar nada: con el tipo «U» entre municipios distintos la remesa saldría y el manifiesto no
+    const tipoMal = problemaTipoManifiesto(varsManifiesto(empresa, v, ctx, 'X'));
+    if (tipoMal) throw new ErrorHttp(422, 'Revise el tipo de manifiesto', [tipoMal]);
 
     // 1. Remesa
     let numR = v.remesa?.numero;

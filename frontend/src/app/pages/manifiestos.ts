@@ -344,14 +344,12 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                       @case ('anulados') {
                         <!-- Un manifiesto anulado ya no tiene PDF vigente: se ven sus datos -->
                         <button class="pequeno" (click)="ver(id)" title="Ver la remesa y el manifiesto por pestañas, sin enviar"><app-icono nombre="ojo" [tam]="15" />Ver</button>
-                        <app-menu-fila [etiqueta]="'Más acciones del viaje ' + v.numero" [ocupado]="ocup">
-                          <section><button opcion (click)="abrirExpedir(id)"><app-icono nombre="enviar" [tam]="16" />{{ v.manifiesto.estado === 'anulado' ? 'Expedir reemplazo' : 'Expedir de nuevo' }}</button></section>
-                          <section>
-                            @if (v.remesa.estado === 'aceptado' && v.manifiesto.estado !== 'aceptado') {
-                              <button opcion class="critica" (click)="abrirAnular(v)" title="La remesa sigue vigente en el RNDC"><app-icono nombre="x" [tam]="16" />Anular remesa</button>
-                            }
-                          </section>
-                        </app-menu-fila>
+                        <button class="pequeno primario" (click)="abrirExpedir(id)" [disabled]="ocup" title="Revisar los datos y volver a enviar al RNDC"><app-icono nombre="enviar" [tam]="15" />{{ v.manifiesto.estado === 'anulado' ? 'Expedir reemplazo' : 'Expedir de nuevo' }}</button>
+                        @if (v.remesa.estado === 'aceptado' && v.manifiesto.estado !== 'aceptado') {
+                          <app-menu-fila [etiqueta]="'Más acciones del viaje ' + v.numero" [ocupado]="ocup">
+                            <section><button opcion class="critica" (click)="abrirAnular(v)" title="La remesa sigue vigente en el RNDC"><app-icono nombre="x" [tam]="16" />Anular remesa</button></section>
+                          </app-menu-fila>
+                        }
                       }
                       @case ('pendientes') {
                         <button class="pequeno primario" (click)="abrirExpedir(id)" [disabled]="ocup" [title]="mensajeError(v) ? 'El RNDC lo rechazó: corrija los datos y reenvíe' : 'Revisar y enviar al RNDC'">
