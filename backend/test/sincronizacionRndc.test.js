@@ -295,18 +295,21 @@ test('Facturas de remesas: lee el RNDC, guarda el número, cuenta por plazo y ar
   const v = await abierto();
   poner(v.remesa.numero, antes, '.'); poner('FA1', limite, 'NO'); poner('FA2', antes, 'FV77'); poner('FA3', hace(200), '.'); poner('FA4', new Date(), '.'); poner('FA5', antes, '.', antes, { ESTADO: 'AN' });
   sim.estado.remesas.set(`${NIT}|FA3`, { NUMNITEMPRESATRANSPORTE: NIT, CONSECUTIVOREMESA: 'FA3', NUMIDPROPIETARIO: '8901112221', ingresoid: '1' });
+  sim.estado.remesas.set(`${NIT}|FA1`, { NUMNITEMPRESATRANSPORTE: NIT, CONSECUTIVOREMESA: 'FA1', NUMIDPROPIETARIO: NIT, ingresoid: '2' });
+  sim.estado.remesas.set(`${NIT}|FA4`, { NUMNITEMPRESATRANSPORTE: NIT, CONSECUTIVOREMESA: 'FA4', NUMIDPROPIETARIO: '8605550001', ingresoid: '3' });
+  sim.estado.maestros.set('T|prueba-fa4', { NUMNITEMPRESATRANSPORTE: NIT, CODTIPOIDTERCERO: 'N', NUMIDTERCERO: '8605550001', NOMIDTERCERO: 'GENERADOR DEL RNDC' });
   // Sin contraseña guardada no consulta
   await claveRndc.quitar(empresa._id); assert.equal((await s.ops.post('/api/rndc/facturas-remesa/actualizar', {})).status, 400);
   await claveRndc.guardar(empresa._id, 'SINC@1', 'clave-simulador', { _id: null, nombre: 'Prueba' });
   const n0 = sim.estado.log.length;
   assert.equal((await s.ops.post('/api/rndc/facturas-remesa/actualizar', {})).status, 202);
   let x; for (let i = 0; i < 200; i += 1) { x = (await s.ops.get('/api/rndc/alertas')).body.facturas; if (!x.actualizando && x.consultado) break; await new Promise(r => setTimeout(r, 25)); }
-  assert.ok(sim.estado.log.slice(n0).length && sim.estado.log.slice(n0).every(l => l.tipo === 3), 'solo consultas');
+  assert.ok(sim.estado.log.slice(n0).length && sim.estado.log.slice(n0).every(l => [2, 3].includes(l.tipo)), 'solo consultas: nunca registra (tipo 1)');
   assert.deepEqual([x.cumplidas, x.sinFactura, x.vencidas, x.recientes, x.porVencer, x.error], [4, 4, 2, 1, 1, '']);
   assert.equal(x.porcentaje, 50); assert.equal(x.nivel, 'rojo');
   assert.equal((await M.FacturaRemesaRndc.findOne({ empresa: empresa._id, remesa: 'FA2' }).lean()).factura, 'FV77');
   const l = (await s.ops.get('/api/rndc/facturas-remesa')).body.filas;
-  assert.deepEqual(l.map(f => [f.remesa, f.cliente, f.estado]), [['FA3', 'Cliente', 'vencida'], [v.remesa.numero, 'Cliente', 'vencida'], ['FA1', 'Sin identificar', 'porVencer'], ['FA4', 'Sin identificar', 'enPlazo']]);
+  assert.deepEqual(l.map(f => [f.remesa, f.cliente, f.estado]), [['FA3', 'Cliente', 'vencida'], [v.remesa.numero, 'Cliente', 'vencida'], ['FA1', 'Transportes Sinc (propia empresa)', 'porVencer'], ['FA4', 'GENERADOR DEL RNDC', 'enPlazo']]);
   assert.ok(l[0].atraso > 100); assert.equal(l[1].atraso, 1); assert.equal(l[2].atraso, 0); assert.equal(l[1].entrega.split('-').reverse().join('/'), col(antes));
   assert.equal((await s.ops.get('/api/rndc/facturas-remesa?solo=vencidas')).body.filas.length, 2);
   const xl = await s.ops.get('/api/rndc/facturas-remesa?formato=xlsx'); assert.equal(xl.status, 200); assert.match(xl.headers['content-type'], /spreadsheetml/);

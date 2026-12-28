@@ -50,6 +50,8 @@ async function ponerClientes(empresa, clave) {
   const porId = new Map(clientes.map(c => [String(c._id), c.nombre]));
   const porNit = new Map(clientes.flatMap(c => (c.nit ? [[`${c.nit}${c.dv || ''}`, c.nombre], [String(c.nit), c.nombre]] : [])));
   const deViaje = new Map(viajes.map(v => [v.remesa.numero, porId.get(String(v.cliente))]));
+  const propia = await Empresa.findById(empresa).select('nombre nit dv').lean();
+  if (propia?.nit) porNit.set(`${propia.nit}${propia.dv || ''}`, `${propia.nombre} (propia empresa)`);
   let consultas = 0;
   for (const x of sin) {
     const set = {};
@@ -66,6 +68,12 @@ async function ponerClientes(empresa, clave) {
     if (!nombre && nit) {
       nombre = porNit.get(nit) || '';
       if (!nombre) { const t = await Tercero.findOne({ empresa, numId: { $in: [nit, nit.slice(0, -1)] } }).lean(); if (t) nombre = nombreCompleto(t); }
+      if (!nombre && consultas < MAX_GENERADORES) {            // no está en la plataforma: el nombre registrado en el RNDC
+        consultas += 1;
+        try { nombre = txt((await pedir(empresa, clave, null, { que: 'tercero', filtros: { CODTIPOIDTERCERO: 'N', NUMIDTERCERO: nit } }))[0]?.nomidtercero); }
+        catch (e) { if (e instanceof RechazoClave) throw e; consultas = MAX_GENERADORES; }
+      }
+      if (nombre) porNit.set(nit, nombre);
     }
     if (nombre) set.clienteNombre = nombre;
     if (Object.keys(set).length) await FacturaRemesaRndc.updateOne({ empresa, _id: x._id }, { $set: set });
