@@ -7,7 +7,7 @@ export interface HallazgoRndc {
   historial?: { codigo: string; cambios: { texto: string; veces: number; viajes: (number | string)[] }[]; sinCambios: number; viajesSin: (number | string)[] } | null;
 }
 export interface RevisionRndc {
-  viaje: string; nivel: 'ok' | 'alerta' | 'error' | 'desconocido'; hallazgos: HallazgoRndc[]; error?: string;
+  viaje: string; nivel: 'ok' | 'alerta' | 'error' | 'desconocido'; hallazgos: HallazgoRndc[]; error?: string; placaSinConsultar?: boolean;
   ia?: { estado: 'pendiente' | 'listo' | 'error' | 'no_disponible'; motivo?: string; error?: string;
     resultado?: { causa: string; queHacer: string; confianza: 'alta' | 'media' | 'baja'; correcciones: CorreccionRndc[] } } | null;
 }
@@ -30,8 +30,9 @@ const MOTIVOS_IA: Record<string, string> = {
     @let r = revision();
     @if (modo() === 'lista' && r && !visibles().length && !iaVisible()) {
       <span class="chip ok listo" title="Las reglas del RNDC y el historial de la empresa no encuentran nada por corregir">Listo para enviar</span>
+      @if (r.placaSinConsultar) { <span class="sutil sin-rna">Falta consultar la placa en el RNA: se consulta al abrir «Expedir».</span> }
     } @else if (r && visibles().length || iaVisible()) {
-      <details class="rev" [class.lista]="modo() === 'lista'" [open]="modo() === 'rechazo' || r?.nivel === 'error'">
+      <details class="rev" [class.lista]="modo() === 'lista'" [open]="modo() === 'rechazo' || r?.nivel === 'error' || papeles()">
         <summary>
           @if (modo() === 'lista') {
             <span class="chip sin-punto" [class]="r?.nivel === 'error' ? 'error' : r?.nivel === 'alerta' ? 'alerta' : 'ok'">{{ etiqueta() }}</span>
@@ -101,7 +102,7 @@ const MOTIVOS_IA: Record<string, string> = {
     .rev li.ia { border-left-color: var(--azul, #2f6fb5); }
     .rev p { margin: 3px 0; }
     .tit { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-    .listo { display: inline-block; margin: 2px 0; }
+    .listo { display: inline-block; margin: 2px 0; } .sin-rna { margin-left: 8px; font-size: 12.5px; }
     .fuente { font-size: 11.5px; color: var(--gris-5); text-transform: uppercase; letter-spacing: .03em; }
     .corr { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: 4px; }
   `],
@@ -120,6 +121,8 @@ export class RevisionRndcVista {
     if (this.modo() === 'lista') return h.filter((x) => x.nivel !== 'info');
     return h.filter((x) => x.mensajeRndc && (x.historial?.cambios?.length || x.historial?.sinCambios || this.correcciones(x).length));
   });
+  // SOAT o técnico-mecánica vencidos en el RNA: el aviso se ve abierto, sin tener que desplegarlo
+  readonly papeles = computed(() => this.visibles().some((x) => x.codigo === 'soat' || x.codigo === 'rtm'));
   readonly iaVisible = computed(() => { const ia = this.revision()?.ia; return !!ia && !(ia.estado === 'no_disponible' && ia.motivo === 'sin_clave'); });
   readonly etiqueta = computed(() => {
     const h = this.revision()?.hallazgos || [];

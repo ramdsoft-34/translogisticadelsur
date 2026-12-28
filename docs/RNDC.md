@@ -81,10 +81,11 @@ Este documento resume lo que se verificó en la documentación oficial del Minis
 `services/rndc/rna.js`. Antes de enviar la remesa y el manifiesto se revisan la placa (proceso 48, tipo 6), el conductor, el titular, el propietario y el tenedor.
 La consulta se guarda 12 horas en `vehiculo.rna`; «Reconsultar RNA ahora» la repite. Un dato vencido nunca bloquea. El control está en el servidor, así que también vale para el envío por lotes.
 
-- **Bloquea:** matrícula cancelada, chatarrizada, por hurto o pérdida total; placa que no está en el RNA o no es de servicio público; SOAT o RTM vencidos para la fecha de descargue
-  (la RTM no se exige a vehículos de menos de 2 años); propietario o tenedor que falta, no está creado o está incompleto cuando el vehículo aún debe registrarse.
-- **Avisa:** configuración o PBV distintos; SOAT o RTM que vencen en los 15 días siguientes al descargue; modalidad mixta; SOAT vencido en el RUNT con uno vigente registrado en el vehículo;
+- **Bloquea:** matrícula cancelada, inmovilizada, chatarrizada, por hurto o pérdida total; placa que no está en el RNA; propietario o tenedor que falta, no está creado o está incompleto cuando el vehículo aún debe registrarse.
+- **Avisa:** configuración o PBV distintos; SOAT o RTM que vencen en los 15 días siguientes al descargue; servicio o modalidad que no son de carga pública; SOAT vencido en el RUNT con uno vigente registrado en el vehículo;
   propietario o tenedor sin confirmar pero con datos completos, o con el vehículo ya registrado; cualquier novedad del remolque.
+- **Pide confirmar papeles:** SOAT o RTM vencidos en el RNA para la fecha de descargue (la RTM no se exige a vehículos de menos de 2 años). El RNDC tarda días en ver las renovaciones,
+  así que no bloquea: la casilla «vigentes en el RUNT» habilita el envío y queda en la auditoría (`papelesConfirmados`). El lote salta esos viajes. «Por enviar» lo avisa con el último dato guardado, aunque tenga más de 12 horas.
 - **Pide confirmación:** omisiones en la matrícula inicial (MAN078). La casilla queda en la auditoría. El lote salta esas placas.
 - **Si el RNDC no responde** se puede continuar; queda en la auditoría.
 - Si el vehículo no tiene PBV se completa con el del RNA (de él depende la FOPAT). Uno escrito nunca se cambia.

@@ -32,6 +32,11 @@ describe('Revisión RNDC', () => {
     expect(aplicadas).toEqual([MAN092.hallazgos[0].correccion!]);
   });
 
+  it('si la placa no se ha consultado en el RNA, lo dice junto a «Listo para enviar»', () => {
+    expect(crear({ viaje: 'v', nivel: 'ok', ia: null, hallazgos: [], placaSinConsultar: true }).texto()).toContain('Falta consultar la placa en el RNA');
+    expect(crear({ viaje: 'v', nivel: 'ok', ia: null, hallazgos: [], placaSinConsultar: false }).texto()).not.toContain('Falta consultar');
+  });
+
   it('sin nada por hacer muestra «Listo para enviar» (lo informativo no se muestra)', () => {
     const { el, texto } = crear({ viaje: 'v', nivel: 'ok', ia: null,
       hallazgos: [{ nivel: 'info', fuente: 'regla', titulo: 'Vehículo: datos incompletos en la plataforma', detalle: 'falta N° póliza SOAT' }] });

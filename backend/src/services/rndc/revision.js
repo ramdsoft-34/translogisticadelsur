@@ -21,6 +21,7 @@ const TIPOS = { G: 'General', U: 'Municipal o urbano', I: 'Ida y regreso', D: 'V
 const nombre = (v) => NOMBRES[v] || v;
 const legible = (variable, valor) => (variable === 'CODOPERACIONTRANSPORTE' && TIPOS[valor] ? `${TIPOS[valor]} (${valor})` : valor || '(vacío)');
 const mapa = (vars) => Object.fromEntries(vars || []);
+const diaHora = (f) => new Date(f).toLocaleString('es-CO', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', timeZone: 'America/Bogota' });
 const valor = (vars, n) => (vars || []).find(([k]) => k === n)?.[1] ?? '';
 
 function correccionDe(documento, variable, nuevo, actual, texto) {
@@ -38,6 +39,14 @@ export function huellaRevision(p) {
 export function hallazgosDeReglas(p) {
   const h = [];
   const add = (nivel, titulo, detalle, extra = {}) => h.push({ nivel, titulo, detalle, fuente: 'regla', ...extra });
+  // Lo que se vería al abrir el viaje. SOAT y técnico-mecánica se avisan con el último dato del RNA, aunque sea de otro día
+  const pre = p.prevalidacion; const vencidos = pre?.vencidos || [];
+  for (const x of vencidos) {
+    add('alerta', `${x.codigo === 'soat' ? 'SOAT' : 'Técnico-mecánica'} ${x.vencido ? (x.codigo === 'soat' ? 'vencido' : 'vencida') : 'vence antes del descargue'} según el RNA`,
+      `${x.texto} Consulta del ${diaHora(x.consultadoEn).replace(/\.$/, '')}. ${x.solucion}`, { codigo: x.codigo });
+  }
+  for (const x of pre?.bloqueos || []) add('error', 'No se puede expedir todavía', `${x.texto} ${x.solucion || ''}`.trim());
+  for (const x of pre?.avisos || []) if (['omisiones', 'servicio', 'modalidad'].includes(x.codigo)) add('alerta', 'Revise la placa en el RNA', `${x.texto} ${x.solucion || ''}`.trim(), { codigo: x.codigo });
   for (const x of p.remesa.problemas || []) add('error', 'Remesa: falta o está mal un dato', x);
   // El tipo «U» entre municipios distintos se explica abajo (MAN092), con su corrección de un clic
   for (const x of p.manifiesto.problemas || []) if (x !== TIPO_URBANO_MAL && !(p.remesa.problemas || []).includes(x)) add('error', 'Manifiesto: falta o está mal un dato', x);
@@ -49,7 +58,8 @@ export function hallazgosDeReglas(p) {
     else if (m.estado === 'error') add('alerta', `${m.rol}: el RNDC lo rechazó al registrarlo`, `${m.referencia}: ${m.mensaje || 'revise sus datos'}`);
   }
   for (const a of p.avisos || []) {
-    if (/SOAT.*vencid/i.test(a)) add('error', 'SOAT vencido', 'Según la plataforma el SOAT del vehículo está vencido y el RNDC no lo acepta así. Si ya lo renovaron, actualice el vehículo desde el RNDC (Vehículo y personas → «Actualizar desde el RNDC») o registre el SOAT nuevo en Vehículos.');
+    if (/SOAT.*vencid/i.test(a) && vencidos.some((x) => x.codigo === 'soat')) continue;
+    if (/SOAT.*vencid/i.test(a)) add('alerta', 'SOAT vencido en la plataforma', 'Según la plataforma el SOAT del vehículo está vencido y el RNDC puede rechazarlo. Si ya lo renovaron, actualice el vehículo desde el RNDC (Vehículo y personas → «Actualizar desde el RNDC») o registre el SOAT nuevo en Vehículos.');
     else if (/licencia.*vencid/i.test(a)) add('error', 'Licencia vencida', 'La licencia del conductor está vencida según la plataforma. Si ya la renovó, actualice al conductor desde el RNDC o cambie el conductor del viaje.');
     else add(/vencid/i.test(a) ? 'error' : 'alerta', 'Revise', a);
   }
@@ -129,7 +139,9 @@ export async function revisarViaje(empresaId, viajeId, { previa = null, conIa = 
     }
   }
   hallazgos.sort((a, b) => NIVEL[b.nivel] - NIVEL[a.nivel]);
-  return { viaje: String(viajeId), nivel: nivelDe(hallazgos), hallazgos, ia, huella, revisadoEn: new Date() };
+  return { viaje: String(viajeId), nivel: nivelDe(hallazgos), hallazgos, ia, huella, revisadoEn: new Date(),
+    // Sin una consulta reciente de la placa no se sabe si el RNA la acepta: la lista lo dice
+    placaSinConsultar: !!p.prevalidacion && !p.prevalidacion.placas[0].vigente };
 }
 
 // Varias a la vez, con pocas consultas simultáneas a la base de datos

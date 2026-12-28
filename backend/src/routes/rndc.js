@@ -546,11 +546,12 @@ r.post('/consecutivos/verificar', permitir(P.CONFIG_GESTIONAR), async (req, res)
 });
 
 r.post('/viajes/:id/despachar', operar, async (req, res) => {
-  const { clave: c, ...opciones } = z.object({ clave, confirmaOmisiones: z.boolean().optional(), sinRna: z.boolean().optional() }).parse(req.body);
+  const { clave: c, ...opciones } = z.object({ clave, confirmaOmisiones: z.boolean().optional(), confirmaPapeles: z.boolean().optional(), sinRna: z.boolean().optional() }).parse(req.body);
   const resultado = await op.despachar(req.empresaId, req.params.id, c, req.usuario._id, opciones);
-  // Queda quién expidió sin la respuesta del RNA o confirmó que una placa con omisiones ya estaba autorizada
+  // Queda quién expidió sin la respuesta del RNA, confirmó los papeles vigentes en el RUNT o confirmó que una placa con omisiones ya estaba autorizada
   await auditar(req, 'rndc_despachar', { entidad: 'Viaje', entidadId: req.params.id,
-    detalle: { ...resumen(resultado), ...(resultado.sinRna ? { sinRespuestaRna: true } : {}), ...(resultado.omisionesConfirmadas ? { omisionesConfirmadas: true } : {}) } });
+    detalle: { ...resumen(resultado), ...(resultado.sinRna ? { sinRespuestaRna: true } : {}), ...(resultado.omisionesConfirmadas ? { omisionesConfirmadas: true } : {}),
+      ...(resultado.papelesConfirmados ? { papelesConfirmados: resultado.papelesConfirmados } : {}) } });
   enviarCorreosSiAceptado(req, req.params.id, resultado);
   res.json(resultado);
 });

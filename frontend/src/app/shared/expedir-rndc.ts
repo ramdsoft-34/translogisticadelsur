@@ -52,8 +52,8 @@ const div8 = (c: any) => { const x = String(c ?? '').trim(); return /^\d{8}$/.te
         }
         @if (pre(); as x) {
           <!-- Placa en el RNA, propietario y tenedor: lo que el RNDC rechazaría se corrige antes de enviar -->
-          <app-prevalidacion-rndc [pre]="x" [consultando]="consultandoRna()" [ocupado]="trabajando() || modoVer()" [confirmado]="omisionesOk()"
-            (reconsultar)="consultarRna(true)" (confirmar)="omisionesOk.set($event)" (traerVehiculo)="verificar(true)" (traer)="traerPersona($event)" (registrar)="registrarMaestro($event)" />
+          <app-prevalidacion-rndc [pre]="x" [consultando]="consultandoRna()" [ocupado]="trabajando() || modoVer()" [omisionesOk]="omisionesOk()" [papelesOk]="papelesOk()" (confirmarPapeles)="papelesOk.set($event)"
+            (reconsultar)="consultarRna(true)" (confirmarOmisiones)="omisionesOk.set($event)" (traerVehiculo)="verificar(true)" (traer)="traerPersona($event)" (registrar)="registrarMaestro($event)" />
         }
         @if (faltan().length || p.avisos.length) {
           <!-- Un solo bloque con lo que falta y lo que conviene revisar: abierto solo si falta algo obligatorio -->
@@ -376,8 +376,8 @@ const div8 = (c: any) => { const x = String(c ?? '').trim(); return /^\d{8}$/.te
         }
         <button type="button" (click)="cerrar.emit()">Cerrar</button>
         <button type="button" (click)="guardar()" [disabled]="trabajando() || !previa()">Guardar cambios</button>
-        <button class="primario" type="submit" form="form-expedir" [disabled]="trabajando() || !previa() || !!pre()?.bloqueos?.length"
-          [title]="pre()?.bloqueos?.length ? 'Corrija primero lo marcado en rojo en la validación previa' : ''">
+        <button class="primario" type="submit" form="form-expedir" [disabled]="trabajando() || !previa() || !!pre()?.bloqueos?.length || faltaPapeles()"
+          [title]="pre()?.bloqueos?.length ? 'Corrija primero lo marcado en rojo en la validación previa' : faltaPapeles() ? 'Marque la casilla de SOAT y técnico-mecánica vigentes en el RUNT' : ''">
           <app-icono nombre="enviar" [tam]="16" />{{ trabajando() ? 'Enviando…' : seguirSinRna() ? 'Enviar sin validar la placa' : (previa()?.ultimoError || previa()?.documentos?.remesa?.estado === 'rechazado' ? 'Corregir y reenviar' : 'Enviar al RNDC') }}</button>
         }
       </ng-container>
@@ -659,7 +659,7 @@ export class ExpedirRndc {
 
   private async cargar(id: string) {
     this.verificacion.set(null);
-    this.resultado.set(null); this.detalles.set([]); this.mostrarRemolque.set(false); this.omisionesOk.set(false); this.seguirSinRna.set(false);
+    this.resultado.set(null); this.detalles.set([]); this.mostrarRemolque.set(false); this.omisionesOk.set(false); this.papelesOk.set(false); this.seguirSinRna.set(false);
     try {
       const [v, p] = await Promise.all([this.api.get<any>(`/viajes/${id}`), this.api.get<any>(`/rndc/viajes/${id}/vista-previa`)]);
       if (this.viajeId() !== id) return;   // se abrió otro viaje mientras cargaba
@@ -882,6 +882,11 @@ export class ExpedirRndc {
   readonly pre = signal<Prevalidacion | null>(null);
   readonly consultandoRna = signal(false);
   readonly omisionesOk = signal(false);
+  // SOAT o técnico-mecánica vencidos en el RNA: la persona confirma que en el RUNT están vigentes
+  readonly papelesOk = signal(false);
+  readonly faltaPapeles = computed(() => !!this.pre()?.papeles?.length && !this.papelesOk());
+  // Lo confirmado vale para esa placa y esas fechas; si algo cambia, se vuelve a pedir
+  private papelesDe(x: Prevalidacion | null | undefined) { return JSON.stringify([this.placas(x), x?.papeles || []]); }
   // El RNDC no respondió y la persona ya vio el aviso: el siguiente envío va sin esa consulta
   readonly seguirSinRna = signal(false);
   private placas(x: Prevalidacion | null | undefined) { return (x?.placas || []).map((p) => p.placa).join(); }
@@ -890,6 +895,7 @@ export class ExpedirRndc {
     const antes = untracked(this.pre);
     if (this.placas(antes) !== this.placas(x)) { this.omisionesOk.set(false); this.seguirSinRna.set(false); }
     else if (x?.pendiente && antes?.sinRespuesta) x = { ...x, sinRespuesta: true, avisos: [...x.avisos, ...antes.avisos.filter((a) => a.codigo === 'sin_respuesta')] };
+    if (this.papelesDe(antes) !== this.papelesDe(x)) this.papelesOk.set(false);
     this.pre.set(x);
   }
   // Consulta que no toca lo que la persona está escribiendo. `silencio`: al abrir la ventana no se avisan los errores
@@ -903,6 +909,7 @@ export class ExpedirRndc {
       const x = await this.api.post<Prevalidacion>(`/rndc/viajes/${id}/rna`, { clave: c, forzar });
       if (this.viajeId() !== id) return null;
       if (!x.sinRespuesta) this.seguirSinRna.set(false);
+      if (this.papelesDe(this.pre()) !== this.papelesDe(x)) this.papelesOk.set(false);
       this.pre.set(x);
       return x;
     } catch (e: any) {
@@ -925,6 +932,7 @@ export class ExpedirRndc {
       this.resultado.set({ ok: false, texto: 'El RNDC no respondió la consulta de la placa. Puede reconsultarla o presionar «Enviar sin validar la placa».' });
       return false;
     }
+    if (x.papeles?.length && !this.papelesOk()) { this.resultado.set({ ok: false, texto: 'Falta confirmar los papeles: marque la casilla si el vehículo tiene SOAT y técnico-mecánica vigentes en el RUNT.' }); return false; }
     if (x.omisiones && !this.omisionesOk()) { this.resultado.set({ ok: false, texto: 'La placa tiene omisiones en la matrícula. Marque la casilla si ya se autorizó en el RNDC.' }); return false; }
     return true;
   }
@@ -984,7 +992,7 @@ export class ExpedirRndc {
     if (!(await this.validarPlaca(c))) return;
     this.trabajando.set(true); this.resultado.set(null);
     try {
-      const r = await this.api.post<any>(`/rndc/viajes/${id}/despachar`, { clave: c, confirmaOmisiones: this.omisionesOk(), sinRna: this.seguirSinRna() });
+      const r = await this.api.post<any>(`/rndc/viajes/${id}/despachar`, { clave: c, confirmaOmisiones: this.omisionesOk(), confirmaPapeles: this.papelesOk(), sinRna: this.seguirSinRna() });
       if (r.manifiesto?.estado === 'aceptado') {
         this.avisos.ok(`Manifiesto ${r.manifiesto.numero} aceptado (radicado ${r.manifiesto.radicado})`);
         this.actualizado.emit(); this.cerrar.emit();

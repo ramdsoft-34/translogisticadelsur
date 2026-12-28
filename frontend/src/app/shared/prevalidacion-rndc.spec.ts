@@ -27,9 +27,18 @@ describe('Validación previa a expedir', () => {
   });
   it('omisiones: pide la confirmación', () => {
     const { f, el } = crear(base({ omisiones: true, avisos: [{ codigo: 'omisiones', texto: 'Placa BAP797: tiene omisiones.' }] }, { ...RNA, estadoMatricula: 'IRREGULAR' }));
-    let v: boolean | null = null; f.componentInstance.confirmar.subscribe((x) => (v = x));
+    let v: boolean | null = null; f.componentInstance.confirmarOmisiones.subscribe((x) => (v = x));
     (el.querySelector('input[type=checkbox]') as HTMLInputElement).click(); expect(v).toBe(true);
     expect(el.querySelector('dl .alerta')!.textContent).toContain('IRREGULAR');
+  });
+  it('SOAT o técnico-mecánica vencidos: avisa destacado y pide confirmar, sin bloquear', () => {
+    const pre = base({ papeles: [{ codigo: 'rtm', vence: '2026-11-27T00:00:00.000Z' }], avisos: [{ codigo: 'rtm', confirmar: true, texto: 'Placa BAP797: según el RNA la revisión técnico-mecánica vence el 27/11/2026.', solucion: 'Compruébela en el RUNT.' }] });
+    const { f, el, texto } = crear(pre);
+    expect(texto).toContain('Confirme los papeles del vehículo'); expect(texto).toContain('vigentes en el RUNT'); expect(texto).not.toContain('No se puede expedir');
+    expect(el.querySelector('.avisos')).toBeNull();
+    let v: boolean | null = null; f.componentInstance.confirmarPapeles.subscribe((x) => (v = x));
+    (el.querySelector('.papeles input') as HTMLInputElement).click(); expect(v).toBe(true);
+    f.componentRef.setInput('papelesOk', true); f.detectChanges(); expect(el.textContent).toContain('Se puede expedir, con avisos');
   });
   it('sin consultar no aparenta estar bien', () => {
     const { el, texto } = crear(base({}, null));

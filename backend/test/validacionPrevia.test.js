@@ -77,14 +77,16 @@ test('Reglas: qué bloquea y qué solo avisa', () => {
   const base = { consultadoEn: new Date(), encontrado: true, estadoMatricula: '', servicio: 'Público', modalidad: 'CARGA', soatVence: new Date('2027-06-30'), rtmVence: new Date('2027-06-30'), fechaMatricula: new Date('2010-01-01') };
   const ver = (rna, extra = {}) => { const r = R.evaluarPlaca({ placa: 'ABC123', rna: { ...base, ...rna }, descargue: new Date('2027-01-10'), ...extra }); return [codigos(r.bloqueos), codigos(r.avisos), r.omisiones]; };
   assert.deepEqual(ver({}), [[], [], false]);
-  for (const e of ['CANCELACION MATRICULA', 'CHATARRIZADO', 'HURTO', 'PERDIDA TOTAL']) assert.deepEqual(ver({ estadoMatricula: e })[0], ['matricula'], e);
-  assert.deepEqual(ver({ servicio: 'Particular' })[0], ['servicio']); assert.deepEqual(ver({ servicio: 'P\uFFFDblico' })[0], [], 'la tilde dañada no cuenta');
-  assert.deepEqual(ver({ modalidad: 'PASAJEROS' })[0], ['modalidad']); assert.deepEqual(ver({ modalidad: 'MIXTO' }), [[], ['modalidad'], false]);
+  for (const e of ['CANCELACION MATRICULA', 'CHATARRIZADO', 'HURTO', 'PERDIDA TOTAL', 'INMOVILIZADO']) assert.deepEqual(ver({ estadoMatricula: e })[0], ['matricula'], e);
+  assert.deepEqual(ver({ servicio: 'Particular' }), [[], ['servicio'], false]); assert.deepEqual(ver({ servicio: 'P\uFFFDblico' }), [[], [], false], 'la tilde dañada no cuenta');
+  assert.deepEqual(ver({ modalidad: 'PASAJEROS' }), [[], ['modalidad'], false]); assert.deepEqual(ver({ modalidad: 'MIXTO' }), [[], ['modalidad'], false]);
   assert.deepEqual(ver({ estadoMatricula: 'IRREGULAR', fechaBloqueo: new Date('2020-01-30') }), [[], ['omisiones'], true]);
   assert.deepEqual(ver({ estadoMatricula: 'IRREGULAR', fechaBloqueo: new Date('2020-01-30'), fechaDesbloqueo: new Date('2021-01-30') }), [[], [], false]);
-  // SOAT y técnico-mecánica se comparan con el descargue, no con hoy
-  assert.deepEqual(ver({ soatVence: new Date('2027-01-09') })[0], ['soat']); assert.deepEqual(ver({ soatVence: new Date('2027-01-10') }), [[], ['soat'], false]);
-  assert.deepEqual(ver({ rtmVence: new Date('2027-01-09') })[0], ['rtm']); assert.deepEqual(ver({ rtmVence: null }), [[], ['rtm'], false]);
+  // SOAT y técnico-mecánica se comparan con el descargue, no con hoy. No bloquean: piden confirmar que están vigentes en el RUNT
+  const pide = (rna, extra = {}) => { const r = R.evaluarPlaca({ placa: 'ABC123', rna: { ...base, ...rna }, descargue: new Date('2027-01-10'), ...extra }); assert.deepEqual(r.bloqueos, []); return codigos(r.avisos.filter(a => a.confirmar)); };
+  assert.deepEqual(pide({ soatVence: new Date('2027-01-10') }), [], 'vence el mismo día: solo avisa');
+  assert.deepEqual(pide({ soatVence: new Date('2027-01-09') }), ['soat']); assert.deepEqual(ver({ soatVence: new Date('2027-01-10') }), [[], ['soat'], false]);
+  assert.deepEqual(pide({ rtmVence: new Date('2027-01-09') }), ['rtm']); assert.deepEqual(ver({ rtmVence: null }), [[], ['rtm'], false]);
   assert.deepEqual(ver({ rtmVence: null, fechaMatricula: new Date('2025-06-01') }), [[], [], false], 'con menos de 2 años no la necesita');
   assert.deepEqual(ver({ rtmVence: new Date('2027-01-09'), fechaMatricula: new Date('2025-06-01') }), [[], [], false]);
   // El vehículo registrado en el RNDC con una póliza vigente: el RNDC acepta cualquiera de las dos fechas
@@ -108,22 +110,38 @@ test('Vehículo normal: consulta una vez, guarda 12 horas y expide', async () =>
   assert.equal((await s.ops.get(`/api/rndc/viajes/${id}/vista-previa`)).body.prevalidacion, null, 'ya expedido no se valida');
 });
 
-test('«Reconsultar RNA ahora» vuelve a preguntar y desbloquea', async () => {
+test('«Reconsultar RNA ahora» vuelve a preguntar y quita el aviso', async () => {
   const { id, placa } = await listo({ rna: { FECHAVENCE_SOAT: dd(-3) }, vehiculo: { soat: { numero: 'S', vence: new Date(Date.now() - 3 * 864e5) } } });
-  assert.deepEqual(codigos((await validar(id)).body.bloqueos), ['soat']);
+  assert.deepEqual(codigos((await validar(id)).body.papeles), ['soat']);
   sim.estado.rna.delete(placa);
-  assert.deepEqual(codigos((await validar(id)).body.bloqueos), ['soat'], 'dentro de las 12 horas no vuelve a consultar');
-  assert.deepEqual((await validar(id, { forzar: true })).body.bloqueos, []); assert.equal(consultas(), 2);
+  assert.deepEqual(codigos((await validar(id)).body.papeles), ['soat'], 'dentro de las 12 horas no vuelve a consultar');
+  assert.deepEqual((await validar(id, { forzar: true })).body.papeles, []); assert.equal(consultas(), 2);
 });
 
 test('Lo bloqueado no se envía ni gasta numeración', async () => {
-  for (const [rna, codigo] of [[{ ESTADOMATRICULA: 'CANCELACION MATRICULA' }, /MAN077/], ['no_existe', /no aparece/], [{ SERVICIO: 'Particular' }, /MAN076/], [{ FECHAVENCE_RTM: dd(-1) }, /técnico-mecánica/]]) {
+  for (const [rna, codigo] of [[{ ESTADOMATRICULA: 'CANCELACION MATRICULA' }, /MAN077/], ['no_existe', /no aparece/], [{ ESTADOMATRICULA: 'HURTO' }, /MAN077/], [{ ESTADOMATRICULA: 'INMOVILIZADO' }, /MAN077/]]) {
     const { id } = await listo({ rna }); const antes = registros();
     const r = await enviar(id);
     assert.equal(r.status, 422, JSON.stringify(r.body)); assert.match(r.body.detalles.join(), codigo); assert.equal(registros(), antes);
     const v = await M.Viaje.findOne({ empresa: empresa._id, _id: id }).lean();
     assert.equal(v.estado, 'registrado'); assert.ok(!v.remesa?.numero); assert.equal(v.enviandoRndc, null, 'el viaje queda libre');
   }
+});
+
+test('SOAT o técnico-mecánica vencidos en el RNA: se confirma que están vigentes en el RUNT, se envía y queda en la auditoría', async () => {
+  const { id, placa } = await listo({ rna: { FECHAVENCE_RTM: dd(-31), FECHAVENCE_SOAT: dd(-2) }, vehiculo: { soat: { numero: 'S', vence: new Date(Date.now() - 2 * 864e5), aseguradoraNit: '8600284155' } } });
+  const antes = registros(); const r = await enviar(id);
+  assert.equal(r.status, 422); assert.equal(r.body.detalles.length, 2); assert.match(r.body.detalles.join(), /SOAT.*técnico-mecánica/); assert.equal(registros(), antes);
+  const lote = await s.ops.post('/api/rndc/despachar-lote', { clave: 'clave-simulador', viajes: [String(id)] });
+  assert.match(lote.body[0].error, /Confirme el SOAT/); assert.equal(registros(), antes, 'el lote no lo envía sin confirmar');
+  assert.equal((await enviar(id, { confirmaOmisiones: true })).status, 422, 'la otra casilla no sirve para esto');
+  const ok = await enviar(id, { confirmaPapeles: true });
+  assert.equal(ok.body.manifiesto?.estado, 'aceptado', JSON.stringify(ok.body));
+  const a = await M.Auditoria.findOne({ empresa: empresa._id, accion: 'rndc_despachar', entidadId: String(id) }).lean();
+  assert.deepEqual(a.detalle.papelesConfirmados.map(x => [x.codigo, x.placa]), [['soat', placa], ['rtm', placa]]); assert.ok(a.usuario && a.detalle.papelesConfirmados[0].vence);
+  // Confirmar los papeles no abre lo que sí bloquea
+  const mal = await listo({ rna: { ESTADOMATRICULA: 'HURTO', FECHAVENCE_RTM: dd(-1) } });
+  assert.match((await enviar(mal.id, { confirmaPapeles: true })).body.detalles.join(), /MAN077/);
 });
 
 test('Omisiones (MAN078): pide confirmar y deja la constancia', async () => {
@@ -180,4 +198,27 @@ test('Permisos y contraseña rechazada', async () => {
   const { id } = await listo();
   assert.equal((await s.reporta.post(`/api/rndc/viajes/${id}/rna`, { clave: 'x' })).status, 403);
   const r = await validar(id, { clave: 'clave-incorrecta' }); assert.equal(r.status, 400); assert.match(r.body.error, /contraseña/);
+});
+
+test('«Por enviar»: SOAT o técnico-mecánica vencidos se avisan desde la lista, también con un dato viejo', async () => {
+  const revisar = async (id) => (await s.ops.post('/api/rndc/revision', { viajes: [String(id)] })).body.resultados[0];
+  const a = await listo({ rna: { FECHAVENCE_RTM: dd(-31) } });
+  let r = await revisar(a.id);
+  assert.equal(r.nivel, 'ok', JSON.stringify(r.hallazgos)); assert.equal(r.placaSinConsultar, true); assert.equal(consultas(), 0, 'la lista no consulta el RNDC');
+  await validar(a.id); r = await revisar(a.id);
+  assert.equal(r.nivel, 'alerta'); assert.equal(r.placaSinConsultar, false); assert.deepEqual(r.hallazgos.filter(h => h.nivel === 'alerta').map(h => h.titulo), ['Técnico-mecánica vencida según el RNA']);
+  // Tres días después sigue avisando; al abrir el viaje se consulta otra vez
+  await M.Vehiculo.updateOne({ empresa: empresa._id, placa: a.placa }, { $set: { 'rna.consultadoEn': new Date(Date.now() - 72 * 36e5) } });
+  r = await revisar(a.id); assert.equal(r.nivel, 'alerta'); assert.match(r.hallazgos[0].detalle, /Consulta del .*confírmela al expedir/);
+  assert.deepEqual((await s.ops.get(`/api/rndc/viajes/${a.id}/vista-previa`)).body.prevalidacion.papeles, []);
+  sim.estado.rna.delete(a.placa); await validar(a.id); assert.equal((await revisar(a.id)).nivel, 'ok', 'renovada: vuelve a quedar lista');
+  // SOAT: vencido en el RNA y en la plataforma se dice una sola vez; con una póliza vigente registrada no es error
+  const viejo = { soat: { numero: 'S', vence: new Date(Date.now() - 3 * 864e5), aseguradoraNit: '8600284155' } };
+  const b = await listo({ rna: { FECHAVENCE_SOAT: dd(-3) }, vehiculo: viejo }); await validar(b.id);
+  assert.deepEqual((await revisar(b.id)).hallazgos.filter(h => /SOAT/.test(h.titulo)).map(h => h.titulo), ['SOAT vencido según el RNA']);
+  const c = await listo({ rna: { FECHAVENCE_SOAT: dd(-3) } }); await validar(c.id); assert.equal((await revisar(c.id)).nivel, 'ok');
+  // Otros bloqueos tampoco dicen «Listo para enviar»
+  for (const [rna, nivel] of [[{ SERVICIO: 'Particular' }, 'alerta'], ['no_existe', 'error'], [{ ESTADOMATRICULA: 'HURTO' }, 'error']]) {
+    const d = await listo({ rna }); await validar(d.id); assert.equal((await revisar(d.id)).nivel, nivel);
+  }
 });

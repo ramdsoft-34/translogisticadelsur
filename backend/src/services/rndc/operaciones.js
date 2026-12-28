@@ -631,8 +631,9 @@ async function numeroParaEnviar(empresa, claveRndc, usuarioId, clave, v, numReme
 // Si la remesa ya fue aceptada, solo envía el manifiesto (reintento).
 // Antes valida la placa en el RNA (12 h de vigencia). Lo que el RNDC rechazaría con seguridad no se envía; si el RNDC no
 // responde esa consulta, se sigue. `confirmaOmisiones`: la persona confirma que la placa ya se autorizó en el RNDC.
+// `confirmaPapeles`: SOAT o técnico-mecánica vencidos en el RNA, pero vigentes en el RUNT según la persona.
 // `sinRna`: la pantalla ya lo intentó, el RNDC no respondió y la persona decidió continuar.
-export async function despachar(empresaId, viajeId, clave, usuarioId, { confirmaOmisiones = false, sinRna = false } = {}) {
+export async function despachar(empresaId, viajeId, clave, usuarioId, { confirmaOmisiones = false, confirmaPapeles = false, sinRna = false } = {}) {
   const empresa = await empresaConRndc(empresaId);
   const cred = credenciales(empresa, clave);
   await bloquear(empresaId, viajeId);
@@ -651,7 +652,11 @@ export async function despachar(empresaId, viajeId, clave, usuarioId, { confirma
       if (pre.pbvCompletado) ctx = contextoViaje(empresa, v, vehiculo);     // del PBV depende la FOPAT
       if (pre.sinRespuesta) resultado.sinRna = true;
       if (pre.omisiones && confirmaOmisiones) resultado.omisionesConfirmadas = true;
+      if (pre.papeles.length && confirmaPapeles) resultado.papelesConfirmados = pre.papeles.map(p => ({ ...p, placa: v.placa }));
       if (pre.bloqueos.length) throw new ErrorHttp(422, 'El RNDC rechazaría este viaje', pre.bloqueos.map(b => `${b.texto} ${b.solucion}`.trim()));
+      if (pre.papeles.length && !confirmaPapeles) {
+        throw new ErrorHttp(422, 'Confirme el SOAT y la técnico-mecánica', pre.avisos.filter(a => a.confirmar).map(a => `${a.texto} Si está vigente en el RUNT, márquelo en la ventana de expedir del viaje.`));
+      }
       if (pre.omisiones && !confirmaOmisiones) {
         const o = pre.avisos.find(a => a.codigo === 'omisiones');
         throw new ErrorHttp(422, 'Confirme la autorización de la placa', [`${o.texto} ${o.solucion} Si ya está autorizada, confírmelo en la ventana de expedir del viaje.`]);

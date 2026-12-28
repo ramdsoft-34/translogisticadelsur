@@ -58,7 +58,8 @@ test('reglas: datos faltantes, maestros y avisos', () => {
   const h = hallazgosDeReglas(previa({ tipo: 'G', remesa: { variables: [], problemas: ['CANTIDADCARGADA: es obligatorio'] },
     maestros: [{ rol: 'Vehículo', referencia: 'ABC123', estado: 'no_existe', faltantes: [] }, { rol: 'Conductor', referencia: 'X', estado: 'sin_enviar', faltantes: [{ etiqueta: 'Celular' }] }],
     avisos: ['El SOAT del vehículo está vencido', 'El flete está en cero'], valores: { anticipoAjustado: true, anticipoRegistrado: 900000, anticipo: 800000 } }));
-  assert.equal(h.filter((x) => x.nivel === 'error').length, 4);
+  assert.equal(h.filter((x) => x.nivel === 'error').length, 3);
+  assert.equal(h.find((x) => /SOAT/.test(x.titulo)).nivel, 'alerta', 'el SOAT vencido avisa, no bloquea');
   // Vehículo ya registrado en el RNDC con datos incompletos en la plataforma: aviso, no bloquea
   const r = hallazgosDeReglas(previa({ tipo: 'G', maestros: [{ rol: 'Vehículo', referencia: 'SOW033', estado: 'enviado', faltantes: [{ etiqueta: 'N° póliza SOAT' }] }] }));
   assert.deepEqual(r.map((x) => x.nivel), ['info']);

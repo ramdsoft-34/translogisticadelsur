@@ -301,7 +301,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                 @if (conSeleccion()) { <td data-etiqueta="Elegir"><input type="checkbox" [attr.aria-label]="'Seleccionar viaje ' + v.numero" [checked]="seleccion().has(v._id)" (change)="alternar(v._id)" /></td> }
                 <td data-etiqueta="N°">{{ v.numero }}</td><td data-etiqueta="Fecha">@let mo = momento(v, pestana()); <app-fecha-hora [fecha]="v.fecha" calendario [hora]="mo.hora" [accion]="mo.accion" /></td>
                 <td data-etiqueta="Cliente"><div class="cliente-destino">{{ v.cliente?.nombre }}<br /><span class="sutil">{{ v.destino }}</span></div></td>
-                <td data-etiqueta="Placa"><strong>{{ v.placa }}</strong>@if ($any(v).seguro?.marcado) { <br /><span class="chip sin-punto" [class.error]="v.manifiesto.estado !== 'anulado'" title="Seguro: anular el manifiesto al día siguiente antes de las 9:00 a. m.">Seguro</span> }</td><td data-etiqueta="Conductor">{{ v.conductorNombre }}</td><td data-etiqueta="Flete" class="num flete">{{ v.flete | pesos }}</td>
+                <td data-etiqueta="Placa"><strong>{{ v.placa }}</strong>@if ($any(v).seguro?.marcado) { <br /><span class="chip sin-punto" [class.error]="v.manifiesto.estado !== 'anulado'" title="Seguro: anular el manifiesto al día siguiente antes de las 9:00 a. m.">Seguro</span> }</td><td data-etiqueta="Conductor">{{ v.conductorNombre }}</td><td data-etiqueta="Flete" class="num flete">{{ v.flete | pesos }}<small class="anticipo">Anticipo {{ (v.anticipo || 0) | pesos }}</small></td>
                 @if (pestana() === 'soporte') {
                 <td data-etiqueta="Remesa">@if ($any(v).soporteInterno?.rc) { {{ $any(v).soporteInterno.rc }}<br /><span class="chip ok sin-punto">interna</span> } @else { <span class="chip alerta sin-punto">sin soporte</span> }</td>
                 <td data-etiqueta="Manifiesto">@if ($any(v).soporteInterno?.mc) { {{ $any(v).soporteInterno.mc }}<br /><span class="chip" [class]="chipSoporte($any(v))">{{ textoSoporte($any(v)) }}</span>
@@ -620,7 +620,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
     </app-modal>
 
     <!-- Expedición: revisar, corregir y enviar -->
-    <app-expedir-rndc [viajeId]="expedir()" [soloVer]="soloVer()" (cerrar)="expedir.set(null)" (actualizado)="cargar()" />
+    <app-expedir-rndc [viajeId]="expedir()" [soloVer]="soloVer()" (cerrar)="cerrarExpedir()" (actualizado)="cargar()" />
     <!-- Errores de WhatsApp: qué pasó, cómo corregirlo y corrección ahí mismo -->
     <app-error-whatsapp [envios]="erroresWhatsapp()" (cerrar)="erroresWhatsapp.set([])" (corregido)="cargarCorreos(viajes())" />
     <!-- Datos del conductor que faltan para enviar por WhatsApp: celular válido y autorización -->
@@ -870,6 +870,11 @@ export class Manifiestos {
   readonly expedir = signal<string | null>(null);
   readonly soloVer = signal(false);
   ver(id: string) { this.soloVer.set(true); this.expedir.set(id); }
+  // Al abrir se consultó la placa: la revisión de esa fila se actualiza con lo que respondió el RNA
+  cerrarExpedir() {
+    const v = this.viajes().find(x => x._id === this.expedir()); this.expedir.set(null);
+    if (v && !this.soloVer() && this.pestana() === 'pendientes') this.revisar([v]);
+  }
   abrirExpedir(id: string) { this.soloVer.set(false); this.expedir.set(id); }
   // Correos de documentos
   // Filtros: los de las listas de viajes van al servidor; los de Correos e Historial, sobre lo cargado

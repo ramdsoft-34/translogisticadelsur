@@ -37,19 +37,23 @@ export function datosRna(d) {
 export const rnaVigente = (rna) => !!rna?.consultadoEn && Date.now() - new Date(rna.consultadoEn).getTime() < HORAS_VIGENCIA_RNA * 3600000;
 
 // Reglas de una placa. `descargue`: fecha pactada del descargue (la que compara el RNDC en MAN071 y MAN072).
-// Un dato vencido (más de 12 horas) nunca bloquea: hay que volver a consultarlo.
-export function evaluarPlaca({ placa, rna, vehiculo = null, descargue, remolque = false }) {
+// Un dato vencido (más de 12 horas) nunca bloquea: hay que volver a consultarlo. `ultimoDato` lo evalúa igual, solo para mostrarlo.
+export function evaluarPlaca({ placa, rna, vehiculo = null, descargue, remolque = false, ultimoDato = false }) {
   const bloqueos = []; const avisos = []; let omisiones = false;
   const quien = `${remolque ? 'Remolque' : 'Placa'} ${placa}`;
-  if (!rnaVigente(rna)) return { bloqueos, avisos, omisiones };
+  if (!rnaVigente(rna) && !(ultimoDato && rna?.consultadoEn)) return { bloqueos, avisos, omisiones };
   const grave = (codigo, texto, solucion) => (remolque ? avisos : bloqueos).push({ codigo, texto: `${quien}: ${texto}`, solucion });
   const avisar = (codigo, texto, solucion = '') => avisos.push({ codigo, texto: `${quien}: ${texto}`, solucion });
+  // SOAT y técnico-mecánica: el RNDC puede tardar días en ver una renovación hecha en el RUNT. No bloquean, pero la persona
+  // confirma que están vigentes antes de enviar (queda en la auditoría)
+  const confirmar = (codigo, vence, texto) => avisos.push({ codigo, texto: `${quien}: ${texto}`, vence, confirmar: true,
+    solucion: 'El RNDC puede tardar días en mostrar una renovación: compruébela en el RUNT y confírmela al expedir.' });
   if (!rna.encontrado) {
     grave('no_existe', 'no aparece en el Registro Nacional Automotor.', 'Revise que la placa esté bien escrita. Si es correcta, el propietario debe aclararla en el RUNT.');
     return { bloqueos, avisos, omisiones };
   }
   const estado = txt(rna.estadoMatricula);
-  if (/CANCEL|CHATARR|HURT|PERDIDA|PÉRDIDA|DESTRU|DESINTEGR/i.test(estado)) {
+  if (/CANCEL|INMOVILI|CHATARR|HURT|PERDIDA|PÉRDIDA|DESTRU|DESINTEGR/i.test(estado)) {
     grave('matricula', `la matrícula está en estado «${estado}» y el RNDC no la acepta (MAN077).`, 'Use otro vehículo o pida la corrección en el RUNT.');
   } else if ((/IRREGULAR/i.test(estado) || rna.fechaBloqueo) && !rna.fechaDesbloqueo) {
     omisiones = !remolque;
@@ -57,10 +61,10 @@ export function evaluarPlaca({ placa, rna, vehiculo = null, descargue, remolque 
       'Autorícela en el portal del RNDC, en «Autorizar vehículos», o aclárela con Reposición Vehicular del Ministerio.');
   } else if (estado && !/^(ACTIV|NORMAL|IRREGULAR)/i.test(estado)) avisar('estado', `la matrícula aparece en estado «${estado}».`, 'Confirme el estado en el RUNT antes de enviar.');
   // «Público» puede llegar con la tilde dañada
-  if (rna.servicio && !/^P.{0,3}BLICO/i.test(rna.servicio)) grave('servicio', `es de servicio ${rna.servicio.toLowerCase()}, no público (MAN076).`, 'Use un vehículo de servicio público de carga.');
+  if (rna.servicio && !/^P.{0,3}BLICO/i.test(rna.servicio)) avisar('servicio', `aparece de servicio ${rna.servicio.toLowerCase()}, no público: el RNDC puede rechazarla (MAN076).`, 'Confirme en el RUNT que es de servicio público de carga.');
   if (rna.modalidad && !/CARGA/i.test(rna.modalidad)) {
     if (/MIXT/i.test(rna.modalidad)) avisar('modalidad', 'es de modalidad mixta, no solo de carga.', 'Confirme que el RNDC la acepta para carga.');
-    else grave('modalidad', `es de modalidad ${rna.modalidad.toLowerCase()}, no de carga.`, 'Use un vehículo de servicio público de carga.');
+    else avisar('modalidad', `aparece de modalidad ${rna.modalidad.toLowerCase()}, no de carga: el RNDC puede rechazarla.`, 'Confirme en el RUNT que es de servicio público de carga.');
   }
   if (!remolque) {
     const limite = new Date(descargue);
@@ -76,12 +80,12 @@ export function evaluarPlaca({ placa, rna, vehiculo = null, descargue, remolque 
       // El RNDC mira dos fechas: la del RUNT y la del vehículo registrado (MAN072: «ninguna de las dos fechas sirve»)
       const registrado = vehiculo?.rndc?.estado === 'enviado' && vehiculo.soat?.vence && new Date(vehiculo.soat.vence) >= limite;
       if (registrado) avisar('soat', `en el RUNT el SOAT vence el ${dia(soat)}, pero el vehículo tiene registrado uno hasta el ${dia(vehiculo.soat.vence)}.`, 'Si la póliza es nueva, el RUNT puede tardar unas 2 horas en mostrarla.');
-      else grave('soat', `el SOAT vence el ${dia(soat)}, antes del descargue (${dia(limite)}).`, 'Si ya compró la póliza nueva, espere unas 2 horas y presione «Reconsultar RNA ahora».');
+      else confirmar('soat', soat, `según el RNA el SOAT vence el ${dia(soat)}, antes del descargue (${dia(limite)}).`);
     }
     const nuevo = rna.fechaMatricula && new Date(rna.fechaMatricula) > new Date(Date.UTC(limite.getUTCFullYear() - 2, limite.getUTCMonth(), limite.getUTCDate()));
     const rtm = revisar('rtm', 'revisión técnico-mecánica', rna.rtmVence, false);
     if (!nuevo && !rna.rtmVence) avisar('rtm', 'el RUNT no muestra la revisión técnico-mecánica.', 'Confírmela en el RUNT.');
-    if (rtm && !nuevo) grave('rtm', `la revisión técnico-mecánica vence el ${dia(rtm)}, antes del descargue (${dia(limite)}).`, 'Cuando tenga la revisión nueva, presione «Reconsultar RNA ahora».');
+    if (rtm && !nuevo) confirmar('rtm', rtm, `según el RNA la revisión técnico-mecánica vence el ${dia(rtm)}, antes del descargue (${dia(limite)}).`);
   }
   if (vehiculo && rna.configuracion && txt(vehiculo.configuracion) && txt(vehiculo.configuracion) !== rna.configuracion) {
     avisar('configuracion', `la configuración es ${rna.configuracion} en el RNA y ${vehiculo.configuracion} en la plataforma.`, 'Corríjala en Vehículos si el RNDC la rechaza (MAN075).');
@@ -90,6 +94,13 @@ export function evaluarPlaca({ placa, rna, vehiculo = null, descargue, remolque 
     avisar('pbv', `el PBV es ${rna.pbv} kg en el RNA y ${vehiculo.pbv} kg en la plataforma.`, 'Del PBV depende la retención FOPAT: corríjalo en Vehículos.');
   }
   return { bloqueos, avisos, omisiones };
+}
+
+// SOAT y técnico-mecánica que no alcanzan hasta el descargue según la última consulta guardada, aunque ya sea vieja.
+// Es para la lista «Por enviar»; al abrir el viaje se consulta de nuevo.
+export function vencidosUltimoDato({ rna, ...x }, hoy = hoyColombia()) {
+  return evaluarPlaca({ ...x, rna, ultimoDato: true }).avisos.filter(b => b.confirmar)
+    .map(b => ({ ...b, vencido: b.vence < new Date(hoy), consultadoEn: rna.consultadoEn }));
 }
 
 // Propietario y tenedor. El manifiesto no los lleva: solo son obligatorios para registrar el vehículo en el RNDC.
@@ -144,7 +155,10 @@ export async function prevalidacion(empresa, v, vehiculo, { consultadas = new Ma
   }
   const d = evaluarDuenos({ placa: v.placa, vehiculo, personas });
   bloqueos.push(...d.bloqueos); avisos.push(...d.avisos);
-  return { descargue, placas: placas.map(({ doc, ...x }) => x), personas, bloqueos, avisos, omisiones,
+  const vencidos = vencidosUltimoDato({ placa: v.placa, rna: placas[0].rna, vehiculo, descargue });
+  return { descargue, placas: placas.map(({ doc, ...x }) => x), personas, bloqueos, avisos, omisiones, vencidos,
+    // Lo que la persona debe confirmar para poder enviar
+    papeles: avisos.filter(a => a.confirmar).map(a => ({ codigo: a.codigo, vence: a.vence })),
     pendiente: placas.some(x => !x.vigente), sinRespuesta: placas.some(x => x.sinRespuesta) };
 }
 

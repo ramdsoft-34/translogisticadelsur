@@ -2,7 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { Icono } from './icono';
 
-export interface AvisoPrevio { codigo: string; texto: string; solucion?: string; rol?: string }
+export interface AvisoPrevio { codigo: string; texto: string; solucion?: string; rol?: string; confirmar?: boolean }
 export interface PersonaPrevia { rol: string; estado: 'enviado' | 'sin_enviar' | 'incompleto' | 'no_registrado' | 'falta'; referencia: string; id?: string; tipoId?: string; numId?: string }
 export interface PlacaPrevia {
   rol: string; placa: string; vigente: boolean; sinRespuesta: boolean;
@@ -10,7 +10,7 @@ export interface PlacaPrevia {
 }
 export interface Prevalidacion {
   descargue: string; placas: PlacaPrevia[]; personas: PersonaPrevia[]; bloqueos: AvisoPrevio[]; avisos: AvisoPrevio[];
-  omisiones: boolean; pendiente: boolean; sinRespuesta: boolean; pbvCompletado?: number | null;
+  omisiones: boolean; papeles?: { codigo: string; vence: string }[]; pendiente: boolean; sinRespuesta: boolean; pbvCompletado?: number | null;
 }
 type Nivel = 'ok' | 'alerta' | 'error' | 'nada';
 interface Dato { nombre: string; valor: string; nivel: Nivel }
@@ -43,6 +43,17 @@ export const diaCorto = (f?: string | null) => (f ? `${f.slice(8, 10)}/${f.slice
           }
         </ul>
       }
+      @if (porConfirmar().length) {
+        <div class="papeles" role="alert">
+          <strong class="cab"><app-icono nombre="alerta" [tam]="16" />Revise los papeles del vehículo</strong>
+          @for (b of porConfirmar(); track b.codigo) { <p><strong>{{ b.texto }}</strong></p> }
+          <p>{{ porConfirmar()[0].solucion }}</p>
+          @if (!x.bloqueos.length) {
+            <label class="confirmo"><input type="checkbox" [checked]="papelesOk()" (change)="confirmarPapeles.emit($any($event.target).checked)" [disabled]="ocupado()" />
+              <span>Confirmo que el vehículo tiene SOAT y técnico-mecánica vigentes en el RUNT</span></label>
+          }
+        </div>
+      }
       @if (avisos().length) {
         <ul class="avisos">
           @for (b of avisos(); track $index) {
@@ -52,7 +63,7 @@ export const diaCorto = (f?: string | null) => (f ? `${f.slice(8, 10)}/${f.slice
         </ul>
       }
       @if (x.omisiones && !x.bloqueos.length) {
-        <label class="confirmo"><input type="checkbox" [checked]="confirmado()" (change)="confirmar.emit($any($event.target).checked)" [disabled]="ocupado()" />
+        <label class="confirmo"><input type="checkbox" [checked]="omisionesOk()" (change)="confirmarOmisiones.emit($any($event.target).checked)" [disabled]="ocupado()" />
           <span>Confirmo que esta placa ya se autorizó en el RNDC</span></label>
       }
       @if (x.pbvCompletado) { <p class="nota">Se completó el PBV del vehículo con el del RNA: {{ x.pbvCompletado.toLocaleString('es-CO') }} kg.</p> }
@@ -77,6 +88,8 @@ export const diaCorto = (f?: string | null) => (f ? `${f.slice(8, 10)}/${f.slice
     ul { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
     li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: var(--radio-s); font-size: 13px; } li > span { flex: 1 1 260px; }
     .bloqueos li { background: var(--rojo-claro); color: var(--rojo-texto); } .avisos li { background: var(--ambar-claro); color: var(--ambar-texto); }
+    .papeles { margin-top: 10px; padding: 12px 14px; border: 2px solid var(--ambar); border-radius: var(--radio-s); background: var(--ambar-claro); color: var(--ambar-texto); font-size: 13.5px; }
+    .papeles .cab { display: flex; align-items: center; gap: 8px; font-size: 14.5px; } .papeles p { margin: 6px 0 0; }
     .confirmo { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 6px; font-size: 13.5px; font-weight: 600; cursor: pointer; } .confirmo input { width: 18px; height: 18px; flex: none; }
     .nota { margin: 8px 0 0; font-size: 12.5px; color: var(--gris-5); }
   `],
@@ -85,14 +98,18 @@ export class PrevalidacionRndc {
   readonly pre = input.required<Prevalidacion>();
   readonly consultando = input(false);
   readonly ocupado = input(false);
-  readonly confirmado = input(false);
+  readonly omisionesOk = input(false);
+  readonly papelesOk = input(false);
   readonly reconsultar = output<void>();
-  readonly confirmar = output<boolean>();
+  // No llamarla «confirmar»: ese nombre activa la directiva del doble clic (confirmar.ts), que anula las casillas
+  readonly confirmarOmisiones = output<boolean>();
+  readonly confirmarPapeles = output<boolean>();
   readonly traerVehiculo = output<void>();
   readonly traer = output<PersonaPrevia>();
   readonly registrar = output<PersonaPrevia>();
 
-  readonly avisos = computed(() => this.pre().avisos);
+  readonly avisos = computed(() => this.pre().avisos.filter((a) => !a.confirmar));
+  readonly porConfirmar = computed(() => this.pre().avisos.filter((a) => a.confirmar));
   readonly nivel = computed<Nivel>(() => { const x = this.pre(); return x.bloqueos.length ? 'error' : x.avisos.length ? 'alerta' : x.pendiente ? 'nada' : 'ok'; });
   readonly titulo = computed(() => {
     const x = this.pre();
@@ -100,6 +117,7 @@ export class PrevalidacionRndc {
     if (x.sinRespuesta) return 'El RNDC no respondió la validación';
     if (this.consultando() && x.pendiente) return 'Consultando la placa en el RNA…';
     if (x.pendiente) return 'Placa sin consultar en el RNA';
+    if (this.porConfirmar().length && !this.papelesOk()) return 'Confirme los papeles del vehículo para enviar';
     return x.avisos.length ? 'Se puede expedir, con avisos' : 'Todo listo para expedir';
   });
   readonly consultado = computed(() => {
