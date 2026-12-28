@@ -306,12 +306,14 @@ test('Facturas de remesas: lee el RNDC, guarda el número, cuenta por plazo y ar
   assert.equal((await s.ops.post('/api/rndc/facturas-remesa/actualizar', {})).status, 202);
   let x; for (let i = 0; i < 200; i += 1) { x = (await s.ops.get('/api/rndc/alertas')).body.facturas; if (!x.actualizando && x.consultado) break; await new Promise(r => setTimeout(r, 25)); }
   assert.ok(sim.estado.log.slice(n0).length && sim.estado.log.slice(n0).every(l => [2, 3].includes(l.tipo)), 'solo consultas: nunca registra (tipo 1)');
-  assert.deepEqual([x.cumplidas, x.sinFactura, x.vencidas, x.recientes, x.porVencer, x.error], [4, 4, 2, 1, 1, '']);
-  assert.equal(x.porcentaje, 50); assert.equal(x.nivel, 'rojo');
+  assert.deepEqual([x.cumplidas, x.sinFactura, x.vencidas, x.recientes, x.porVencer, x.error], [3, 3, 2, 1, 0, '']);
+  assert.deepEqual([x.propias, x.propiasVencidas, x.conPropias], [1, 0, 50], 'FA1 es de la propia empresa: aparte');
+  assert.equal(x.porcentaje, 66.7); assert.equal(x.nivel, 'rojo');
   assert.equal((await M.FacturaRemesaRndc.findOne({ empresa: empresa._id, remesa: 'FA2' }).lean()).factura, 'FV77');
   const l = (await s.ops.get('/api/rndc/facturas-remesa')).body.filas;
-  assert.deepEqual(l.map(f => [f.remesa, f.cliente, f.estado]), [['FA3', 'Cliente', 'vencida'], [v.remesa.numero, 'Cliente', 'vencida'], ['FA1', 'Transportes Sinc (propia empresa)', 'porVencer'], ['FA4', 'GENERADOR DEL RNDC', 'enPlazo']]);
-  assert.ok(l[0].atraso > 100); assert.equal(l[1].atraso, 1); assert.equal(l[2].atraso, 0); assert.equal(l[1].entrega.split('-').reverse().join('/'), col(antes));
+  assert.deepEqual(l.map(f => [f.remesa, f.cliente, f.estado]), [['FA3', 'Cliente', 'vencida'], [v.remesa.numero, 'Cliente', 'vencida'], ['FA4', 'GENERADOR DEL RNDC', 'enPlazo']]);
+  assert.ok(l[0].atraso > 100); assert.equal(l[1].atraso, 1); assert.equal(l[2].atraso, 0); assert.equal((await s.ops.get('/api/rndc/facturas-remesa')).body.propias, 1);
+  assert.equal((await F.facturasDe(empresa._id, ['FA1'])).get('FA1').estado, 'propia'); assert.equal(l[1].entrega.split('-').reverse().join('/'), col(antes));
   assert.equal((await s.ops.get('/api/rndc/facturas-remesa?solo=vencidas')).body.filas.length, 2);
   const xl = await s.ops.get('/api/rndc/facturas-remesa?formato=xlsx'); assert.equal(xl.status, 200); assert.match(xl.headers['content-type'], /spreadsheetml/);
   assert.equal((await s.conta.get('/api/rndc/facturas-remesa')).status, 200, 'contabilidad puede ver la lista');
@@ -320,7 +322,7 @@ test('Facturas de remesas: lee el RNDC, guarda el número, cuenta por plazo y ar
   // Aparece la factura de una y otra deja de salir en el RNDC: se actualiza sin borrar nada
   poner('FA3', hace(200), 'FV90'); sim.estado.cumplidos.delete(`CR|${NIT}|FA4`);
   await F.actualizar(empresa._id); const y = await F.resumen(empresa._id);
-  assert.deepEqual([y.sinFactura, y.vencidas], [2, 1]);
+  assert.deepEqual([y.sinFactura, y.vencidas, y.propias], [1, 1, 1]);
   const guardadas = await M.FacturaRemesaRndc.find({ empresa: empresa._id }).lean(); assert.equal(guardadas.length, 6);
   assert.equal(guardadas.find(g => g.remesa === 'FA3').factura, 'FV90'); assert.equal(guardadas.find(g => g.remesa === 'FA4').vigente, false);
   // «Actualizar» repetido no vuelve a consultar enseguida
@@ -329,5 +331,5 @@ test('Facturas de remesas: lee el RNDC, guarda el número, cuenta por plazo y ar
   await S.activar(empresa._id, true); assert.equal((await F.pasadaFacturas()).length, 1); assert.equal((await F.pasadaFacturas()).length, 0);
   await claveRndc.guardar(empresa._id, 'SINC@1', 'clave-incorrecta', { _id: null, nombre: 'Prueba' });
   await assert.rejects(F.actualizar(empresa._id)); assert.equal((await claveRndc.estado(empresa._id)).invalida, true);
-  const z = await F.resumen(empresa._id); assert.match(z.error, /no aceptó/); assert.equal(z.sinFactura, 2, 'una consulta fallida no cambia los datos');
+  const z = await F.resumen(empresa._id); assert.match(z.error, /no aceptó/); assert.equal(z.sinFactura, 1, 'una consulta fallida no cambia los datos');
 });

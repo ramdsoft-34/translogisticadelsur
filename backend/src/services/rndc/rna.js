@@ -5,7 +5,7 @@
 //    con FECHABLOQUEO (aaaammdd) y FECHADESBLOQUEO en «.».
 //  - Placa que no existe: también responde ESTADOMATRICULA «.», pero sin clase, marca ni servicio.
 //  - A veces contesta sin ningún registro para una placa que sí existe: eso es «sin respuesta», no «no existe».
-import { Vehiculo, Tercero } from '../../models/index.js';
+import { Vehiculo, Tercero, Viaje } from '../../models/index.js';
 import { ErrorHttp } from '../../middleware/auth.js';
 import { txt, hoyColombia } from '../../utils/texto.js';
 import { contextoViaje, variablesRemesa } from './documentos.js';
@@ -103,6 +103,29 @@ export function vencidosUltimoDato({ rna, ...x }, hoy = hoyColombia()) {
     .map(b => ({ ...b, vencido: b.vence < new Date(hoy), consultadoEn: rna.consultadoEn }));
 }
 
+// Lo que la persona confirmó y guardó en el viaje: solo vale para la misma placa y las mismas fechas vencidas del RNA
+function confirmacionDe(v, vencidos, omisiones) {
+  const c = v.confirmacionRna?.placa === v.placa ? v.confirmacionRna : null;
+  const papeles = !!c && vencidos.length > 0 && vencidos.every(x => c.papeles?.some(y => y.codigo === x.codigo && +new Date(y.vence) === +new Date(x.vence)));
+  const autorizada = omisiones && !!c?.omisiones;
+  return { papelesConfirmados: papeles, omisionesConfirmadas: autorizada,
+    confirmado: papeles || autorizada ? { por: c.usuarioNombre || '', fecha: c.fecha, texto: papeles ? 'Confirmado RUNT' : 'Autorización confirmada' } : null };
+}
+// «Guardar cambios» con las casillas. `pre`: validación del viaje ya guardado. Una casilla que no se vio (undefined) no se toca.
+// Devuelve lo que quedó para la auditoría, o null si no cambió nada.
+export async function guardarConfirmacion(empresaId, v, pre, { papeles, omisiones }, usuario) {
+  const antes = v.confirmacionRna?.placa === v.placa ? v.confirmacionRna : null;
+  const plano = (l) => (l || []).map(x => ({ codigo: x.codigo, vence: new Date(x.vence).toISOString() }));
+  const previo = { papeles: plano(antes?.papeles), omisiones: !!antes?.omisiones };
+  const nuevo = { papeles: papeles === undefined ? previo.papeles : papeles ? plano(pre.vencidos) : [],
+    omisiones: omisiones === undefined ? previo.omisiones : omisiones && pre.conOmisiones };
+  if (JSON.stringify(previo) === JSON.stringify(nuevo)) return null;
+  const queda = nuevo.papeles.length || nuevo.omisiones;
+  await Viaje.updateOne({ empresa: empresaId, _id: v._id, placa: v.placa }, queda
+    ? { $set: { confirmacionRna: { placa: v.placa, ...nuevo, usuario: usuario._id, usuarioNombre: usuario.nombre || '', fecha: new Date() } } } : { $unset: { confirmacionRna: 1 } });
+  return { placa: v.placa, ...nuevo };
+}
+
 // Propietario y tenedor. El manifiesto no los lleva: solo son obligatorios para registrar el vehículo en el RNDC.
 export function evaluarDuenos({ placa, vehiculo, personas }) {
   const bloqueos = []; const avisos = [];
@@ -155,8 +178,9 @@ export async function prevalidacion(empresa, v, vehiculo, { consultadas = new Ma
   }
   const d = evaluarDuenos({ placa: v.placa, vehiculo, personas });
   bloqueos.push(...d.bloqueos); avisos.push(...d.avisos);
-  const vencidos = vencidosUltimoDato({ placa: v.placa, rna: placas[0].rna, vehiculo, descargue });
-  return { descargue, placas: placas.map(({ doc, ...x }) => x), personas, bloqueos, avisos, omisiones, vencidos,
+  const ultimo = { placa: v.placa, rna: placas[0].rna, vehiculo, descargue };
+  const vencidos = vencidosUltimoDato(ultimo); const conOmisiones = evaluarPlaca({ ...ultimo, ultimoDato: true }).omisiones;
+  return { descargue, placas: placas.map(({ doc, ...x }) => x), personas, bloqueos, avisos, omisiones, vencidos, conOmisiones, ...confirmacionDe(v, vencidos, conOmisiones),
     // Lo que la persona debe confirmar para poder enviar
     papeles: avisos.filter(a => a.confirmar).map(a => ({ codigo: a.codigo, vence: a.vence })),
     pendiente: placas.some(x => !x.vigente), sinRespuesta: placas.some(x => x.sinRespuesta) };

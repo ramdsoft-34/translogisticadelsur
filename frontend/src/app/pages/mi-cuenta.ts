@@ -28,7 +28,7 @@ const PERMISOS: Record<string, string> = {
 const ACCIONES: Record<string, string> = {
   login: 'Inicio de sesión', logout: 'Cierre de sesión', cerrar_sesion_celular: 'Cerró la sesión de un celular', login_fallido: 'Intento de ingreso fallido', cambiar_clave: 'Cambio de contraseña',
   editar_mi_cuenta: 'Actualizó su perfil', crear_viaje: 'Registró un viaje', editar_viaje: 'Editó un viaje', eliminar_viaje: 'Eliminó un viaje',
-  rndc_despachar: 'Envió remesa y manifiesto', rndc_cumplir: 'Registró cumplido', autorizar_pago_sin_cumplir: 'Autorizó un pago sin cumplir en el RNDC', rndc_cumplido_detectado: 'Encontró un cumplido hecho en el RNDC', rndc_carga_cumplidos: 'Trajo los cumplidos del RNDC', rndc_sincronizacion: 'Cambió la verificación automática del RNDC', rndc_anular: 'Anuló en el RNDC', descarga: 'Descargó un reporte',
+  rndc_despachar: 'Envió remesa y manifiesto', rndc_confirmar_papeles: 'Confirmó los papeles de una placa', rndc_cumplir: 'Registró cumplido', autorizar_pago_sin_cumplir: 'Autorizó un pago sin cumplir en el RNDC', rndc_cumplido_detectado: 'Encontró un cumplido hecho en el RNDC', rndc_carga_cumplidos: 'Trajo los cumplidos del RNDC', rndc_sincronizacion: 'Cambió la verificación automática del RNDC', rndc_anular: 'Anuló en el RNDC', descarga: 'Descargó un reporte',
   acceso_denegado: 'Acceso denegado', reporte_whatsapp: 'Reportó vehículos por WhatsApp', importar_excel: 'Importó desde Excel',
   importar_plantilla_viajes: 'Importó la plantilla de viajes', editar_config_rndc: 'Cambió la configuración RNDC',
 };

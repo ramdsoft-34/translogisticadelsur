@@ -47,16 +47,19 @@ async function ponerClientes(empresa, clave) {
   if (!sin.length) return;
   const viajes = await Viaje.find({ empresa, 'remesa.numero': { $in: sin.map(x => x.remesa) } }).select('cliente remesa.numero').sort({ numero: 1 }).lean();
   const clientes = await Cliente.find({ empresa }).select('nombre nit dv').lean();
-  const porId = new Map(clientes.map(c => [String(c._id), c.nombre]));
+  const porId = new Map(clientes.map(c => [String(c._id), c]));
   const porNit = new Map(clientes.flatMap(c => (c.nit ? [[`${c.nit}${c.dv || ''}`, c.nombre], [String(c.nit), c.nombre]] : [])));
   const deViaje = new Map(viajes.map(v => [v.remesa.numero, porId.get(String(v.cliente))]));
   const propia = await Empresa.findById(empresa).select('nombre nit dv').lean();
   if (propia?.nit) porNit.set(`${propia.nit}${propia.dv || ''}`, `${propia.nombre} (propia empresa)`);
+  const nits = await nitsPropios(empresa);
   let consultas = 0;
   for (const x of sin) {
     const set = {};
-    let nombre = deViaje.get(x.remesa) || '';
+    let nombre = deViaje.get(x.remesa)?.nombre || '';
     let nit = x.clienteNit;
+    // La empresa registrada como su propio cliente: se marca con su NIT para no contarla
+    if (nits.includes(txt(deViaje.get(x.remesa)?.nit).replace(/\D/g, ''))) set.clienteNit = nits.at(-1);
     if (!nombre && !nit && !x.generadorConsultado && consultas < MAX_GENERADORES) {
       consultas += 1;
       try {
@@ -142,32 +145,44 @@ export async function pedirActualizacion(empresa) {
 }
 
 const PENDIENTE = { vigente: true, sinFactura: true };
+// Remesas en las que el generador es la propia empresa: movimientos internos que no se facturan. No cuentan en el porcentaje ni
+// salen en la lista; se muestran aparte. El RNDC guarda el NIT con el dígito de verificación.
+async function nitsPropios(empresa) {
+  const e = await Empresa.findById(empresa).select('nit dv').lean(); const nit = txt(e?.nit).replace(/\D/g, '');
+  return nit ? [nit, ...(txt(e.dv) ? [`${nit}${txt(e.dv)}`] : [])] : [];
+}
+export const contarPropias = async (empresa) => FacturaRemesaRndc.countDocuments({ empresa, ...PENDIENTE, clienteNit: { $in: await nitsPropios(empresa) } });
 export async function resumen(empresa, ahora = new Date()) {
   const mes = inicioDelDia(new Date(hoyColombia(ahora).getTime() - (DIAS_VENTANA - 1) * DIA));
   const vence = corteHabiles(PLAZO_HABILES, ahora); const pronto = corteHabiles(PLAZO_HABILES - 2, ahora);
-  const contar = (f) => FacturaRemesaRndc.countDocuments({ empresa, vigente: true, ...f });
-  const [cumplidas, sinFactura, vencidas, recientes, porVencer, e, clave] = await Promise.all([
+  const nits = await nitsPropios(empresa);
+  const contar = (f) => FacturaRemesaRndc.countDocuments({ empresa, vigente: true, clienteNit: { $nin: nits }, ...f });
+  const propia = { clienteNit: { $in: nits } };
+  const [cumplidas, sinFactura, vencidas, recientes, porVencer, propias, propiasVencidas, propiasMes, e, clave] = await Promise.all([
     contar({ cumplidoEn: { $gte: mes } }), contar(PENDIENTE), contar({ ...PENDIENTE, entrega: { $lt: vence } }),
     contar({ ...PENDIENTE, entrega: { $lt: vence }, cumplidoEn: { $gte: mes } }), contar({ ...PENDIENTE, entrega: { $gte: vence, $lt: pronto } }),
+    contar({ ...PENDIENTE, ...propia }), contar({ ...PENDIENTE, ...propia, entrega: { $lt: vence } }), contar({ ...propia, cumplidoEn: { $gte: mes } }),
     Empresa.findById(empresa).select('rndc.facturas').lean(), claveRndc.estado(empresa),
   ]);
   const f = e?.rndc?.facturas || {};
   // De las pendientes, las que tienen su viaje en la pestaña «Cumplidos» (las demás se expidieron fuera de la plataforma)
   const enCumplidos = sinFactura ? await Viaje.countDocuments({ empresa, estado: 'cumplido', historico: { $ne: true }, ...(await filtroFactura(empresa, 'sin', ahora)) }) : 0;
-  return { enCumplidos, cumplidas, sinFactura, vencidas, recientes, porVencer, ...semaforo(cumplidas, vencidas), dias: DIAS_VENTANA, plazo: PLAZO_HABILES,
+  // `conPropias`: el porcentaje si el RNDC también contara las propias (no dice cuáles cuenta)
+  return { propias, propiasVencidas, conPropias: semaforo(cumplidas + propiasMes, vencidas + propiasVencidas).porcentaje, enCumplidos, cumplidas, sinFactura, vencidas, recientes, porVencer, ...semaforo(cumplidas, vencidas), dias: DIAS_VENTANA, plazo: PLAZO_HABILES,
     consultado: f.ultima || null, error: f.error || '', actualizando: ocupadas.has(String(empresa)), claveGuardada: clave.guardada };
 }
 
-// Factura de unas remesas cumplidas: Map remesa → { estado: 'con' | 'sin' | 'vencida', numero }. La que no está no se ha consultado.
+// Factura de unas remesas cumplidas: Map remesa → { estado: 'con' | 'sin' | 'vencida' | 'propia', numero }. La que no está no se ha consultado.
 export async function facturasDe(empresa, remesas, ahora = new Date()) {
   const lista = remesas.filter(Boolean); if (!lista.length) return new Map();
+  const nits = await nitsPropios(empresa);
   const vence = corteHabiles(PLAZO_HABILES, ahora);
-  return new Map((await FacturaRemesaRndc.find({ empresa, vigente: true, remesa: { $in: lista } }).select('remesa factura sinFactura entrega').lean())
-    .map(x => [x.remesa, x.sinFactura ? { estado: x.entrega && x.entrega < vence ? 'vencida' : 'sin', numero: '' } : { estado: 'con', numero: x.factura }]));
+  return new Map((await FacturaRemesaRndc.find({ empresa, vigente: true, remesa: { $in: lista } }).select('remesa factura sinFactura entrega clienteNit').lean())
+    .map(x => [x.remesa, x.sinFactura && nits.includes(x.clienteNit) ? { estado: 'propia', numero: '' } : x.sinFactura ? { estado: x.entrega && x.entrega < vence ? 'vencida' : 'sin', numero: '' } : { estado: 'con', numero: x.factura }]));
 }
 // Condición para filtrar viajes por la factura de su remesa: 'con' | 'sin' (incluye las vencidas) | 'vencida' | 'sinConsultar'
 export async function filtroFactura(empresa, cual, ahora = new Date()) {
-  const f = { empresa, vigente: true, ...(cual === 'con' ? { sinFactura: false } : cual === 'sinConsultar' ? {} : { sinFactura: true }),
+  const f = { empresa, vigente: true, ...(cual === 'con' ? { sinFactura: false } : cual === 'sinConsultar' ? {} : { sinFactura: true, clienteNit: { $nin: await nitsPropios(empresa) } }),
     ...(cual === 'vencida' ? { entrega: { $lt: corteHabiles(PLAZO_HABILES, ahora) } } : {}) };
   const remesas = await FacturaRemesaRndc.distinct('remesa', f);
   return { 'remesa.numero': cual === 'sinConsultar' ? { $nin: remesas } : { $in: remesas } };
@@ -176,7 +191,7 @@ export async function filtroFactura(empresa, cual, ahora = new Date()) {
 // De la más antigua a la más reciente
 export async function pendientes(empresa, { solo = 'todas', ahora = new Date() } = {}) {
   const vence = corteHabiles(PLAZO_HABILES, ahora); const pronto = corteHabiles(PLAZO_HABILES - 2, ahora);
-  const lista = await FacturaRemesaRndc.find({ empresa, ...PENDIENTE, ...(solo === 'vencidas' ? { entrega: { $lt: vence } } : {}) }).sort({ entrega: 1, remesa: 1 }).lean();
+  const lista = await FacturaRemesaRndc.find({ empresa, ...PENDIENTE, clienteNit: { $nin: await nitsPropios(empresa) }, ...(solo === 'vencidas' ? { entrega: { $lt: vence } } : {}) }).sort({ entrega: 1, remesa: 1 }).lean();
   return lista.map(x => ({ remesa: x.remesa, radicado: x.radicado, cliente: x.clienteNombre || (x.clienteNit ? `NIT ${x.clienteNit}` : 'Sin identificar'), entrega: x.entrega ? iso(x.entrega) : '',
     atraso: Math.max(0, diasHabilesDesde(x.entrega, ahora) - PLAZO_HABILES), estado: x.entrega < vence ? 'vencida' : x.entrega < pronto ? 'porVencer' : 'enPlazo' }));
 }

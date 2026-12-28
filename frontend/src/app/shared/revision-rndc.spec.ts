@@ -32,6 +32,12 @@ describe('Revisión RNDC', () => {
     expect(aplicadas).toEqual([MAN092.hallazgos[0].correccion!]);
   });
 
+  it('con los papeles confirmados dice «Confirmado RUNT · Listo para enviar»', () => {
+    const { texto } = crear({ viaje: 'v', nivel: 'ok', ia: null, hallazgos: [{ nivel: 'info', fuente: 'regla', codigo: 'rtm', titulo: 'Técnico-mecánica vencida según el RNA', detalle: '' }],
+      confirmado: { por: 'Ana', fecha: '2026-12-28T20:00:00.000Z', texto: 'Confirmado RUNT' } });
+    expect(texto()).toContain('Confirmado RUNT · Listo para enviar'); expect(texto()).not.toContain('Técnico-mecánica');
+  });
+
   it('si la placa no se ha consultado en el RNA, lo dice junto a «Listo para enviar»', () => {
     expect(crear({ viaje: 'v', nivel: 'ok', ia: null, hallazgos: [], placaSinConsultar: true }).texto()).toContain('Falta consultar la placa en el RNA');
     expect(crear({ viaje: 'v', nivel: 'ok', ia: null, hallazgos: [], placaSinConsultar: false }).texto()).not.toContain('Falta consultar');

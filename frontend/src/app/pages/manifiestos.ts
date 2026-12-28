@@ -34,7 +34,7 @@ interface SemaforoRndc { expedidos: number; pendientes: number; vencidos: number
   nivel: NivelCupo; dias: number; plazo: number; facturas?: FacturasRndc }
 type NivelCupo = 'verde' | 'amarillo' | 'rojo';
 type FiltroFactura = '' | 'con' | 'sin' | 'vencida' | 'sinConsultar';
-interface FacturasRndc { enCumplidos?: number; cumplidas: number; sinFactura: number; vencidas: number; recientes: number; porVencer: number; porcentaje: number; cupo: number; limite: number;
+interface FacturasRndc { propias?: number; conPropias?: number; enCumplidos?: number; cumplidas: number; sinFactura: number; vencidas: number; recientes: number; porVencer: number; porcentaje: number; cupo: number; limite: number;
   nivel: NivelCupo; dias: number; plazo: number; consultado: string | null; error: string; actualizando: boolean; claveGuardada: boolean }
 interface RemesaSinFactura { remesa: string; radicado: string; cliente: string; entrega: string; atraso: number; estado: 'vencida' | 'porVencer' | 'enPlazo' }
 type PeriodoM = 'todos' | 'hoy' | 'ayer' | 'semana' | 'mes' | 'rango';
@@ -133,6 +133,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                       <p>{{ x.vencidas }} de {{ x.cupo }} cupos usados ({{ x.cumplidas }} cumplidas en {{ x.dias }} días)</p>
                       <p>{{ x.recientes }} de los últimos {{ x.dias }} días · {{ x.porVencer }} {{ x.porVencer === 1 ? 'vence' : 'vencen' }} pronto</p>
                       @if (x.nivel !== 'verde') { <p class="cupo-aviso {{ x.nivel }}">{{ x.porcentaje > x.limite ? 'Sobre el límite' : nombreNivel[x.nivel] }}: el RNDC puede frenar la expedición (MAN025).</p> }
+                      @if (x.propias) { <p class="cupo-pie">No cuenta {{ x.propias }} {{ x.propias === 1 ? 'remesa propia' : 'remesas propias' }} de la empresa, que no {{ x.propias === 1 ? 'lleva' : 'llevan' }} factura (con ellas sería ≈ {{ x.conPropias?.toLocaleString('es-CO') }} %).</p> }
                       @if (x.sinFactura || facturaFiltro() === 'sin') {
                         <div class="cupo-filtros">
                           @if (x.enCumplidos || facturaFiltro() === 'sin') {
@@ -501,7 +502,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
             <button type="button" [class.activo]="!soloVencidas()" [attr.aria-pressed]="!soloVencidas()" (click)="soloVencidas.set(false)">Todas ({{ filas.length }})</button>
             <button type="button" [class.activo]="soloVencidas()" [attr.aria-pressed]="soloVencidas()" (click)="soloVencidas.set(true)">Vencidas ({{ totalVencidas() }})</button>
           </div>
-          <p class="sutil">El atraso se cuenta en días hábiles, después de los 5 de plazo desde la entrega.</p>
+          <p class="sutil">El atraso se cuenta en días hábiles, después de los 5 de plazo desde la entrega.@if (propiasSinFactura()) { No se incluyen {{ propiasSinFactura() }} de la propia empresa, que no llevan factura. }</p>
         </div>
         <div class="tabla-caja"><table class="tabla-movil">
           <thead><tr><th>Remesa</th><th>Cliente</th><th>Fecha de entrega</th><th class="num">Días de atraso</th><th>Estado</th></tr></thead>
@@ -1054,13 +1055,14 @@ export class Manifiestos {
   private destruida = false;
   ngOnDestroy() { this.destruida = true; }
   readonly sinFactura = signal<RemesaSinFactura[] | null>(null);
+  readonly propiasSinFactura = signal(0);
   readonly soloVencidas = signal(false);
   readonly nombreEstadoSf = { vencida: 'Vencida', porVencer: 'Vence pronto', enPlazo: 'En plazo' };
   readonly totalVencidas = computed(() => (this.sinFactura() || []).filter(r => r.estado === 'vencida').length);
   readonly filasSinFactura = computed(() => (this.sinFactura() || []).filter(r => !this.soloVencidas() || r.estado === 'vencida'));
   fechaCorta = (f: string) => f.split('-').reverse().join('/');
   async verSinFactura() {
-    try { const { filas } = await this.api.get<{ filas: RemesaSinFactura[] }>('/rndc/facturas-remesa'); this.soloVencidas.set(false); this.cupoAbierto.set(false); this.sinFactura.set(filas); }
+    try { const { filas, propias } = await this.api.get<{ filas: RemesaSinFactura[]; propias?: number }>('/rndc/facturas-remesa'); this.propiasSinFactura.set(propias || 0); this.soloVencidas.set(false); this.cupoAbierto.set(false); this.sinFactura.set(filas); }
     catch (e) { this.avisos.error(e); }
   }
   // Separado por tabulaciones: se pega como tabla en Excel o en un correo
@@ -1093,11 +1095,11 @@ export class Manifiestos {
   }
   // Factura de la remesa en «Cumplidos» (la lee el servidor del RNDC una vez al día)
   readonly facturaFiltro = signal<FiltroFactura>('');
-  readonly textoFactura = { con: 'Con factura', sin: 'Sin factura', vencida: 'Sin factura', sinConsultar: 'Factura sin leer' };
-  readonly claseFactura = { con: 'ok', sin: 'alerta', vencida: 'error', sinConsultar: '' };
+  readonly textoFactura = { con: 'Con factura', sin: 'Sin factura', vencida: 'Sin factura', sinConsultar: 'Factura sin leer', propia: 'No lleva factura' };
+  readonly claseFactura = { con: 'ok', sin: 'alerta', vencida: 'error', sinConsultar: '', propia: '' };
   readonly tituloFactura = { con: 'Factura registrada en el RNDC para esta remesa', sin: 'La remesa todavía no tiene factura en el RNDC',
-    vencida: 'Sin factura y ya pasaron los 5 días hábiles: cuenta para el MAN025', sinConsultar: 'La factura de esta remesa aún no se ha leído del RNDC' };
-  facturaDe(v: Viaje) { return ((v as any).facturaRndc || null) as { estado: 'con' | 'sin' | 'vencida' | 'sinConsultar'; numero: string } | null; }
+    vencida: 'Sin factura y ya pasaron los 5 días hábiles: cuenta para el MAN025', sinConsultar: 'La factura de esta remesa aún no se ha leído del RNDC', propia: 'Remesa de la propia empresa: no se factura' };
+  facturaDe(v: Viaje) { return ((v as any).facturaRndc || null) as { estado: 'con' | 'sin' | 'vencida' | 'sinConsultar' | 'propia'; numero: string } | null; }
   // Segunda barra del «Cupo RNDC»: abre «Cumplidos» con las que no tienen factura (otro clic la quita)
   verCumplidosSinFactura() {
     const nuevo: FiltroFactura = this.facturaFiltro() === 'sin' ? '' : 'sin';

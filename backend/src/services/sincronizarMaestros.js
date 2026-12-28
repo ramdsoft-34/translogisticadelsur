@@ -46,7 +46,7 @@ export async function alCambiarVehiculo(empresaId, antes, despues) {
   const vieja = txt(antes?.placa).toUpperCase(); const nueva = txt(despues?.placa).toUpperCase();
   if (!vieja || !nueva || vieja === nueva) return 0;
   const [a, b, c] = await Promise.all([
-    Viaje.updateMany({ empresa: empresaId, placa: vieja, ...EDITABLES }, { $set: { placa: nueva } }),
+    Viaje.updateMany({ empresa: empresaId, placa: vieja, ...EDITABLES }, { $set: { placa: nueva }, $unset: { confirmacionRna: 1 } }),
     Viaje.updateMany({ empresa: empresaId, remolque: vieja, ...EDITABLES }, { $set: { remolque: nueva } }),
     Cliente.updateMany({ empresa: empresaId, 'bodega.tiposPlaca.placa': vieja }, { $set: { 'bodega.tiposPlaca.$[x].placa': nueva } }, { arrayFilters: [{ 'x.placa': vieja }] }),
   ]);

@@ -86,6 +86,8 @@ La consulta se guarda 12 horas en `vehiculo.rna`; «Reconsultar RNA ahora» la r
   propietario o tenedor sin confirmar pero con datos completos, o con el vehículo ya registrado; cualquier novedad del remolque.
 - **Pide confirmar papeles:** SOAT o RTM vencidos en el RNA para la fecha de descargue (la RTM no se exige a vehículos de menos de 2 años). El RNDC tarda días en ver las renovaciones,
   así que no bloquea: la casilla «vigentes en el RUNT» habilita el envío y queda en la auditoría (`papelesConfirmados`). El lote salta esos viajes. «Por enviar» lo avisa con el último dato guardado, aunque tenga más de 12 horas.
+- **Casillas guardadas:** «Guardar cambios» deja lo confirmado en `viaje.confirmacionRna` (auditoría `rndc_confirmar_papeles`). Vale para la misma placa y las mismas fechas vencidas del RNA; si cambian, se vuelve a pedir.
+  Al cambiar la placa se borra. «Por enviar» muestra «Confirmado RUNT · Listo para enviar» y el lote sí envía esos viajes.
 - **Pide confirmación:** omisiones en la matrícula inicial (MAN078). La casilla queda en la auditoría. El lote salta esas placas.
 - **Si el RNDC no responde** se puede continuar; queda en la auditoría.
 - Si el vehículo no tiene PBV se completa con el del RNA (de él depende la FOPAT). Uno escrito nunca se cambia.
@@ -244,6 +246,7 @@ para consultarla sin cerrar el formulario. Es un soporte interno: no se envía p
 - **Cuándo:** una vez al día (5 a. m., empresas con la verificación automática encendida) y con «Actualizar». Lee un año, o desde la pendiente más antigua conocida.
 - **Dónde:** colección `facturaremesarndcs` (`services/rndc/facturasRemesa.js`). Nada se borra: lo que el RNDC deja de devolver queda `vigente: false`.
 - **Es un estimado:** se cuentan también las pendientes de meses anteriores. La norma no lo aclara y el RNDC no entrega su porcentaje.
+- **Remesas propias:** si el generador es la misma empresa (su NIT), no lleva factura: no entra en el porcentaje, la lista ni el Excel. El panel dice cuántas son y cuánto daría con ellas, porque el RNDC no aclara si las cuenta.
 - **Lista:** «Ver sin factura» en el panel «Cupo RNDC» (`GET /rndc/facturas-remesa`, con `formato=xlsx` para Excel).
 
 ## Contabilidad y RNDC

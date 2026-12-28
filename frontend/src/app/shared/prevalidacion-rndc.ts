@@ -10,6 +10,7 @@ export interface PlacaPrevia {
 }
 export interface Prevalidacion {
   descargue: string; placas: PlacaPrevia[]; personas: PersonaPrevia[]; bloqueos: AvisoPrevio[]; avisos: AvisoPrevio[];
+  papelesConfirmados?: boolean; omisionesConfirmadas?: boolean; confirmado?: { por: string; fecha: string; texto: string } | null;
   omisiones: boolean; papeles?: { codigo: string; vence: string }[]; pendiente: boolean; sinRespuesta: boolean; pbvCompletado?: number | null;
 }
 type Nivel = 'ok' | 'alerta' | 'error' | 'nada';
@@ -51,6 +52,7 @@ export const diaCorto = (f?: string | null) => (f ? `${f.slice(8, 10)}/${f.slice
           @if (!x.bloqueos.length) {
             <label class="confirmo"><input type="checkbox" [checked]="papelesOk()" (change)="confirmarPapeles.emit($any($event.target).checked)" [disabled]="ocupado()" />
               <span>Confirmo que el vehículo tiene SOAT y técnico-mecánica vigentes en el RUNT</span></label>
+            @if (papelesOk() && x.papelesConfirmados && x.confirmado; as c) { <p class="quien">Lo confirmó {{ c.por || 'un usuario' }} el {{ cuando(c.fecha) }}</p> }
           }
         </div>
       }
@@ -145,5 +147,6 @@ export class PrevalidacionRndc {
       nivel: p.estado === 'enviado' ? 'ok' : x.bloqueos.some((b) => b.rol === p.rol) ? 'error' : 'alerta' });
     return salida;
   });
+  cuando(f: string) { return new Date(f).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
   persona(a: AvisoPrevio) { return a.rol ? this.pre().personas.find((p) => p.rol === a.rol) : undefined; }
 }

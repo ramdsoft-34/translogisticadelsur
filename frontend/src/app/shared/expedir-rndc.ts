@@ -853,6 +853,9 @@ export class ExpedirRndc {
     if (!p.remesaAceptada) c.numeroRemesa = String(f.numeroRemesa || '').trim();
     if (p.documentos.manifiesto.estado !== 'aceptado') c.numeroManifiesto = String(f.numeroManifiesto || '').trim();
     c.ajustes = { ...(p.remesaAceptada ? {} : { remesa: this.ajustes().remesa }), ...(p.documentos.manifiesto.estado !== 'aceptado' ? { manifiesto: this.ajustes().manifiesto } : {}) };
+    // Solo las casillas que están a la vista: lo guardado de las demás no se toca
+    const x = this.pre();
+    if (x && (x.papeles?.length || x.omisiones)) c.confirmaciones = { placa: x.placas[0]?.placa || '', ...(x.papeles?.length ? { papeles: this.papelesOk() } : {}), ...(x.omisiones ? { omisiones: this.omisionesOk() } : {}) };
     return c;
   }
 
@@ -887,15 +890,20 @@ export class ExpedirRndc {
   readonly faltaPapeles = computed(() => !!this.pre()?.papeles?.length && !this.papelesOk());
   // Lo confirmado vale para esa placa y esas fechas; si algo cambia, se vuelve a pedir
   private papelesDe(x: Prevalidacion | null | undefined) { return JSON.stringify([this.placas(x), x?.papeles || []]); }
+  // Si lo que hay que confirmar cambió, cada casilla queda como se guardó en el viaje para esa placa y esas fechas
+  private tomarConfirmadas(antes: Prevalidacion | null, x: Prevalidacion | null) {
+    if (this.papelesDe(antes) !== this.papelesDe(x)) this.papelesOk.set(!!x?.papelesConfirmados);
+    if (this.placas(antes) !== this.placas(x) || !!antes?.omisiones !== !!x?.omisiones) this.omisionesOk.set(!!x?.omisionesConfirmadas);
+  }
   // El RNDC no respondió y la persona ya vio el aviso: el siguiente envío va sin esa consulta
   readonly seguirSinRna = signal(false);
   private placas(x: Prevalidacion | null | undefined) { return (x?.placas || []).map((p) => p.placa).join(); }
   // Lo que llega con la vista previa. Si cambió la placa, lo confirmado para la anterior no sirve
   private tomarPrevia(x: Prevalidacion | null) {
     const antes = untracked(this.pre);
-    if (this.placas(antes) !== this.placas(x)) { this.omisionesOk.set(false); this.seguirSinRna.set(false); }
+    if (this.placas(antes) !== this.placas(x)) this.seguirSinRna.set(false);
     else if (x?.pendiente && antes?.sinRespuesta) x = { ...x, sinRespuesta: true, avisos: [...x.avisos, ...antes.avisos.filter((a) => a.codigo === 'sin_respuesta')] };
-    if (this.papelesDe(antes) !== this.papelesDe(x)) this.papelesOk.set(false);
+    this.tomarConfirmadas(antes, x);
     this.pre.set(x);
   }
   // Consulta que no toca lo que la persona está escribiendo. `silencio`: al abrir la ventana no se avisan los errores
@@ -909,7 +917,7 @@ export class ExpedirRndc {
       const x = await this.api.post<Prevalidacion>(`/rndc/viajes/${id}/rna`, { clave: c, forzar });
       if (this.viajeId() !== id) return null;
       if (!x.sinRespuesta) this.seguirSinRna.set(false);
-      if (this.papelesDe(this.pre()) !== this.papelesDe(x)) this.papelesOk.set(false);
+      this.tomarConfirmadas(this.pre(), x);
       this.pre.set(x);
       return x;
     } catch (e: any) {

@@ -42,11 +42,11 @@ export function hallazgosDeReglas(p) {
   // Lo que se vería al abrir el viaje. SOAT y técnico-mecánica se avisan con el último dato del RNA, aunque sea de otro día
   const pre = p.prevalidacion; const vencidos = pre?.vencidos || [];
   for (const x of vencidos) {
-    add('alerta', `${x.codigo === 'soat' ? 'SOAT' : 'Técnico-mecánica'} ${x.vencido ? (x.codigo === 'soat' ? 'vencido' : 'vencida') : 'vence antes del descargue'} según el RNA`,
+    add(pre.papelesConfirmados ? 'info' : 'alerta', `${x.codigo === 'soat' ? 'SOAT' : 'Técnico-mecánica'} ${x.vencido ? (x.codigo === 'soat' ? 'vencido' : 'vencida') : 'vence antes del descargue'} según el RNA`,
       `${x.texto} Consulta del ${diaHora(x.consultadoEn).replace(/\.$/, '')}. ${x.solucion}`, { codigo: x.codigo });
   }
   for (const x of pre?.bloqueos || []) add('error', 'No se puede expedir todavía', `${x.texto} ${x.solucion || ''}`.trim());
-  for (const x of pre?.avisos || []) if (['omisiones', 'servicio', 'modalidad'].includes(x.codigo)) add('alerta', 'Revise la placa en el RNA', `${x.texto} ${x.solucion || ''}`.trim(), { codigo: x.codigo });
+  for (const x of pre?.avisos || []) if (['omisiones', 'servicio', 'modalidad'].includes(x.codigo)) add(x.codigo === 'omisiones' && pre.omisionesConfirmadas ? 'info' : 'alerta', 'Revise la placa en el RNA', `${x.texto} ${x.solucion || ''}`.trim(), { codigo: x.codigo });
   for (const x of p.remesa.problemas || []) add('error', 'Remesa: falta o está mal un dato', x);
   // El tipo «U» entre municipios distintos se explica abajo (MAN092), con su corrección de un clic
   for (const x of p.manifiesto.problemas || []) if (x !== TIPO_URBANO_MAL && !(p.remesa.problemas || []).includes(x)) add('error', 'Manifiesto: falta o está mal un dato', x);
@@ -141,6 +141,7 @@ export async function revisarViaje(empresaId, viajeId, { previa = null, conIa = 
   hallazgos.sort((a, b) => NIVEL[b.nivel] - NIVEL[a.nivel]);
   return { viaje: String(viajeId), nivel: nivelDe(hallazgos), hallazgos, ia, huella, revisadoEn: new Date(),
     // Sin una consulta reciente de la placa no se sabe si el RNA la acepta: la lista lo dice
+    confirmado: p.prevalidacion?.confirmado || null,
     placaSinConsultar: !!p.prevalidacion && !p.prevalidacion.placas[0].vigente };
 }
 

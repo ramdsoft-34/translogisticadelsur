@@ -7,7 +7,7 @@ export interface HallazgoRndc {
   historial?: { codigo: string; cambios: { texto: string; veces: number; viajes: (number | string)[] }[]; sinCambios: number; viajesSin: (number | string)[] } | null;
 }
 export interface RevisionRndc {
-  viaje: string; nivel: 'ok' | 'alerta' | 'error' | 'desconocido'; hallazgos: HallazgoRndc[]; error?: string; placaSinConsultar?: boolean;
+  viaje: string; nivel: 'ok' | 'alerta' | 'error' | 'desconocido'; hallazgos: HallazgoRndc[]; error?: string; placaSinConsultar?: boolean; confirmado?: { por: string; fecha: string; texto: string } | null;
   ia?: { estado: 'pendiente' | 'listo' | 'error' | 'no_disponible'; motivo?: string; error?: string;
     resultado?: { causa: string; queHacer: string; confianza: 'alta' | 'media' | 'baja'; correcciones: CorreccionRndc[] } } | null;
 }
@@ -29,13 +29,14 @@ const MOTIVOS_IA: Record<string, string> = {
   template: `
     @let r = revision();
     @if (modo() === 'lista' && r && !visibles().length && !iaVisible()) {
-      <span class="chip ok listo" title="Las reglas del RNDC y el historial de la empresa no encuentran nada por corregir">Listo para enviar</span>
+      <span class="chip ok listo" [title]="r.confirmado ? quien(r.confirmado) : 'Las reglas del RNDC y el historial de la empresa no encuentran nada por corregir'">{{ r.confirmado ? r.confirmado.texto + ' · ' : '' }}Listo para enviar</span>
       @if (r.placaSinConsultar) { <span class="sutil sin-rna">Falta consultar la placa en el RNA: se consulta al abrir «Expedir».</span> }
     } @else if (r && visibles().length || iaVisible()) {
       <details class="rev" [class.lista]="modo() === 'lista'" [open]="modo() === 'rechazo' || r?.nivel === 'error' || papeles()">
         <summary>
           @if (modo() === 'lista') {
             <span class="chip sin-punto" [class]="r?.nivel === 'error' ? 'error' : r?.nivel === 'alerta' ? 'alerta' : 'ok'">{{ etiqueta() }}</span>
+            @if (r?.confirmado; as c) { <span class="chip ok sin-punto" [title]="quien(c)">{{ c.texto }}</span> }
             <span class="primero">{{ visibles()[0]?.titulo }}@if (visibles().length > 1) { <span class="sutil"> · y {{ visibles().length - 1 }} más</span> }</span>
           } @else { <strong>Cómo corregirlo</strong> }
         </summary>
@@ -132,6 +133,7 @@ export class RevisionRndcVista {
     return 'Listo para enviar';
   });
 
+  quien(c: { por: string; fecha: string }) { return `Lo confirmó ${c.por || 'un usuario'} el ${new Date(c.fecha).toLocaleString('es-CO', { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })}`; }
   correcciones(h: HallazgoRndc) { return h.correccion ? [h.correccion] : h.correcciones || []; }
   textoCorreccion(c: CorreccionRndc) { return `${c.variable}: ${c.antes || '(vacío)'} → ${c.valor}`; }
   numeros(l: (number | string)[]) { return l.map((x) => `N° ${x}`).join(', '); }

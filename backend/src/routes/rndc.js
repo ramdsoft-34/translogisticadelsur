@@ -21,7 +21,7 @@ import * as masiva from '../services/rndc/actualizacionVehiculos.js';
 import { programarEnvios, enviarPendientes } from '../services/correo.js';
 import { prepararEnvio as prepararWhatsapp } from '../services/whatsappBusiness.js';
 import { estadoLimitador } from '../services/rndc/limitador.js';
-import { validarViaje } from '../services/rndc/rna.js';
+import { guardarConfirmacion, validarViaje } from '../services/rndc/rna.js';
 import { verificarViaje, verificarConsecutivos, verificacionVigente } from '../services/rndc/verificacion.js';
 import * as claveRndc from '../services/rndc/claveGuardada.js';
 import * as anulacion from '../services/rndc/anulacion.js';
@@ -183,11 +183,11 @@ r.get('/alertas', permitir(P.RNDC_OPERAR, P.RNDC_CONSULTAR), async (req, res) =>
 r.post('/facturas-remesa/actualizar', permitir(P.RNDC_OPERAR, P.RNDC_CONSULTAR), async (req, res) => { res.status(202).json(await facturasRemesa.pedirActualizacion(req.empresaId)); });
 r.get('/facturas-remesa', permitir(P.RNDC_OPERAR, P.RNDC_CONSULTAR), async (req, res) => {
   const { formato, solo } = z.object({ formato: z.enum(['json', 'xlsx']).default('json'), solo: z.enum(['todas', 'vencidas']).default('todas') }).parse(req.query);
-  const filas = await facturasRemesa.pendientes(req.empresaId, { solo });
-  if (formato === 'json') return res.json({ filas });
+  const [filas, propias] = await Promise.all([facturasRemesa.pendientes(req.empresaId, { solo }), facturasRemesa.contarPropias(req.empresaId)]);
+  if (formato === 'json') return res.json({ filas, propias });
   const dia = (f) => (f ? new Date(new Date(f).toISOString().slice(0, 10)) : '');
   const buf = await libroExcel({ empresa: await Empresa.findById(req.empresaId).select('nombre').lean(), titulo: 'Remesas sin factura en el RNDC',
-    subtitulo: `${filas.length} remesa(s) ${solo === 'vencidas' ? 'vencidas ' : ''}según el RNDC · atraso en días hábiles después de los ${facturasRemesa.PLAZO} de plazo`,
+    subtitulo: `${filas.length} remesa(s) ${solo === 'vencidas' ? 'vencidas ' : ''}según el RNDC · atraso en días hábiles después de los ${facturasRemesa.PLAZO} de plazo${propias ? ` · no incluye ${propias} de la propia empresa` : ''}`,
     columnas: [{ titulo: 'Remesa', ancho: 18 }, { titulo: 'Radicado del cumplido', ancho: 22 }, { titulo: 'Cliente', ancho: 38 }, { titulo: 'Fecha de entrega', ancho: 17, formato: 'dd/mm/yyyy' },
       { titulo: 'Días hábiles de atraso', ancho: 16 }, { titulo: 'Estado', ancho: 16 }],
     filas: filas.map(f => [f.remesa, f.radicado, f.cliente, dia(f.entrega), f.atraso, facturasRemesa.NOMBRE_ESTADO[f.estado]]) });
@@ -332,6 +332,8 @@ const datosExpedicion = z.object({
   flete: z.coerce.number().min(0).optional(), anticipo: z.coerce.number().min(0).optional(),
   observaciones: t(500).optional(),
   requiereManifiesto: z.boolean().optional(),
+  // Casillas de la validación previa; la placa evita guardar lo confirmado para otro vehículo
+  confirmaciones: z.object({ placa: t(6), papeles: z.boolean().optional(), omisiones: z.boolean().optional() }).optional(),
   // Correcciones a mano del formulario del RNDC (variable → valor)
   ajustes: z.object({ remesa: z.record(z.string(), z.string().trim().max(250)).optional(), manifiesto: z.record(z.string(), z.string().trim().max(250)).optional() }).optional(),
   // Número escrito a mano (vacío = automático); letras, números, punto o guion
@@ -341,7 +343,8 @@ const datosExpedicion = z.object({
 const CAMPOS_REMESA = ['fecha', 'pesoKg', 'destinatario', 'remitente'];
 
 r.put('/viajes/:id/datos', operar, async (req, res) => {
-  const d = Object.fromEntries(Object.entries(datosExpedicion.parse(req.body)).filter(([, v]) => v !== undefined));
+  const { confirmaciones, ...datos } = datosExpedicion.parse(req.body);
+  const d = Object.fromEntries(Object.entries(datos).filter(([, v]) => v !== undefined));
   const v = await Viaje.findOne(deEmpresa(req, { _id: req.params.id }));
   if (!v) throw new ErrorHttp(404, 'Viaje no encontrado');
   if (!['registrado', 'remesa'].includes(v.estado)) throw new ErrorHttp(409, `El viaje ya está ${v.estado}: corrija con una anulación o un reemplazo`);
@@ -431,7 +434,15 @@ r.put('/viajes/:id/datos', operar, async (req, res) => {
   if (d.requiereManifiesto === false) await asegurarSoporte(req.empresaId, v._id);
   await registrarUso(req.empresaId, v, { req, origen: `Manifiesto del viaje N° ${v.numero}` });
   await auditar(req, 'editar_viaje_rndc', { entidad: 'Viaje', entidadId: v._id, detalle: { numero: v.numero, cambios: cambios(antes, v.toObject(), Object.keys(d)) } });
-  res.json(await op.vistaPrevia(req.empresaId, v._id));
+  let previa = await op.vistaPrevia(req.empresaId, v._id);
+  if (confirmaciones?.placa === v.placa && previa.prevalidacion) {
+    const guardada = await guardarConfirmacion(req.empresaId, v.toObject(), previa.prevalidacion, confirmaciones, req.usuario);
+    if (guardada) {
+      await auditar(req, 'rndc_confirmar_papeles', { entidad: 'Viaje', entidadId: v._id, detalle: { numero: v.numero, ...guardada } });
+      previa = await op.vistaPrevia(req.empresaId, v._id);
+    }
+  }
+  res.json(previa);
 });
 
 // Verificación contra el RNDC antes de enviar (vehículo, personas y sedes).
@@ -575,7 +586,8 @@ r.post('/despachar-lote', operar, async (req, res) => {
       if (e.status === 403) break;     // ambiente bloqueado: no tiene sentido seguir
     }
   }
-  await auditar(req, 'rndc_despachar_lote', { detalle: { viajes: viajes.length, sinRespuestaRna: resultados.filter(x => x.sinRna).map(x => x.viaje) } });
+  await auditar(req, 'rndc_despachar_lote', { detalle: { viajes: viajes.length, sinRespuestaRna: resultados.filter(x => x.sinRna).map(x => x.viaje),
+    confirmados: resultados.filter(x => x.papelesConfirmados || x.omisionesConfirmadas).map(x => x.viaje) } });
   // Correos del lote: quedan por aprobar en «Manifestados» (un solo correo por cliente al aprobarlos)
   const aceptados = resultados.filter(x => x.manifiesto?.estado === 'aceptado').map(x => x.viaje);
   (async () => {

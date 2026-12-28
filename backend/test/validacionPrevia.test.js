@@ -222,3 +222,35 @@ test('«Por enviar»: SOAT o técnico-mecánica vencidos se avisan desde la list
     const d = await listo({ rna }); await validar(d.id); assert.equal((await revisar(d.id)).nivel, nivel);
   }
 });
+
+test('«Guardar cambios» guarda la casilla: se carga marcada, sale en la lista y se borra al cambiar la placa', async () => {
+  const guardar = (id, x) => s.ops.put(`/api/rndc/viajes/${id}/datos`, x); const ver = async (id) => (await s.ops.get(`/api/rndc/viajes/${id}/vista-previa`)).body.prevalidacion;
+  const revisar = async (id) => (await s.ops.post('/api/rndc/revision', { viajes: [String(id)] })).body.resultados[0];
+  const auditorias = (id) => M.Auditoria.find({ empresa: empresa._id, accion: 'rndc_confirmar_papeles', entidadId: String(id) }).sort({ createdAt: 1 }).lean();
+  const a = await listo({ rna: { FECHAVENCE_RTM: dd(-31) } }); await validar(a.id);
+  assert.equal((await guardar(a.id, { confirmaciones: { placa: 'OTR999', papeles: true } })).body.prevalidacion.papelesConfirmados, false, 'confirmado para otra placa no vale');
+  const r = await guardar(a.id, { confirmaciones: { placa: a.placa, papeles: true } });
+  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.equal(r.body.prevalidacion.papelesConfirmados, true); assert.equal((await ver(a.id)).confirmado.por, 'ops');
+  let l = await revisar(a.id); assert.equal(l.nivel, 'ok'); assert.equal(l.confirmado.texto, 'Confirmado RUNT');
+  await guardar(a.id, { confirmaciones: { placa: a.placa, papeles: true } }); await guardar(a.id, { observaciones: 'X' });
+  const aud = await auditorias(a.id); assert.equal(aud.length, 1, 'repetir no repite la auditoría');
+  assert.deepEqual([aud[0].detalle.placa, aud[0].detalle.papeles[0].codigo, aud[0].usuarioNombre], [a.placa, 'rtm', 'ops']); assert.ok(aud[0].createdAt);
+  // Desmarcar y guardar la quita; otra fecha vencida en el RNA la vuelve a pedir
+  await guardar(a.id, { confirmaciones: { placa: a.placa, papeles: false } }); assert.equal((await ver(a.id)).papelesConfirmados, false); assert.equal((await auditorias(a.id)).length, 2);
+  await guardar(a.id, { confirmaciones: { placa: a.placa, papeles: true } });
+  sim.estado.rna.set(a.placa, { FECHAVENCE_RTM: dd(-31), FECHAVENCE_SOAT: dd(-2) }); await M.Vehiculo.updateOne({ empresa: empresa._id, placa: a.placa }, { $set: { 'soat.vence': new Date(Date.now() - 2 * 864e5) } });
+  assert.equal((await validar(a.id, { forzar: true })).body.papelesConfirmados, false); l = await revisar(a.id); assert.equal(l.nivel, 'alerta'); assert.equal(l.confirmado, null);
+  // Cambiar de vehículo la borra, aunque luego se vuelva a la placa anterior
+  sim.estado.rna.set(a.placa, { FECHAVENCE_RTM: dd(-31) }); await validar(a.id, { forzar: true }); await guardar(a.id, { confirmaciones: { placa: a.placa, papeles: true } }); assert.equal((await ver(a.id)).papelesConfirmados, true);
+  const otro = await listo(); await guardar(a.id, { placa: otro.placa, confirmaciones: { placa: a.placa, papeles: true } });
+  assert.ok(!(await M.Viaje.findOne({ empresa: empresa._id, _id: a.id }).lean()).confirmacionRna); await guardar(a.id, { placa: a.placa }); assert.equal((await ver(a.id)).papelesConfirmados, false);
+  // Con lo guardado, el lote lo envía; desmarcada en la ventana (false) no se envía
+  await guardar(a.id, { confirmaciones: { placa: a.placa, papeles: true } }); assert.equal((await enviar(a.id, { confirmaPapeles: false })).status, 422);
+  const lote = await s.ops.post('/api/rndc/despachar-lote', { clave: 'clave-simulador', viajes: [String(a.id)] }); assert.equal(lote.body[0].manifiesto?.estado, 'aceptado', JSON.stringify(lote.body));
+  // Omisiones en la matrícula: igual
+  const o = await listo({ rna: { ESTADOMATRICULA: 'IRREGULAR', FECHABLOQUEO: '20200130' } }); await validar(o.id); assert.equal((await revisar(o.id)).nivel, 'alerta');
+  assert.equal((await guardar(o.id, { confirmaciones: { placa: o.placa, omisiones: true } })).body.prevalidacion.omisionesConfirmadas, true);
+  l = await revisar(o.id); assert.equal(l.nivel, 'ok'); assert.equal(l.confirmado.texto, 'Autorización confirmada');
+  assert.equal((await s.reporta.put(`/api/rndc/viajes/${o.id}/datos`, { confirmaciones: { placa: o.placa, omisiones: false } })).status, 403);
+  assert.equal((await enviar(o.id)).body.manifiesto?.estado, 'aceptado');
+});

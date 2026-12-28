@@ -469,6 +469,10 @@ const viajeSchema = new Schema({
   },
   // Valores del formulario del RNDC corregidos a mano en la expedición (variable → valor); se aplican al enviar
   ajustesRndc: { remesa: { type: Schema.Types.Mixed, default: {} }, manifiesto: { type: Schema.Types.Mixed, default: {} } },
+  // Casillas marcadas en «Expedir»: papeles vigentes en el RUNT y placa con omisiones ya autorizada. Valen para esa placa y esas
+  // fechas del RNA (services/rndc/rna.js); al cambiar la placa se borran
+  confirmacionRna: { type: new Schema({ placa: str(), papeles: { type: [{ _id: false, codigo: String, vence: Date }], default: [] }, omisiones: { type: Boolean, default: false },
+    usuario: { type: Schema.Types.ObjectId, ref: 'Usuario', default: null }, usuarioNombre: str(), fecha }, { _id: false }), default: undefined },
   // Rastreo GPS con Sur Track: el viaje es la única fuente; el GPS lo envía la app del conductor
   rastreo: {
     activo: { type: Boolean, default: false },
@@ -510,6 +514,7 @@ const viajeSchema = new Schema({
   actualizadoPor: { type: Schema.Types.ObjectId, ref: 'Usuario', default: null },
 }, { timestamps: true });
 viajeSchema.plugin(tenantPlugin);
+viajeSchema.pre('save', function () { if (!this.isNew && this.isModified('placa')) this.confirmacionRna = undefined; });
 viajeSchema.index({ empresa: 1, numero: 1 }, { unique: true });
 viajeSchema.index({ empresa: 1, fecha: -1, numero: -1 });
 viajeSchema.index({ empresa: 1, estado: 1, fecha: -1, numero: -1 });
