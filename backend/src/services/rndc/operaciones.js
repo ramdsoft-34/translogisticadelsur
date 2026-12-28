@@ -22,6 +22,7 @@ import { nombreCompleto } from '../../utils/nombres.js';
 import { alCambiarTercero } from '../sincronizarMaestros.js';
 import { registrarUso } from '../usoMaestros.js';
 import { mensajeClaro } from './conocimiento.js';
+import { prevalidacion, validarAntesDeExpedir } from './rna.js';
 
 const BLOQUEO_MS = 3 * 60 * 1000;
 const PROBLEMA_CANTIDAD = 'Cantidad cargada: escriba el peso de la carga en kg (el RNDC no acepta cero ni vacío)';
@@ -251,7 +252,7 @@ export function comoTitular(doc) {
   return { ...doc, licencia: {}, roles: (doc.roles || []).filter(r => r !== 'conductor') };
 }
 
-const nombreDe = (t) => nombreCompleto(t);
+export const nombreDe = (t) => nombreCompleto(t);
 function estadoMaestro(empresa, tipo, rol, doc) {
   if (!doc) return null;
   const importado = doc.rndc?.estado === 'enviado' && /^Importado/i.test(doc.rndc?.mensaje || '');
@@ -362,6 +363,8 @@ export async function vistaPrevia(empresaId, viajeId) {
       // Un registro sin código de sede no sirve como remitente ni destinatario en el RNDC: no se ofrece
       .filter(x => x.sede)
       .sort((a, b2) => (Number(a.sede) || 0) - (Number(b2.sede) || 0)) : [],
+    // Placa en el RNA, propietario y tenedor, con lo ya guardado (la consulta va aparte: POST /viajes/:id/rna)
+    prevalidacion: v.manifiesto?.estado === 'aceptado' ? null : await prevalidacion(empresa, v, vehiculo),
     noAjustables: NO_AJUSTABLES,
     descripciones: await descripciones(empresaId, [...remesa, ...manifiesto]),
     remesa: { variables: remesa, base: baseRemesa, ajustes: v.ajustesRndc?.remesa || {}, problemas: remesaAceptada ? [] : [
@@ -613,7 +616,10 @@ async function numeroParaEnviar(empresa, claveRndc, usuarioId, clave, v, numReme
 
 // Expide la remesa (proceso 3) y luego el manifiesto (proceso 4) con esa remesa.
 // Si la remesa ya fue aceptada, solo envía el manifiesto (reintento).
-export async function despachar(empresaId, viajeId, clave, usuarioId) {
+// Antes valida la placa en el RNA (12 h de vigencia). Lo que el RNDC rechazaría con seguridad no se envía; si el RNDC no
+// responde esa consulta, se sigue. `confirmaOmisiones`: la persona confirma que la placa ya se autorizó en el RNDC.
+// `sinRna`: la pantalla ya lo intentó, el RNDC no respondió y la persona decidió continuar.
+export async function despachar(empresaId, viajeId, clave, usuarioId, { confirmaOmisiones = false, sinRna = false } = {}) {
   const empresa = await empresaConRndc(empresaId);
   const cred = credenciales(empresa, clave);
   await bloquear(empresaId, viajeId);
@@ -623,9 +629,22 @@ export async function despachar(empresaId, viajeId, clave, usuarioId) {
     if (v.historico) throw new ErrorHttp(409, 'Viaje histórico importado del Excel: sus documentos se gestionaron fuera de la plataforma. Habilítelo en Viajes si debe enviarse.');
     if (v.requiereManifiesto === false) throw new ErrorHttp(409, 'Este viaje está marcado como «no requiere manifiesto». Cámbielo si debe expedirse.');
     if (v.manifiesto?.estado === 'aceptado') throw new ErrorHttp(409, 'El viaje ya tiene manifiesto aceptado');
-    const ctx = contextoViaje(empresa, v, vehiculo);
-    const meta = { usuario: usuarioId, viaje: v._id, referencia: `Viaje ${v.numero}` };
+    let ctx = contextoViaje(empresa, v, vehiculo);
     const resultado = { remesa: null, manifiesto: null };
+    let pre = null;
+    const exigirPrevalidacion = async () => {
+      if (pre) return;
+      pre = await validarAntesDeExpedir(empresa, v, vehiculo, clave, usuarioId, { consultarRndc: !sinRna });
+      if (pre.pbvCompletado) ctx = contextoViaje(empresa, v, vehiculo);     // del PBV depende la FOPAT
+      if (pre.sinRespuesta) resultado.sinRna = true;
+      if (pre.omisiones && confirmaOmisiones) resultado.omisionesConfirmadas = true;
+      if (pre.bloqueos.length) throw new ErrorHttp(422, 'El RNDC rechazaría este viaje', pre.bloqueos.map(b => `${b.texto} ${b.solucion}`.trim()));
+      if (pre.omisiones && !confirmaOmisiones) {
+        const o = pre.avisos.find(a => a.codigo === 'omisiones');
+        throw new ErrorHttp(422, 'Confirme la autorización de la placa', [`${o.texto} ${o.solucion} Si ya está autorizada, confírmelo en la ventana de expedir del viaje.`]);
+      }
+    };
+    const meta = { usuario: usuarioId, viaje: v._id, referencia: `Viaje ${v.numero}` };
 
     // 1. Remesa
     let numR = v.remesa?.numero;
@@ -637,6 +656,7 @@ export async function despachar(empresaId, viajeId, clave, usuarioId) {
       const rd = await revisarDestino(v, ctx);
       if (rd.problema) problemas.push(rd.problema);
       if (problemas.length) throw new ErrorHttp(422, 'Faltan datos para la remesa', problemas);
+      await exigirPrevalidacion();
       numR = await numeroParaEnviar(empresa, clave, usuarioId, 'remesa', v);
       const vars = varsRemesa(empresa, v, ctx, numR);
       const res = await confirmarSiQuedo(empresa, clave, usuarioId, 'remesa', numR, await registrar(empresa, cred, 3, vars, meta));
@@ -649,13 +669,7 @@ export async function despachar(empresaId, viajeId, clave, usuarioId) {
       ctx.REMESA = numR;
     }
 
-    // 2. Manifiesto con la remesa. Si el anticipo registrado supera el neto a pagar, se guarda el neto.
-    const val = valoresManifiesto(empresa, v, vehiculo);
-    if (val.anticipoAjustado) {
-      await Viaje.updateOne({ empresa: empresaId, _id: v._id }, { $set: { anticipo: val.anticipo } });
-      v.anticipo = val.anticipo;
-      resultado.ajustes = [`Anticipo ajustado de ${val.anticipoRegistrado} a ${val.anticipo} (neto a pagar)`];
-    }
+    // 2. Manifiesto con la remesa.
     // Reintento de un manifiesto rechazado: si el RNDC ya lo radicó en un intento anterior (respondió con error pero
     // quedó, y por eso ahora la remesa «ya está asociada», MAN352), se toma ese manifiesto en vez de enviar otro.
     if (v.manifiesto?.estado === 'rechazado') {
@@ -667,6 +681,14 @@ export async function despachar(empresaId, viajeId, clave, usuarioId) {
         await registrarUso(empresaId, v, { origen: `Manifiesto ${radicado.numero}` });
         return resultado;
       }
+    }
+    await exigirPrevalidacion();
+    // Si el anticipo registrado supera el neto a pagar, se guarda el neto.
+    const val = valoresManifiesto(empresa, v, vehiculo);
+    if (val.anticipoAjustado) {
+      await Viaje.updateOne({ empresa: empresaId, _id: v._id }, { $set: { anticipo: val.anticipo } });
+      v.anticipo = val.anticipo;
+      resultado.ajustes = [`Anticipo ajustado de ${val.anticipoRegistrado} a ${val.anticipo} (neto a pagar)`];
     }
     // El destino se revisa antes de tomar el número del manifiesto (no deja saltos en la numeración)
     const rdM = await revisarDestino(v, ctx);
@@ -867,6 +889,9 @@ const CONSULTAS = {
   // Factura de cada remesa cumplida (comprobado en el RNDC real el 28/12/2026): «FV123» si ya está registrada; «.» o «NO» si no
   facturaRemesa: { tipo: 3, proceso: 5, campos: ['INGRESOID', 'FECHAING', 'CONSECUTIVOREMESA', 'FACTURAELECTRONICA', 'ESTADO', 'FECHASALIDADESCARGUE', 'FECHAENTRADADESCARGUE'] },
   generadorRemesa: { tipo: 3, proceso: 3, campos: ['INGRESOID', 'CONSECUTIVOREMESA', 'CODTIPOIDPROPIETARIO', 'NUMIDPROPIETARIO'] },
+  // Maestro RNA por placa (tipo 6). No lleva el NIT de la empresa. Reglas en rna.js
+  rna: { tipo: 6, proceso: 48, sinEmpresa: true, campos: ['PLACA', 'ESTADOMATRICULA', 'FECHABLOQUEO', 'FECHADESBLOQUEO', 'CODCONFIGURACION', 'PBV', 'FECHAVENCE_SOAT',
+    'FECHAVENCE_RTM', 'CLASE', 'SERVICIO', 'MODALIDAD', 'NUMERO_EJES', 'CAPACIDAD_CARGA', 'FECHA_MATRICULA'] },
   // Anulaciones radicadas (comprobado en el RNDC real el 26/12/2026: responden por número y por rango de fechas)
   anulacionRemesa:    { tipo: 3, proceso: 9, campos: ['INGRESOID', 'FECHAING', 'CONSECUTIVOREMESA', 'MOTIVOANULACIONREMESA'] },
   anulacionManifiesto:{ tipo: 3, proceso: 32, campos: ['INGRESOID', 'FECHAING', 'NUMMANIFIESTOCARGA', 'MOTIVOANULACIONMANIFIESTO'] },
@@ -874,11 +899,11 @@ const CONSULTAS = {
 const FILTROS = {
   tercero: ['CODTIPOIDTERCERO', 'NUMIDTERCERO'], vehiculo: ['NUMPLACA'], remesa: ['CONSECUTIVOREMESA', 'INGRESOID'],
   manifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID', 'NUMPLACA'], cumplidoRemesa: ['CONSECUTIVOREMESA', 'INGRESOID'],
-  cumplidoManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'], facturaRemesa: ['CONSECUTIVOREMESA'], generadorRemesa: ['CONSECUTIVOREMESA'],
+  cumplidoManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'], facturaRemesa: ['CONSECUTIVOREMESA'], generadorRemesa: ['CONSECUTIVOREMESA'], rna: ['PLACA'],
   anulacionRemesa: ['CONSECUTIVOREMESA', 'INGRESOID'], anulacionManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'],
 };
-// Las dos últimas las usa solo el control de facturas (facturasRemesa.js), no la pantalla de consultas
-export const TIPOS_CONSULTA = Object.keys(CONSULTAS).filter(k => !['facturaRemesa', 'generadorRemesa'].includes(k));
+// Las usan solo el control de facturas (facturasRemesa.js) y la validación previa (rna.js), no la pantalla de consultas
+export const TIPOS_CONSULTA = Object.keys(CONSULTAS).filter(k => !['facturaRemesa', 'generadorRemesa', 'rna'].includes(k));
 
 // ── Traer maestros desde el RNDC ────────────────────────────────────────────
 // Consulta el RNDC y crea o actualiza el tercero/vehículo de la empresa con esos
@@ -1138,18 +1163,18 @@ export async function verificarTercero(empresaId, usuarioId, { tipoId, numId, cl
   return { origen: 'rndc', registro, faltantes: faltantesMaestro(empresa, 'tercero', registro), sedes: r.guardados.length };
 }
 
-export async function consultar(empresaId, clave, usuarioId, { que, filtros = {}, desde, hasta, confirmar = false, viaje = null }) {
+export async function consultar(empresaId, clave, usuarioId, { que, filtros = {}, desde, hasta, confirmar = false, viaje = null, esperaMs }) {
   const def = CONSULTAS[que];
   if (!def) throw new ErrorHttp(400, 'Consulta no disponible');
   const empresa = await empresaConRndc(empresaId);
   const cred = credenciales(empresa, clave);
-  const f = { NUMNITEMPRESATRANSPORTE: `${empresa.nit}${empresa.dv || ''}` };
+  const f = def.sinEmpresa ? {} : { NUMNITEMPRESATRANSPORTE: `${empresa.nit}${empresa.dv || ''}` };
   // En los números se respeta la marca del final (R100A y R100a son documentos distintos)
   for (const k of FILTROS[que]) if (txt(filtros[k])) f[k] = /^(CONSECUTIVOREMESA|NUMMANIFIESTOCARGA)$/.test(k) ? normalizarNumero(filtros[k]) : txt(filtros[k]).toUpperCase();
   const rango = desde && hasta ? { desde: desde.replace(/-/g, '/'), hasta: hasta.replace(/-/g, '/') } : {};
-  if (Object.keys(f).length < 2 && !rango.desde) throw new ErrorHttp(400, 'Indique un filtro o un rango de fechas');
+  if (Object.keys(f).length < (def.sinEmpresa ? 1 : 2) && !rango.desde) throw new ErrorHttp(400, 'Indique un filtro o un rango de fechas');
   const xml = xmlConsulta({ usuario: cred.usuario, clave: cred.clave, tipo: def.tipo, proceso: def.proceso, campos: def.campos, filtros: f, ...rango });
-  const meta = { empresa: empresa._id, usuario: usuarioId, ambiente: empresa.rndc?.ambiente, tipo: def.tipo, proceso: def.proceso, referencia: `Consulta ${que}`, viaje, confirmar };
+  const meta = { empresa: empresa._id, usuario: usuarioId, ambiente: empresa.rndc?.ambiente, tipo: def.tipo, proceso: def.proceso, referencia: `Consulta ${que}`, viaje, confirmar, esperaMs };
   const resp = await enviar(xml, meta);
   const r = resp.conectado ? interpretarConsulta(resp.texto) : { ok: false, mensaje: `No hubo conexión con el RNDC: ${resp.texto}`, documentos: [] };
   await registrarTransaccion(meta, xml, resp, { ok: r.ok, mensaje: r.mensaje || `${r.documentos.length} resultado(s)` });

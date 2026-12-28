@@ -20,6 +20,8 @@ export const ENDPOINTS = {
 // al servidor general: si el de consultas tuviera retraso, un documento ya radicado parecería no existir y se repetiría.
 export function urlsProduccion({ tipo = 1, proceso = 0, confirmar = false } = {}) {
   const { expedir, consultar, general } = ENDPOINTS.PRODUCCION;
+  // Maestro RNA (tipo 6, proceso 48): el de consultas responde RNDC33 «no está permitida en esta URL»
+  if (Number(tipo) === 6) return [general];
   if (Number(tipo) !== 1) return confirmar ? [general, consultar] : [consultar, general];
   return [3, 4].includes(Number(proceso)) ? [expedir, general] : [general, expedir];
 }

@@ -1,0 +1,183 @@
+// Validación previa a expedir: placa en el RNA (proceso 48), propietario y tenedor (Fase 4).
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+
+process.env.NODE_ENV = 'test';
+process.env.JWT_SECRET = 'prueba-secreta-de-mas-de-32-caracteres-000';
+process.env.MONGODB_URI = (process.env.MONGODB_URI_TEST || 'mongodb://127.0.0.1:27017/tls_test') + '_rna';
+process.env.CORREO_TRANSPORTE = 'memoria';
+process.env.RNDC_PERMITIR_PRODUCCION = 'false';
+process.env.RNDC_PERMITIR_PRUEBAS = 'false';
+process.env.RNDC_LLAVE_MAESTRA = crypto.randomBytes(32).toString('base64');
+const { crearSimulador } = await import('../tools/rndcSimulador.js');
+const sim = crearSimulador();
+await new Promise(r => sim.servidor.listen(0, '127.0.0.1', r));
+process.env.RNDC_SIMULADOR_URL = `http://127.0.0.1:${sim.servidor.address().port}/soap/IBPMServices`;
+const { default: mongoose } = await import('mongoose');
+const { default: bcrypt } = await import('bcryptjs');
+const { default: request } = await import('supertest');
+const { conectar } = await import('../src/db.js');
+const { crearApp } = await import('../src/app.js');
+const M = await import('../src/models/index.js');
+const R = await import('../src/services/rndc/rna.js');
+
+const CLAVE = 'ClavePrueba-Larga-1'; const app = crearApp(); const s = {}; let empresa; let cliente; let conductor; let n = 0;
+const con = (t) => Object.fromEntries(['get', 'post', 'put'].map(m => [m, (u, b) => { const q = request(app)[m](u).set('Authorization', `Bearer ${t}`); return b ? q.send(b) : q; }]));
+const consultas = () => sim.estado.log.filter(x => x.tipo === 6).length;
+const registros = () => sim.estado.log.filter(x => x.tipo === 1).length;
+const sincronizado = { estado: 'enviado', verificadoEn: new Date(), fecha: new Date(), hash: 'x' };
+const dd = (dias) => { const t = new Date(Date.now() + dias * 86400000).toISOString(); return `${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)}`; };
+
+// Viaje listo para expedir, con su vehículo ya registrado en el RNDC
+async function listo({ rna, vehiculo = {}, viaje = {} } = {}) {
+  n += 1; const placa = `RNA${100 + n}`;
+  if (rna) sim.estado.rna.set(placa, rna);
+  const veh = await M.Vehiculo.create({ empresa: empresa._id, placa, configuracion: '50', pesoVacio: 4000, pbv: 9000, soat: { numero: 'S1', vence: new Date(Date.now() + 200 * 864e5), aseguradoraNit: '8600284155' },
+    propietario: { tipoId: 'C', numId: '12345678' }, tenedor: { tipoId: 'C', numId: '12345678' }, rndc: sincronizado, ...vehiculo });
+  const hoy = new Date(); hoy.setUTCHours(0, 0, 0, 0);
+  const v = await M.Viaje.create({ empresa: empresa._id, numero: n, fecha: hoy, cliente: cliente._id, destino: 'TUMACO', placa, conductor: conductor._id, codOrigen: '52001000', codDestino: '52835000',
+    destinatario: { tipoId: 'N', numId: '8001234567', sede: '2' }, pesoKg: 5000, flete: 1500000, anticipo: 500000, estado: 'registrado', verificadoRndc: new Date(), ...viaje });
+  return { v, veh, placa, id: v._id };
+}
+const enviar = (id, extra = {}) => s.ops.post(`/api/rndc/viajes/${id}/despachar`, { clave: 'clave-simulador', ...extra });
+const validar = (id, extra = {}) => s.ops.post(`/api/rndc/viajes/${id}/rna`, { clave: 'clave-simulador', ...extra });
+const codigos = (l) => l.map(x => x.codigo);
+
+before(async () => {
+  await conectar(process.env.MONGODB_URI); await mongoose.connection.dropDatabase();
+  await Promise.all(Object.values(M).filter(x => x?.syncIndexes).map(m => m.syncIndexes()));
+  empresa = await M.Empresa.create({ nombre: 'Transportes RNA', nit: '900444555', dv: '6', rndc: { ambiente: 'SIMULADO', usuario: 'RNA@1', prefijoRemesa: 'R', prefijoManifiesto: 'M', codOrigen: '52001000', aplicarFopat: true,
+    poliza: { numero: 'POL1', vence: new Date('2030-12-31'), aseguradoraNit: '8600284155', dueno: 'E' }, mercancia: { codigo: '009980', descripcion: 'VIVERES' } } });
+  cliente = await M.Cliente.create({ empresa: empresa._id, nombre: 'Distribuidora', tipoId: 'N', nit: '800123456', dv: '7', sedeRemitente: '1' });
+  conductor = await M.Tercero.create({ empresa: empresa._id, tipoId: 'C', numId: '12345678', nombres: 'PEDRO', apellido1: 'PEREZ', direccion: 'CL 1', codMunicipio: '52001000', celular: '3001234567',
+    roles: ['conductor', 'titular'], licencia: { categoria: 'C2', numero: '12345678', vence: new Date('2030-01-01') }, rndc: sincronizado });
+  for (const [sede, cod] of [['1', '52001000'], ['2', '52835000']]) {
+    await M.Tercero.create({ empresa: empresa._id, tipoId: 'N', numId: '8001234567', nombres: 'DISTRIBUIDORA', direccion: 'CL 2', codMunicipio: cod, sede: { codigo: sede, nombre: `SEDE ${sede}` }, roles: ['remitente', 'destinatario'], rndc: sincronizado });
+  }
+  const hash = await bcrypt.hash(CLAVE, 10);
+  for (const [k, rol] of [['ops', 'manifiestos'], ['reporta', 'reportero']]) {
+    await M.Usuario.create({ nombre: k, email: `${k}@rna.test`, rol, empresa: empresa._id, passwordHash: hash });
+    s[k] = con((await request(app).post('/api/auth/login').send({ email: `${k}@rna.test`, password: CLAVE })).body.token);
+  }
+});
+beforeEach(() => { sim.estado.log.length = 0; });
+after(async () => { await mongoose.connection.dropDatabase(); await mongoose.disconnect(); sim.servidor.close(); });
+
+test('Lee las respuestas del RNDC tal como llegan', () => {
+  const irregular = R.datosRna({ placa: 'WBG332', estadomatricula: 'IRREGULAR', fechabloqueo: '20200130', fechadesbloqueo: '.', pbv: '7500', fechavence_soat: '27/05/2027', fechavence_rtm: '1/07/2027', clase: 'CAMION', servicio: 'Público', modalidad: 'CARGA' });
+  assert.equal(irregular.fechaBloqueo.toISOString().slice(0, 10), '2020-01-30'); assert.equal(irregular.fechaDesbloqueo, null);
+  assert.equal(irregular.rtmVence.toISOString().slice(0, 10), '2027-07-01'); assert.equal(irregular.pbv, 7500); assert.equal(irregular.encontrado, true);
+  const normal = R.datosRna({ estadomatricula: '.', fechabloqueo: '.', clase: 'CAMION' });
+  assert.equal(normal.estadoMatricula, ''); assert.equal(normal.fechaBloqueo, null);
+  assert.equal(R.datosRna({ estadomatricula: '.', codconfiguracion: '54', clase: '', servicio: '', numero_ejes: '0' }).encontrado, false, 'una placa inexistente también trae «.»');
+});
+
+test('Reglas: qué bloquea y qué solo avisa', () => {
+  const base = { consultadoEn: new Date(), encontrado: true, estadoMatricula: '', servicio: 'Público', modalidad: 'CARGA', soatVence: new Date('2027-06-30'), rtmVence: new Date('2027-06-30'), fechaMatricula: new Date('2010-01-01') };
+  const ver = (rna, extra = {}) => { const r = R.evaluarPlaca({ placa: 'ABC123', rna: { ...base, ...rna }, descargue: new Date('2027-01-10'), ...extra }); return [codigos(r.bloqueos), codigos(r.avisos), r.omisiones]; };
+  assert.deepEqual(ver({}), [[], [], false]);
+  for (const e of ['CANCELACION MATRICULA', 'CHATARRIZADO', 'HURTO', 'PERDIDA TOTAL']) assert.deepEqual(ver({ estadoMatricula: e })[0], ['matricula'], e);
+  assert.deepEqual(ver({ servicio: 'Particular' })[0], ['servicio']); assert.deepEqual(ver({ servicio: 'P\uFFFDblico' })[0], [], 'la tilde dañada no cuenta');
+  assert.deepEqual(ver({ modalidad: 'PASAJEROS' })[0], ['modalidad']); assert.deepEqual(ver({ modalidad: 'MIXTO' }), [[], ['modalidad'], false]);
+  assert.deepEqual(ver({ estadoMatricula: 'IRREGULAR', fechaBloqueo: new Date('2020-01-30') }), [[], ['omisiones'], true]);
+  assert.deepEqual(ver({ estadoMatricula: 'IRREGULAR', fechaBloqueo: new Date('2020-01-30'), fechaDesbloqueo: new Date('2021-01-30') }), [[], [], false]);
+  // SOAT y técnico-mecánica se comparan con el descargue, no con hoy
+  assert.deepEqual(ver({ soatVence: new Date('2027-01-09') })[0], ['soat']); assert.deepEqual(ver({ soatVence: new Date('2027-01-10') }), [[], ['soat'], false]);
+  assert.deepEqual(ver({ rtmVence: new Date('2027-01-09') })[0], ['rtm']); assert.deepEqual(ver({ rtmVence: null }), [[], ['rtm'], false]);
+  assert.deepEqual(ver({ rtmVence: null, fechaMatricula: new Date('2025-06-01') }), [[], [], false], 'con menos de 2 años no la necesita');
+  assert.deepEqual(ver({ rtmVence: new Date('2027-01-09'), fechaMatricula: new Date('2025-06-01') }), [[], [], false]);
+  // El vehículo registrado en el RNDC con una póliza vigente: el RNDC acepta cualquiera de las dos fechas
+  assert.deepEqual(ver({ soatVence: new Date('2027-01-09') }, { vehiculo: { rndc: { estado: 'enviado' }, soat: { vence: new Date('2027-12-01') } } }), [[], ['soat'], false]);
+  assert.deepEqual(ver({ configuracion: '50', pbv: 16000 }, { vehiculo: { configuracion: '55', pbv: 9000 } })[1], ['configuracion', 'pbv']);
+  assert.deepEqual(ver({ estadoMatricula: 'HURTO' }, { remolque: true }), [[], ['matricula'], false], 'el remolque solo avisa');
+  assert.deepEqual(ver({ estadoMatricula: 'HURTO', consultadoEn: new Date(Date.now() - 13 * 36e5) }), [[], [], false], 'un dato de más de 12 horas no bloquea');
+});
+
+test('Vehículo normal: consulta una vez, guarda 12 horas y expide', async () => {
+  const { id, placa } = await listo();
+  const antes = await s.ops.get(`/api/rndc/viajes/${id}/vista-previa`);
+  assert.equal(antes.body.prevalidacion.pendiente, true); assert.equal(consultas(), 0, 'la vista previa no consulta el RNDC');
+  const r = await validar(id);
+  assert.equal(r.status, 200, JSON.stringify(r.body)); assert.deepEqual([r.body.bloqueos, r.body.avisos, r.body.pendiente], [[], [], false]);
+  assert.deepEqual(r.body.personas.map(p => [p.rol, p.estado]), [['Conductor', 'enviado'], ['Propietario', 'enviado'], ['Tenedor', 'enviado']]);
+  const e = await enviar(id);
+  assert.equal(e.body.manifiesto?.estado, 'aceptado', JSON.stringify(e.body)); assert.equal(consultas(), 1, 'al enviar se usa lo consultado');
+  const t = await M.TransaccionRndc.findOne({ empresa: empresa._id, tipo: 6 }).lean();
+  assert.match(t.solicitud, new RegExp(`<documento><PLACA>'${placa}'</PLACA></documento>`)); assert.ok(!/clave-simulador/.test(t.solicitud));
+  assert.equal((await s.ops.get(`/api/rndc/viajes/${id}/vista-previa`)).body.prevalidacion, null, 'ya expedido no se valida');
+});
+
+test('«Reconsultar RNA ahora» vuelve a preguntar y desbloquea', async () => {
+  const { id, placa } = await listo({ rna: { FECHAVENCE_SOAT: dd(-3) }, vehiculo: { soat: { numero: 'S', vence: new Date(Date.now() - 3 * 864e5) } } });
+  assert.deepEqual(codigos((await validar(id)).body.bloqueos), ['soat']);
+  sim.estado.rna.delete(placa);
+  assert.deepEqual(codigos((await validar(id)).body.bloqueos), ['soat'], 'dentro de las 12 horas no vuelve a consultar');
+  assert.deepEqual((await validar(id, { forzar: true })).body.bloqueos, []); assert.equal(consultas(), 2);
+});
+
+test('Lo bloqueado no se envía ni gasta numeración', async () => {
+  for (const [rna, codigo] of [[{ ESTADOMATRICULA: 'CANCELACION MATRICULA' }, /MAN077/], ['no_existe', /no aparece/], [{ SERVICIO: 'Particular' }, /MAN076/], [{ FECHAVENCE_RTM: dd(-1) }, /técnico-mecánica/]]) {
+    const { id } = await listo({ rna }); const antes = registros();
+    const r = await enviar(id);
+    assert.equal(r.status, 422, JSON.stringify(r.body)); assert.match(r.body.detalles.join(), codigo); assert.equal(registros(), antes);
+    const v = await M.Viaje.findOne({ empresa: empresa._id, _id: id }).lean();
+    assert.equal(v.estado, 'registrado'); assert.ok(!v.remesa?.numero); assert.equal(v.enviandoRndc, null, 'el viaje queda libre');
+  }
+});
+
+test('Omisiones (MAN078): pide confirmar y deja la constancia', async () => {
+  const { id } = await listo({ rna: { ESTADOMATRICULA: 'IRREGULAR', FECHABLOQUEO: '20200130' } });
+  const r = await enviar(id); assert.equal(r.status, 422); assert.match(r.body.detalles[0], /MAN078/);
+  const ok = await enviar(id, { confirmaOmisiones: true });
+  assert.equal(ok.body.manifiesto?.estado, 'aceptado', JSON.stringify(ok.body));
+  const a = await M.Auditoria.findOne({ empresa: empresa._id, accion: 'rndc_despachar', entidadId: String(id) }).lean();
+  assert.equal(a.detalle.omisionesConfirmadas, true);
+});
+
+test('RNDC sin respuesta o con respuesta vacía: avisa, no bloquea y queda en auditoría', async () => {
+  for (const caso of ['error', 'vacio']) {
+    const { id } = await listo({ rna: caso });
+    const r = await validar(id);
+    assert.equal(r.status, 200); assert.equal(r.body.sinRespuesta, true); assert.deepEqual(r.body.bloqueos, []); assert.deepEqual(codigos(r.body.avisos), ['sin_respuesta']);
+    const antes = consultas(); const e = await enviar(id, { sinRna: true });
+    assert.equal(e.body.manifiesto?.estado, 'aceptado', JSON.stringify(e.body)); assert.equal(consultas(), antes, 'la persona decidió seguir: no se espera otra vez');
+    assert.equal((await M.Auditoria.findOne({ empresa: empresa._id, accion: 'rndc_despachar', entidadId: String(id) }).lean()).detalle.sinRespuestaRna, true);
+  }
+});
+
+test('PBV vacío: se completa con el del RNA y el manifiesto lleva la FOPAT', async () => {
+  const { id, veh } = await listo({ rna: { PBV: '16000' }, vehiculo: { pbv: null } });
+  const r = await enviar(id); assert.equal(r.body.manifiesto?.estado, 'aceptado', JSON.stringify(r.body));
+  assert.equal((await M.Vehiculo.findOne({ empresa: empresa._id, _id: veh._id }).lean()).pbv, 16000);
+  const t = await M.TransaccionRndc.findOne({ empresa: empresa._id, viaje: id, proceso: 4, tipo: 1 }).lean();
+  assert.match(t.solicitud, /<RETENCIONFOPAT>1500<\/RETENCIONFOPAT>/);
+  const b = await listo({ rna: { PBV: '16000' } }); await validar(b.id);
+  assert.equal((await M.Vehiculo.findOne({ empresa: empresa._id, _id: b.veh._id }).lean()).pbv, 9000, 'uno ya escrito no se toca');
+});
+
+test('Propietario y tenedor: bloquean solo si el vehículo falta por registrar', async () => {
+  const en = await listo({ vehiculo: { tenedor: {}, propietario: { tipoId: 'C', numId: '99999999' } } });
+  const r = (await validar(en.id)).body;
+  assert.deepEqual([codigos(r.bloqueos), codigos(r.avisos)], [[], ['propietario', 'tenedor']]);
+  assert.equal((await enviar(en.id)).body.manifiesto?.estado, 'aceptado');
+  const nuevo = await listo({ vehiculo: { tenedor: {}, rndc: {} } });
+  const x = await enviar(nuevo.id); assert.equal(x.status, 422); assert.match(x.body.detalles.join(), /Tenedor de la placa/);
+  // Creado con sus datos completos y sin confirmar en el RNDC: no le falta nada, así que avisa y no bloquea
+  await M.Tercero.create({ empresa: empresa._id, tipoId: 'C', numId: '55566677', nombres: 'ROSA', apellido1: 'MORA', direccion: 'CL 3', codMunicipio: '52001000', celular: '3001234567', roles: ['titular'] });
+  const completo = await listo({ vehiculo: { tenedor: { tipoId: 'C', numId: '55566677' }, rndc: {} } });
+  const y = (await validar(completo.id)).body;
+  assert.deepEqual([codigos(y.bloqueos), codigos(y.avisos)], [[], ['tenedor']]);
+});
+
+test('Lote: salta el bloqueado con su motivo y sigue con los demás', async () => {
+  const malo = await listo({ rna: 'no_existe' }); const caido = await listo({ rna: 'error' }); const bueno = await listo();
+  const r = await s.ops.post('/api/rndc/despachar-lote', { clave: 'clave-simulador', viajes: [malo.id, caido.id, bueno.id] });
+  assert.match(r.body[0].detalles.join(), /no aparece/); assert.equal(r.body[1].manifiesto.estado, 'aceptado'); assert.equal(r.body[1].sinRna, true); assert.equal(r.body[2].manifiesto.estado, 'aceptado');
+});
+
+test('Permisos y contraseña rechazada', async () => {
+  const { id } = await listo();
+  assert.equal((await s.reporta.post(`/api/rndc/viajes/${id}/rna`, { clave: 'x' })).status, 403);
+  const r = await validar(id, { clave: 'clave-incorrecta' }); assert.equal(r.status, 400); assert.match(r.body.error, /contraseña/);
+});

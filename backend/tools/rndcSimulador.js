@@ -17,7 +17,7 @@ const entre = (t, tag) => { const m = String(t).match(new RegExp(`<${tag}>([\\s\
 
 export function crearSimulador() {
   let radicado = 1000;
-  const estado = { remesas: new Map(), manifiestos: new Map(), maestros: new Map(), cumplidos: new Set(), datosCumplido: new Map(), anulados: new Set(), datosAnulacion: new Map(), exigeFopat: new Set(), facturas: new Set(), log: [] };
+  const estado = { remesas: new Map(), manifiestos: new Map(), maestros: new Map(), cumplidos: new Set(), datosCumplido: new Map(), anulados: new Set(), datosAnulacion: new Map(), exigeFopat: new Set(), rna: new Map(), facturas: new Set(), log: [] };
   const ok = (extra = '') => `<?xml version="1.0" encoding="ISO-8859-1" ?><root><ingresoid>${++radicado}</ingresoid>${extra}</root>`;
   const error = (m) => `<?xml version="1.0" encoding="ISO-8859-1" ?><root><ErrorMSG>SIMULADOR: ${esc(m)}</ErrorMSG></root>`;
 
@@ -150,6 +150,22 @@ export function crearSimulador() {
     return `<?xml version="1.0" encoding="ISO-8859-1" ?><root>${cuerpo}</root>`;
   }
 
+  // Maestro RNA (tipo 6, proceso 48). Las pruebas fijan cada placa en estado.rna: { ...campos }, 'no_existe', 'vacio' o 'error'.
+  // Una placa sin configurar responde como un camión normal. Los campos y valores son los del RNDC real.
+  const diaRna = (dias) => { const t = new Date(Date.now() + dias * 86400000).toISOString(); return `${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)}`; };
+  function consultarRna(xml) {
+    const placa = (entre(xml, 'documento').match(/<PLACA>'?([^<']*)'?<\/PLACA>/) || [])[1] || '';
+    if (/<NUMNITEMPRESATRANSPORTE>/.test(entre(xml, 'documento'))) return error('ORA-00904: "NUMNITEMPRESATRANSPORTE": invalid identifier');
+    const caso = estado.rna.get(placa);
+    if (caso === 'error') return error('Error interno del servidor');
+    if (caso === 'vacio') return '<?xml version="1.0" encoding="ISO-8859-1" ?><root></root>';
+    const d = caso === 'no_existe' ? { PLACA: placa, ESTADOMATRICULA: '.', CODCONFIGURACION: '54', NUMERO_EJES: '0' }
+      : { PLACA: placa, ESTADOMATRICULA: '.', FECHABLOQUEO: '.', FECHADESBLOQUEO: '.', CODCONFIGURACION: '50', PBV: '', FECHAVENCE_SOAT: diaRna(300), FECHAVENCE_RTM: diaRna(300),
+        CLASE: 'CAMION', SERVICIO: 'Público', MODALIDAD: 'CARGA', NUMERO_EJES: '2', CAPACIDAD_CARGA: '8000', FECHA_MATRICULA: '16/04/2010', ...(caso || {}) };
+    const campos = desescapar(entre(xml, 'variables')).split(',').map(s => s.trim()).filter(Boolean);
+    return `<?xml version="1.0" encoding="ISO-8859-1" ?><root><documento>${campos.map(c => `<${c.toLowerCase()}>${esc(d[c] ?? '')}</${c.toLowerCase()}>`).join('')}</documento></root>`;
+  }
+
   function atender(interno) {
     const usuario = entre(interno, 'username'); const clave = entre(interno, 'password');
     if (!usuario || !clave) return error('Usuario o contraseña vacíos');
@@ -160,6 +176,7 @@ export function crearSimulador() {
     estado.log.push({ tipo, proceso, fecha: new Date() });
     if (tipo === 1) return registrar(proceso, interno);
     if (tipo === 2 || tipo === 3) return consultar(proceso, interno);
+    if (tipo === 6 && proceso === 48) return consultarRna(interno);
     return error(`Tipo ${tipo} no soportado`);
   }
 

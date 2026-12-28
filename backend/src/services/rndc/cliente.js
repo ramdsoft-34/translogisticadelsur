@@ -57,10 +57,10 @@ export async function enviar(xmlInterno, meta) {
   const urls = urlsAmbiente(meta.ambiente, meta);
   if (meta.ambiente === 'PRUEBAS' || meta.ambiente === 'PRODUCCION') {
     // Un trabajo de fondo no retiene la cola más de RNDC_TIMEOUT_FONDO_MS: detrás puede haber una persona esperando
-    const espera = esPrioridadBaja() ? Math.min(env.rndc.timeoutFondoMs, env.rndc.timeoutMs) : env.rndc.timeoutMs;
+    const espera = Math.min(meta.esperaMs || Infinity, esPrioridadBaja() ? env.rndc.timeoutFondoMs : Infinity, env.rndc.timeoutMs);
     return enCola(() => enviarA(urls, xmlInterno, espera));
   }
-  return enviarA(urls, xmlInterno);
+  return enviarA(urls, xmlInterno, meta.esperaMs);
 }
 
 async function enviarA(urls, xmlInterno, espera) {

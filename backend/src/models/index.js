@@ -367,6 +367,10 @@ const vehiculoSchema = new Schema({
   // true si el RNDC exige la retención FOPAT para este vehículo (se aprende del rechazo MAN275)
   aplicaFopat: { type: Boolean, default: null },
   soat: { numero: str(), vence: fecha, aseguradoraNit: str() },
+  // Última respuesta del RNA (proceso 48 del RNDC): sirve 12 horas para validar antes de expedir (services/rndc/rna.js)
+  rna: { type: new Schema({ consultadoEn: fecha, encontrado: { type: Boolean, default: false }, estadoMatricula: str(), fechaBloqueo: fecha, fechaDesbloqueo: fecha,
+    configuracion: str(), pbv: Number, soatVence: fecha, rtmVence: fecha, clase: str(), servicio: str(), modalidad: str(), ejes: Number, capacidad: Number,
+    fechaMatricula: fecha }, { _id: false }), default: undefined },
   venceTecnomecanica: fecha,
   propietario: idTercero(), tenedor: idTercero(),
   conductorHabitual: { type: Schema.Types.ObjectId, ref: 'Tercero', default: null },

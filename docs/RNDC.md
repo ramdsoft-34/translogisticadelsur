@@ -50,6 +50,7 @@ Este documento resume lo que se verificó en la documentación oficial del Minis
 | Manifiesto de carga | 4 | Incluye el bloque `REMESASMAN` (proceso 43) y, en un reemplazo, `MANNROMANIFIESTOTRANSBORDO` (manual 8.9.2). |
 | Cumplido de remesa | 5 | Manifiestos → «Cumplir». |
 | Cumplido de manifiesto | 6 | Manifiestos → «Cumplir». |
+| Placa en el RNA (consulta tipo 6) | 48 | Manifiestos → «Expedir»: validación previa. Solo lectura. |
 | Anular remesa | 9 | Por enviar → «Anular remesa». El RNDC solo lo permite dentro de la primera hora y si la remesa no tiene manifiesto vigente. |
 | Anular manifiesto | 32 | Manifestados → «Anular». Los motivos R, T, G, C y V quedan marcados como reemplazo. |
 | Anular cumplido de remesa | 28 | Cumplidos → «Anular cumplido». |
@@ -73,6 +74,22 @@ Este documento resume lo que se verificó en la documentación oficial del Minis
 
 - Datos en este orden: MEC, Fecha, Placa, Remolque (solo si hay), Config, Orig, Dest, Mercancia, Conductor, Empresa, Obs (solo si el RNDC las entregó) y Seguro.
 - Separados por CR+LF y sin tildes.
+
+## Validación previa a expedir
+
+`services/rndc/rna.js`. Antes de enviar la remesa y el manifiesto se revisan la placa (proceso 48, tipo 6), el conductor, el titular, el propietario y el tenedor.
+La consulta se guarda 12 horas en `vehiculo.rna`; «Reconsultar RNA ahora» la repite. Un dato vencido nunca bloquea. El control está en el servidor, así que también vale para el envío por lotes.
+
+- **Bloquea:** matrícula cancelada, chatarrizada, por hurto o pérdida total; placa que no está en el RNA o no es de servicio público; SOAT o RTM vencidos para la fecha de descargue
+  (la RTM no se exige a vehículos de menos de 2 años); propietario o tenedor que falta, no está creado o está incompleto cuando el vehículo aún debe registrarse.
+- **Avisa:** configuración o PBV distintos; SOAT o RTM que vencen en los 15 días siguientes al descargue; modalidad mixta; SOAT vencido en el RUNT con uno vigente registrado en el vehículo;
+  propietario o tenedor sin confirmar pero con datos completos, o con el vehículo ya registrado; cualquier novedad del remolque.
+- **Pide confirmación:** omisiones en la matrícula inicial (MAN078). La casilla queda en la auditoría. El lote salta esas placas.
+- **Si el RNDC no responde** se puede continuar; queda en la auditoría.
+- Si el vehículo no tiene PBV se completa con el del RNA (de él depende la FOPAT). Uno escrito nunca se cambia.
+
+Respuestas reales (28/12/2026): solo contesta `rndcws` (`plc` da RNDC33) y no lleva el NIT de la empresa. Matrícula normal = `.`. Las omisiones llegan como `IRREGULAR` con `FECHABLOQUEO`.
+Una placa inexistente también trae `.`, pero sin clase, marca ni servicio. Una respuesta vacía es «sin respuesta», no «no existe».
 
 ## Cumplir desde la plataforma
 

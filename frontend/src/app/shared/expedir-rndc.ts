@@ -1,5 +1,5 @@
 import { RevisionRndcVista, RevisionRndc, CorreccionRndc } from './revision-rndc';
-import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, mensajeError } from '../core/api.service';
 import { Auth } from '../core/auth.service';
@@ -14,6 +14,7 @@ import { SelectorMunicipio } from './municipio';
 import { BuscarTercero } from './buscar-tercero';
 import { FORMATOS, isoDia } from './formato';
 import { Confirmar } from './confirmar';
+import { PersonaPrevia, Prevalidacion, PrevalidacionRndc } from './prevalidacion-rndc';
 
 // Expedición de remesa y manifiesto de un viaje: revisar y corregir los datos,
 // enviar al RNDC y, si hay rechazo, ver la respuesta real del RNDC, corregir y reenviar.
@@ -22,7 +23,7 @@ const div8 = (c: any) => { const x = String(c ?? '').trim(); return /^\d{8}$/.te
 
 @Component({
   selector: 'app-expedir-rndc',
-  imports: [FormsModule, Modal, Icono, Moneda, SelectorMunicipio, BuscarTercero, Confirmar, RevisionRndcVista, ...FORMATOS],
+  imports: [FormsModule, Modal, Icono, Moneda, SelectorMunicipio, BuscarTercero, Confirmar, RevisionRndcVista, PrevalidacionRndc, ...FORMATOS],
   template: `
     <app-modal [titulo]="(soloVer() ? 'Viaje N° ' : 'Expedir viaje N° ') + (viaje()?.numero || '')" [abierto]="!!viajeId()" (cerrar)="cerrar.emit()" [ancho]="true">
       @if (previa(); as p) {
@@ -48,6 +49,11 @@ const div8 = (c: any) => { const x = String(c ?? '').trim(); return /^\d{8}$/.te
           </div>
           <!-- Corrección guiada: cómo se resolvió antes este rechazo, el cambio exacto y, si nada lo explica, la IA -->
           <app-revision-rndc [revision]="revision()" modo="rechazo" [ocupado]="trabajando()" (aplicar)="aplicarCorreccion($event)" />
+        }
+        @if (pre(); as x) {
+          <!-- Placa en el RNA, propietario y tenedor: lo que el RNDC rechazaría se corrige antes de enviar -->
+          <app-prevalidacion-rndc [pre]="x" [consultando]="consultandoRna()" [ocupado]="trabajando() || modoVer()" [confirmado]="omisionesOk()"
+            (reconsultar)="consultarRna(true)" (confirmar)="omisionesOk.set($event)" (traerVehiculo)="verificar(true)" (traer)="traerPersona($event)" (registrar)="registrarMaestro($event)" />
         }
         @if (faltan().length || p.avisos.length) {
           <!-- Un solo bloque con lo que falta y lo que conviene revisar: abierto solo si falta algo obligatorio -->
@@ -367,8 +373,9 @@ const div8 = (c: any) => { const x = String(c ?? '').trim(); return /^\d{8}$/.te
         }
         <button type="button" (click)="cerrar.emit()">Cerrar</button>
         <button type="button" (click)="guardar()" [disabled]="trabajando() || !previa()">Guardar cambios</button>
-        <button class="primario" type="submit" form="form-expedir" [disabled]="trabajando() || !previa()">
-          <app-icono nombre="enviar" [tam]="16" />{{ trabajando() ? 'Enviando…' : (previa()?.ultimoError || previa()?.documentos?.remesa?.estado === 'rechazado' ? 'Corregir y reenviar' : 'Enviar al RNDC') }}</button>
+        <button class="primario" type="submit" form="form-expedir" [disabled]="trabajando() || !previa() || !!pre()?.bloqueos?.length"
+          [title]="pre()?.bloqueos?.length ? 'Corrija primero lo marcado en rojo en la validación previa' : ''">
+          <app-icono nombre="enviar" [tam]="16" />{{ trabajando() ? 'Enviando…' : seguirSinRna() ? 'Enviar sin validar la placa' : (previa()?.ultimoError || previa()?.documentos?.remesa?.estado === 'rechazado' ? 'Corregir y reenviar' : 'Enviar al RNDC') }}</button>
         }
       </ng-container>
     </app-modal>`,
@@ -632,13 +639,14 @@ export class ExpedirRndc {
   });
 
   constructor() {
+    effect(() => { const p = this.previa(); this.tomarPrevia(p?.prevalidacion || null); });
     effect(() => { const p = this.previa(); if (p) this.ajustes.set({ remesa: { ...(p.remesa.ajustes || {}) }, manifiesto: { ...(p.manifiesto.ajustes || {}) } }); });
     effect(() => { const id = this.viajeId(); this.modoVer.set(false); if (id) this.cargar(id); else { this.previa.set(null); this.viaje.set(null); } });
   }
 
   private async cargar(id: string) {
     this.verificacion.set(null);
-    this.resultado.set(null); this.detalles.set([]); this.mostrarRemolque.set(false);
+    this.resultado.set(null); this.detalles.set([]); this.mostrarRemolque.set(false); this.omisionesOk.set(false); this.seguirSinRna.set(false);
     try {
       const [v, p] = await Promise.all([this.api.get<any>(`/viajes/${id}`), this.api.get<any>(`/rndc/viajes/${id}/vista-previa`)]);
       if (this.viajeId() !== id) return;   // se abrió otro viaje mientras cargaba
@@ -656,6 +664,8 @@ export class ExpedirRndc {
       this.alinearLugares(p);
       this.revision.set(null);
       if (p.ultimoError) this.cargarRevision(id);
+      // Con la contraseña guardada, la placa se consulta al abrir (una vez cada 12 horas): el problema se ve antes de llenar nada
+      if (!this.soloVer() && p.prevalidacion?.pendiente) this.clave.lista().then((ok) => { if (ok && this.viajeId() === id) this.consultarRna(false, { clave: ok, silencio: true }); });
       // Abre la pestaña donde está el problema: rechazo de la remesa o del manifiesto, o datos de vehículo/personas
       const proceso = p.ultimoError?.proceso;
       this.pestana.set(proceso === 4 ? 'manifiesto' : proceso === 3 ? 'remesa' : this.maestrosPendientes() ? 'maestros' : p.remesaAceptada ? 'manifiesto' : 'remesa');
@@ -855,6 +865,68 @@ export class ExpedirRndc {
     } finally { this.trabajando.set(false); }
   }
 
+  // ── Validación previa: placa en el RNA (12 horas de vigencia), propietario y tenedor ──
+  readonly pre = signal<Prevalidacion | null>(null);
+  readonly consultandoRna = signal(false);
+  readonly omisionesOk = signal(false);
+  // El RNDC no respondió y la persona ya vio el aviso: el siguiente envío va sin esa consulta
+  readonly seguirSinRna = signal(false);
+  private placas(x: Prevalidacion | null | undefined) { return (x?.placas || []).map((p) => p.placa).join(); }
+  // Lo que llega con la vista previa. Si cambió la placa, lo confirmado para la anterior no sirve
+  private tomarPrevia(x: Prevalidacion | null) {
+    const antes = untracked(this.pre);
+    if (this.placas(antes) !== this.placas(x)) { this.omisionesOk.set(false); this.seguirSinRna.set(false); }
+    else if (x?.pendiente && antes?.sinRespuesta) x = { ...x, sinRespuesta: true, avisos: [...x.avisos, ...antes.avisos.filter((a) => a.codigo === 'sin_respuesta')] };
+    this.pre.set(x);
+  }
+  // Consulta que no toca lo que la persona está escribiendo. `silencio`: al abrir la ventana no se avisan los errores
+  async consultarRna(forzar: boolean, { clave = '', silencio = false } = {}): Promise<Prevalidacion | null> {
+    const id = this.viajeId();
+    if (!id || this.consultandoRna()) return null;
+    const c = clave || await this.clave.obtener();
+    if (!c) return null;
+    this.consultandoRna.set(true);
+    try {
+      const x = await this.api.post<Prevalidacion>(`/rndc/viajes/${id}/rna`, { clave: c, forzar });
+      if (this.viajeId() !== id) return null;
+      if (!x.sinRespuesta) this.seguirSinRna.set(false);
+      this.pre.set(x);
+      return x;
+    } catch (e: any) {
+      if (/contrase|clave|password|autentic/i.test(e?.error?.error || '')) this.clave.olvidar();
+      if (!silencio) this.resultado.set({ ok: false, texto: await mensajeError(e) });
+      return null;
+    } finally { this.consultandoRna.set(false); }
+  }
+  // Devuelve true si se puede enviar
+  private async validarPlaca(clave: string): Promise<boolean> {
+    let x = this.pre();
+    if (!x) return true;
+    if (x.pendiente && !this.seguirSinRna()) {
+      x = await this.consultarRna(false, { clave });
+      if (!x) return false;
+    }
+    if (x.bloqueos.length) { this.resultado.set({ ok: false, texto: 'No se envió: corrija primero lo marcado en rojo en la validación previa.' }); return false; }
+    if (x.pendiente && !this.seguirSinRna()) {
+      this.seguirSinRna.set(true);
+      this.resultado.set({ ok: false, texto: 'El RNDC no respondió la consulta de la placa. Puede reconsultarla o presionar «Enviar sin validar la placa».' });
+      return false;
+    }
+    if (x.omisiones && !this.omisionesOk()) { this.resultado.set({ ok: false, texto: 'La placa tiene omisiones en la matrícula. Marque la casilla si ya se autorizó en el RNDC.' }); return false; }
+    return true;
+  }
+  async traerPersona(p: PersonaPrevia) {
+    const id = this.viajeId(); const c = p.numId ? await this.clave.obtener() : null;
+    if (!id || !c) return;
+    this.trabajando.set(true);
+    try {
+      const [r] = await this.api.post<any[]>('/rndc/importar/terceros', { clave: c, roles: ['titular'], documentos: [{ tipoId: p.tipoId, numId: p.numId }] });
+      if (r?.ok) this.avisos.ok(`${p.rol} traído del RNDC`);
+      else this.avisos.mostrar(r?.mensaje || `El RNDC no tiene registrado al ${p.rol.toLowerCase()}: créelo en Conductores y terceros`, 'error');
+      this.previa.set(await this.api.get<any>(`/rndc/viajes/${id}/vista-previa`));
+    } catch (e) { this.avisos.error(e); } finally { this.trabajando.set(false); }
+  }
+
   // Verificación contra el RNDC: trae vehículo, personas y sedes y actualiza la plataforma.
   // Devuelve true si se puede enviar sin revisar nada más.
   readonly verificacion = signal<any>(null);
@@ -896,9 +968,10 @@ export class ExpedirRndc {
     if (!c) return;
     // Antes de enviar: verificación con el RNDC (si no se hizo en los últimos días)
     if (!this.previa()?.verificacionVigente && !(await this.verificar(false, c))) return;
+    if (!(await this.validarPlaca(c))) return;
     this.trabajando.set(true); this.resultado.set(null);
     try {
-      const r = await this.api.post<any>(`/rndc/viajes/${id}/despachar`, { clave: c });
+      const r = await this.api.post<any>(`/rndc/viajes/${id}/despachar`, { clave: c, confirmaOmisiones: this.omisionesOk(), sinRna: this.seguirSinRna() });
       if (r.manifiesto?.estado === 'aceptado') {
         this.avisos.ok(`Manifiesto ${r.manifiesto.numero} aceptado (radicado ${r.manifiesto.radicado})`);
         this.actualizado.emit(); this.cerrar.emit();

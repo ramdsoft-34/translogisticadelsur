@@ -82,6 +82,7 @@ test('URLs V5: cada petición va a su servidor, con respaldo', () => {
   for (const proceso of [3, 4]) assert.deepEqual(urlsProduccion({ tipo: 1, proceso }), [p.expedir, p.general]);
   for (const proceso of [5, 6, 9, 11, 12, 28, 29, 32, 86]) assert.equal(urlsProduccion({ tipo: 1, proceso })[0], p.general);
   for (const tipo of [2, 3]) assert.equal(urlsProduccion({ tipo, proceso: 6 })[0], p.consultar);
+  assert.deepEqual(urlsProduccion({ tipo: 6, proceso: 48 }), [p.general], 'el RNA no responde en el servidor de consultas');
   assert.equal(urlsProduccion({ tipo: 3, proceso: 4, confirmar: true })[0], p.general, 'confirmar un envío no depende del servidor de consultas');
   assert.match(p.expedir, /\/\/rndcws2\./); assert.match(p.consultar, /\/\/plc\./); assert.match(p.general, /\/\/rndcws\./); assert.match(ENDPOINTS.PRUEBAS, /\/\/rndcpruebas\./);
 });

@@ -421,11 +421,12 @@ test('RNDC: despacho de remesa + manifiesto contra el simulador', async () => {
   await M.Viaje.updateOne({ empresa: s.empresaA, _id: s.viaje }, { $set: { conAuxiliar: auxAntes.conAuxiliar, diasAuxiliar: auxAntes.diasAuxiliar ?? 0, auxiliarPagado: null } });
   // La transacción quedó registrada sin la clave
   const tx = await s.manif.get(`/api/rndc/transacciones?viaje=${s.viaje}`);
-  assert.equal(tx.body.length, 2);
+  // Remesa y manifiesto (tipo 1) y la consulta previa de la placa en el RNA (tipo 6, proceso 48)
+  assert.deepEqual(tx.body.map(t => `${t.tipo}/${t.proceso}`).sort(), ['1/3', '1/4', '6/48']);
   // La lista no lleva el XML (es pesado); lo guardado tiene la clave oculta
   assert.ok(tx.body.every(t => t.solicitud === undefined && t.respuesta === undefined));
   const guardadas = await M.TransaccionRndc.find({ empresa: { $exists: true }, viaje: s.viaje }).lean();
-  assert.equal(guardadas.length, 2);
+  assert.equal(guardadas.length, 3);
   assert.ok(guardadas.every(t => !t.solicitud.includes(CLAVE_RNDC) && t.solicitud.includes('<password>*****</password>')));
   // Envío al simulador con el NIT con dígito de verificación y la remesa en el manifiesto
   const m = [...sim.estado.manifiestos.values()][0];

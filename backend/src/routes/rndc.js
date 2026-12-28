@@ -21,6 +21,7 @@ import * as masiva from '../services/rndc/actualizacionVehiculos.js';
 import { programarEnvios, enviarPendientes } from '../services/correo.js';
 import { prepararEnvio as prepararWhatsapp } from '../services/whatsappBusiness.js';
 import { estadoLimitador } from '../services/rndc/limitador.js';
+import { validarViaje } from '../services/rndc/rna.js';
 import { verificarViaje, verificarConsecutivos, verificacionVigente } from '../services/rndc/verificacion.js';
 import * as claveRndc from '../services/rndc/claveGuardada.js';
 import * as sinc from '../services/rndc/sincronizacion.js';
@@ -482,6 +483,16 @@ r.post('/viajes/:id/verificar', operar, async (req, res) => {
 });
 r.get('/viajes/:id/verificar/:trabajo', operar, avanceVerificacion());
 
+// Validación previa: estado de la placa en el RNA (proceso 48), propietario y tenedor. Solo consulta.
+r.post('/viajes/:id/rna', operar, async (req, res) => {
+  const d = z.object({ clave, forzar: z.boolean().optional() }).parse(req.body);
+  if (!mongoose.isValidObjectId(req.params.id)) throw new ErrorHttp(400, 'Identificador inválido');
+  const x = await validarViaje(req.empresaId, req.params.id, d.clave, req.usuario._id, { forzar: !!d.forzar });
+  if (d.forzar || x.pbvCompletado) await auditar(req, 'rndc_consultar_rna', { entidad: 'Viaje', entidadId: req.params.id,
+    detalle: { placas: x.placas.map(p => ({ placa: p.placa, estado: p.rna?.estadoMatricula || '', sinRespuesta: p.sinRespuesta })), bloqueos: x.bloqueos.map(b => b.codigo), pbvCompletado: x.pbvCompletado } });
+  res.json(x);
+});
+
 // ── Cumplidos hechos en el portal del RNDC (solo consulta los procesos 5 y 6; no registra nada en el Ministerio) ──
 r.post('/viajes/:id/verificar-cumplido', operar, async (req, res) => {
   const d = z.object({ clave }).parse(req.body);
@@ -519,9 +530,11 @@ r.post('/consecutivos/verificar', permitir(P.CONFIG_GESTIONAR), async (req, res)
 });
 
 r.post('/viajes/:id/despachar', operar, async (req, res) => {
-  const { clave: c } = z.object({ clave }).parse(req.body);
-  const resultado = await op.despachar(req.empresaId, req.params.id, c, req.usuario._id);
-  await auditar(req, 'rndc_despachar', { entidad: 'Viaje', entidadId: req.params.id, detalle: resumen(resultado) });
+  const { clave: c, ...opciones } = z.object({ clave, confirmaOmisiones: z.boolean().optional(), sinRna: z.boolean().optional() }).parse(req.body);
+  const resultado = await op.despachar(req.empresaId, req.params.id, c, req.usuario._id, opciones);
+  // Queda quién expidió sin la respuesta del RNA o confirmó que una placa con omisiones ya estaba autorizada
+  await auditar(req, 'rndc_despachar', { entidad: 'Viaje', entidadId: req.params.id,
+    detalle: { ...resumen(resultado), ...(resultado.sinRna ? { sinRespuestaRna: true } : {}), ...(resultado.omisionesConfirmadas ? { omisionesConfirmadas: true } : {}) } });
   enviarCorreosSiAceptado(req, req.params.id, resultado);
   res.json(resultado);
 });
@@ -545,7 +558,7 @@ r.post('/despachar-lote', operar, async (req, res) => {
       if (e.status === 403) break;     // ambiente bloqueado: no tiene sentido seguir
     }
   }
-  await auditar(req, 'rndc_despachar_lote', { detalle: { viajes: viajes.length } });
+  await auditar(req, 'rndc_despachar_lote', { detalle: { viajes: viajes.length, sinRespuestaRna: resultados.filter(x => x.sinRna).map(x => x.viaje) } });
   // Correos del lote: quedan por aprobar en «Manifestados» (un solo correo por cliente al aprobarlos)
   const aceptados = resultados.filter(x => x.manifiesto?.estado === 'aceptado').map(x => x.viaje);
   (async () => {

@@ -44,6 +44,9 @@ export class RndcClave {
     return null;
   }
 
+  // La guardada, si la hay, sin mostrar avisos (consultas que la persona no pidió)
+  async lista(): Promise<string | null> { return (await this.cargarEstado())?.guardada ? CLAVE_GUARDADA : null; }
+
   // Si el RNDC la rechaza, el servidor la marca como inválida: se vuelve a consultar su estado
   olvidar() { this.consulta = null; this.estado.set(null); }
   get recordada() { return !!this.estado()?.guardada; }
