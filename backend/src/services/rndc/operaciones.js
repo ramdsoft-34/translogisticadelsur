@@ -12,9 +12,9 @@ import { enviar, registrarTransaccion } from './cliente.js';
 import { xmlRegistro, xmlConsulta, bloqueRemesas, interpretarRegistro, interpretarConsulta, validarVariables, ocultarClave } from './xml.js';
 import {
   contextoViaje, variablesRemesa, variablesManifiesto, variablesCumplidoRemesa, variablesCumplidoManifiesto,
-  variablesAnulacion, variablesTercero, variablesVehiculo, huella, idCliente, destinoIgualOrigen, PROBLEMA_DESTINO, valoresManifiesto, textoAuxiliar, destinoDistintoTarifa,
+  variablesTercero, variablesVehiculo, huella, idCliente, destinoIgualOrigen, PROBLEMA_DESTINO, valoresManifiesto, textoAuxiliar, destinoDistintoTarifa,
 } from './documentos.js';
-import { TIPOS_ID_CONDUCTOR, MOTIVOS_REEMPLAZO } from './catalogos.js';
+import { TIPOS_ID_CONDUCTOR } from './catalogos.js';
 import { revisarRemesa, revisarManifiesto } from './validarCumplido.js';
 import { propuestaViaje } from './tiemposCumplido.js';
 import { txt, hoyColombia, normalizar, escaparRegex, soloDigitos } from '../../utils/texto.js';
@@ -33,7 +33,7 @@ export async function empresaConRndc(empresaId) {
   return empresa;
 }
 
-function credenciales(empresa, clave) {
+export function credenciales(empresa, clave) {
   const usuario = txt(empresa.rndc?.usuario);
   if (empresa.rndc?.ambiente !== 'SIMULADO' && !usuario) {
     throw new ErrorHttp(400, 'Configure el usuario del web service del RNDC (Configuración > RNDC)');
@@ -45,7 +45,11 @@ function credenciales(empresa, clave) {
 // Variables (NOMBRE → valor) del último envío aceptado de un proceso del viaje
 export async function variablesEnviadas(empresaId, viajeId, proceso) {
   const t = await TransaccionRndc.findOne({ empresa: empresaId, viaje: viajeId, tipo: 1, proceso, ok: true }).sort({ createdAt: -1 }).lean();
-  return variablesDeSolicitud(t?.solicitud);
+  const vars = variablesDeSolicitud(t?.solicitud);
+  if (!vars || proceso !== 3) return vars;
+  // La remesa pudo corregirse después de expedirla (proceso 38): manda lo último que aceptó el RNDC
+  const v = await Viaje.findOne({ empresa: empresaId, _id: viajeId }).select('correccionesRemesa').lean();
+  return Object.assign(vars, ...(v?.correccionesRemesa || []).filter(c => c.remesa === vars.CONSECUTIVOREMESA).map(c => c.variables || {}));
 }
 // Variables (NOMBRE → valor) del XML de una solicitud guardada
 export function variablesDeSolicitud(xml) {
@@ -145,17 +149,17 @@ export function documentosAlaApp(empresaId, viajeId) {
 
 // Filtro: el viaje no se está enviando al RNDC en este momento
 export const sinEnvioEnCurso = () => ({ $or: [{ enviandoRndc: null }, { enviandoRndc: { $lt: new Date(Date.now() - BLOQUEO_MS) } }] });
-async function bloquear(empresaId, viajeId) {
+export async function bloquear(empresaId, viajeId) {
   const ahora = new Date();
   const ok = await Viaje.findOneAndUpdate(
     { empresa: empresaId, _id: viajeId, $or: [{ enviandoRndc: null }, { enviandoRndc: { $lt: new Date(ahora - BLOQUEO_MS) } }] },
     { $set: { enviandoRndc: ahora } });
   if (!ok) throw new ErrorHttp(409, 'Este viaje se está enviando al RNDC en este momento');
 }
-const desbloquear = (empresaId, viajeId) => Viaje.updateOne({ empresa: empresaId, _id: viajeId }, { $set: { enviandoRndc: null } });
+export const desbloquear = (empresaId, viajeId) => Viaje.updateOne({ empresa: empresaId, _id: viajeId }, { $set: { enviandoRndc: null } });
 
 // Envía un registro (tipo 1) y lo deja en el log.
-async function registrar(empresa, cred, proceso, variables, meta, anexos = '') {
+export async function registrar(empresa, cred, proceso, variables, meta, anexos = '') {
   const xml = xmlRegistro({ usuario: cred.usuario, clave: cred.clave, proceso, variables, anexos });
   const m = { ...meta, empresa: empresa._id, ambiente: empresa.rndc?.ambiente || 'SIMULADO', tipo: 1, proceso };
   const resp = await enviar(xml, m);
@@ -784,70 +788,6 @@ export async function cumplir(empresaId, viajeId, clave, usuarioId, datos) {
   }
 }
 
-// Anulación de un documento del viaje (procesos 9, 32, 28, 29).
-// Con documento «ambos» anula el manifiesto y luego la remesa (el orden que exige el RNDC);
-// la remesa lleva su propio motivo (motivoRemesa).
-export async function anular(empresaId, viajeId, clave, usuarioId, datos) {
-  const empresa = await empresaConRndc(empresaId);
-  const cred = credenciales(empresa, clave);
-  await bloquear(empresaId, viajeId);
-  try {
-    if (datos.documento !== 'ambos') return await anularDocumento(empresa, cred, empresaId, viajeId, usuarioId, datos);
-    const manifiesto = await anularDocumento(empresa, cred, empresaId, viajeId, usuarioId, { ...datos, documento: 'manifiesto' });
-    if (!manifiesto.ok) return { ...manifiesto, mensaje: `Manifiesto: ${manifiesto.mensaje}` };
-    const remesa = await anularDocumento(empresa, cred, empresaId, viajeId, usuarioId, { ...datos, documento: 'remesa', motivo: datos.motivoRemesa });
-    return { ok: remesa.ok, radicado: [manifiesto.radicado, remesa.radicado].filter(Boolean).join(' y '), manifiesto, remesa,
-      mensaje: remesa.ok ? '' : `El manifiesto quedó anulado, pero el RNDC rechazó la anulación de la remesa: ${remesa.mensaje}. Anúlela desde «Anulados».` };
-  } finally {
-    await desbloquear(empresaId, viajeId);
-    documentosAlaApp(empresaId, viajeId);
-  }
-}
-
-async function anularDocumento(empresa, cred, empresaId, viajeId, usuarioId, datos) {
-  {
-    const { v } = await cargarViaje(empresaId, viajeId);
-    const doc = datos.documento;
-    const requisitos = {
-      remesa: [v.remesa?.estado === 'aceptado', 'La remesa no está aceptada'],
-      manifiesto: [v.manifiesto?.estado === 'aceptado', 'El manifiesto no está aceptado'],
-      cumplidoRemesa: [v.cumplidoRemesa?.estado === 'aceptado', 'El cumplido de la remesa no está aceptado'],
-      cumplidoManifiesto: [v.cumplidoManifiesto?.estado === 'aceptado', 'El cumplido del manifiesto no está aceptado'],
-    };
-    if (!requisitos[doc]) throw new ErrorHttp(400, 'Documento inválido');
-    if (!requisitos[doc][0]) throw new ErrorHttp(409, requisitos[doc][1]);
-    // Orden que exige el RNDC: no se anula una remesa ligada a un manifiesto vigente
-    if (doc === 'remesa' && v.manifiesto?.estado === 'aceptado') throw new ErrorHttp(409, 'Primero anule el manifiesto que contiene esta remesa');
-    if (doc === 'manifiesto' && v.cumplidoManifiesto?.estado === 'aceptado') throw new ErrorHttp(409, 'El manifiesto ya está cumplido; anule primero el cumplido');
-    const a = variablesAnulacion(empresa, v, doc, datos);
-    const problemas = validarVariables(a.proceso, a.variables);
-    if (problemas.length) throw new ErrorHttp(422, 'Faltan datos para la anulación', problemas);
-    const res = await registrar(empresa, cred, a.proceso, a.variables, { usuario: usuarioId, viaje: v._id, referencia: `Viaje ${v.numero}` });
-    // «ya se encuentra anulada» (p. ej. ANR010): el RNDC confirma que el documento está anulado (se anuló por fuera
-    // de la plataforma, p. ej. en el portal); se registra igual que una anulación propia
-    const yaAnulado = !res.ok && YA_ANULADO.test(res.mensaje || '');
-    if (res.ok || yaAnulado) {
-      const ingreso = /DUPLICADO\s*:\s*(\d+)/i.exec(res.mensaje || '')?.[1] || '';
-      const set = { [`${doc}.estado`]: 'anulado', [`${doc}.anuladoEn`]: new Date(), [`${doc}.mensaje`]: yaAnulado
-        ? `Ya estaba anulado en el RNDC${ingreso ? ` (radicado ${ingreso})` : ''}` : `Anulado (radicado ${res.radicado})` };
-      if (doc === 'remesa' || doc === 'manifiesto') set[`anuladoBase.${doc}`] = v[doc].numero;
-      if (doc === 'manifiesto') {
-        set.estado = 'remesa';
-        if (MOTIVOS_REEMPLAZO.includes(datos.motivo)) set.manifiestoReemplazado = v.manifiesto.numero;
-      }
-      if (doc === 'remesa') set.estado = 'registrado';
-      if (doc === 'cumplidoManifiesto') set.estado = 'manifestado';
-      await Viaje.updateOne({ empresa: empresaId, _id: v._id }, { $set: set });
-    }
-    if (yaAnulado) return { ok: true, yaAnulado: true, radicado: /DUPLICADO\s*:\s*(\d+)/i.exec(res.mensaje)?.[1] || '',
-      mensaje: `El RNDC ya tenía ${doc === 'manifiesto' ? 'este manifiesto' : 'esta remesa'} anulado; quedó anulado también en la plataforma` };
-    return { ok: res.ok, radicado: res.radicado, mensaje: res.mensaje };
-  }
-}
-
-// Respuesta del RNDC cuando el documento que se quiere anular ya está anulado
-export const YA_ANULADO = /ANR010|ya se encuentra anulad/i;
-
 // Registro de un tercero (11) o vehículo (12). Solo envía si hubo cambios.
 export async function registrarMaestro(empresaId, clave, usuarioId, modelo, doc, forzar = false) {
   const empresa = await empresaConRndc(empresaId);
@@ -892,6 +832,9 @@ const CONSULTAS = {
     'VALORSOBREANTICIPO', 'RETENCIONFOPAT', 'MOTIVOVALORADICIONAL', 'MOTIVOVALORDESCUENTOMANIFIESTO', 'ESTADO'] },
   // Factura de cada remesa cumplida (comprobado en el RNDC real el 28/12/2026): «FV123» si ya está registrada; «.» o «NO» si no
   facturaRemesa: { tipo: 3, proceso: 5, campos: ['INGRESOID', 'FECHAING', 'CONSECUTIVOREMESA', 'FACTURAELECTRONICA', 'ESTADO', 'FECHASALIDADESCARGUE', 'FECHAENTRADADESCARGUE'] },
+  // Estado y datos que se pueden corregir con el proceso 38 (comprobado en el RNDC real el 28/12/2026: AC activa, CE cumplida)
+  citasRemesa: { tipo: 3, proceso: 3, campos: ['INGRESOID', 'CONSECUTIVOREMESA', 'ESTADO', 'FECHACITAPACTADACARGUE', 'HORACITAPACTADACARGUE', 'FECHACITAPACTADADESCARGUE',
+    'HORACITAPACTADADESCARGUEREMESA', 'NUMIDDESTINATARIO', 'CODSEDEDESTINATARIO'] },
   generadorRemesa: { tipo: 3, proceso: 3, campos: ['INGRESOID', 'CONSECUTIVOREMESA', 'CODTIPOIDPROPIETARIO', 'NUMIDPROPIETARIO'] },
   // Maestro RNA por placa (tipo 6). No lleva el NIT de la empresa. Reglas en rna.js
   rna: { tipo: 6, proceso: 48, sinEmpresa: true, campos: ['PLACA', 'ESTADOMATRICULA', 'FECHABLOQUEO', 'FECHADESBLOQUEO', 'CODCONFIGURACION', 'PBV', 'FECHAVENCE_SOAT',
@@ -903,11 +846,11 @@ const CONSULTAS = {
 const FILTROS = {
   tercero: ['CODTIPOIDTERCERO', 'NUMIDTERCERO'], vehiculo: ['NUMPLACA'], remesa: ['CONSECUTIVOREMESA', 'INGRESOID'],
   manifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID', 'NUMPLACA'], cumplidoRemesa: ['CONSECUTIVOREMESA', 'INGRESOID'],
-  cumplidoManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'], valoresManifiesto: ['NUMMANIFIESTOCARGA'], valoresCumplido: ['NUMMANIFIESTOCARGA'], facturaRemesa: ['CONSECUTIVOREMESA'], generadorRemesa: ['CONSECUTIVOREMESA'], rna: ['PLACA'],
+  cumplidoManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'], valoresManifiesto: ['NUMMANIFIESTOCARGA'], valoresCumplido: ['NUMMANIFIESTOCARGA'], facturaRemesa: ['CONSECUTIVOREMESA'], generadorRemesa: ['CONSECUTIVOREMESA'], citasRemesa: ['CONSECUTIVOREMESA'], rna: ['PLACA'],
   anulacionRemesa: ['CONSECUTIVOREMESA', 'INGRESOID'], anulacionManifiesto: ['NUMMANIFIESTOCARGA', 'INGRESOID'],
 };
 // Las usan solo el control de facturas (facturasRemesa.js), el cruce de valores (valoresRndc.js) y la validación previa (rna.js), no la pantalla de consultas
-export const TIPOS_CONSULTA = Object.keys(CONSULTAS).filter(k => !['facturaRemesa', 'generadorRemesa', 'rna', 'valoresManifiesto', 'valoresCumplido'].includes(k));
+export const TIPOS_CONSULTA = Object.keys(CONSULTAS).filter(k => !['facturaRemesa', 'generadorRemesa', 'citasRemesa', 'rna', 'valoresManifiesto', 'valoresCumplido'].includes(k));
 
 // ── Traer maestros desde el RNDC ────────────────────────────────────────────
 // Consulta el RNDC y crea o actualiza el tercero/vehículo de la empresa con esos

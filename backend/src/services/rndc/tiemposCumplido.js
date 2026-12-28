@@ -79,10 +79,11 @@ export function parametrosTiempo(empresa = {}, tarifa = {}) {
 
 // ── Propuesta (regla pura) ───────────────────────────────────────────────────
 // viaje: { fecha }; gps: { inicio, llegadaDescargue, primeraEntrega, ultimaEntrega } (Date o null)
-export function proponerTiempos({ viaje, parametros: p, gps = {} }) {
+export function proponerTiempos({ viaje, parametros: p, gps = {}, citas = {} }) {
   const fuente = {};
-  const citaCargue = deFechaHora(viaje.fecha, p.horaCitaCargue);
-  let citaDescargue = deFechaHora(viaje.fecha, p.horaCitaDescargue);
+  // Una cita corregida en el RNDC (proceso 38) manda sobre la de la tarifa
+  const citaCargue = citas.cargue || deFechaHora(viaje.fecha, p.horaCitaCargue);
+  let citaDescargue = citas.descargue || deFechaHora(viaje.fecha, p.horaCitaDescargue);
   if (citaDescargue && citaCargue && citaDescargue <= citaCargue) citaDescargue = mas(citaDescargue, 24 * 60);   // la cita de descargue es al día siguiente
   // Cargue: entrada a la cita; salida = inicio del viaje en Sur Track o entrada + tiempo pactado
   const entradaCargue = citaCargue; fuente.cargue = 'cita de cargue';
@@ -142,7 +143,7 @@ export function validarTiempos(r = {}, { cargueMonitoreado = true, descargueMoni
 // ── Propuesta para un viaje (lee la base) ────────────────────────────────────
 export async function propuestaViaje(empresaId, viajeId) {
   const v = await Viaje.findOne({ empresa: empresaId, _id: viajeId }).populate({ path: 'tarifaRef', match: { empresa: empresaId } })
-    .select('numero fecha pesoKg tarifaRef remesa manifiesto rastreo estado').lean();
+    .select('numero fecha pesoKg tarifaRef remesa manifiesto rastreo estado correccionesRemesa').lean();
   if (!v) throw new ErrorHttp(404, 'Viaje no encontrado');
   const empresa = await Empresa.findById(empresaId).select('rndc').lean();
   const p = parametrosTiempo(empresa, v.tarifaRef || {});
@@ -160,7 +161,12 @@ export async function propuestaViaje(empresaId, viajeId) {
       if (l && (!gps.inicio || l > gps.inicio)) gps.llegadaDescargue = l;
     }
   }
-  const propuesta = proponerTiempos({ viaje: v, parametros: p, gps });
+  const citas = {};
+  for (const c of (v.correccionesRemesa || []).filter(x => x.remesa === v.remesa?.numero && /^cita/.test(x.cambio))) {
+    const [f, h] = Object.values(c.variables || {});
+    citas[c.cambio === 'citaCargue' ? 'cargue' : 'descargue'] = deFechaHora(String(f || '').split('/').reverse().join('-'), h);
+  }
+  const propuesta = proponerTiempos({ viaje: v, parametros: p, gps, citas });
   const remesa = { entradaCargue: propuesta.entradaCargue, llegadaCargue: propuesta.llegadaCargue, salidaCargue: propuesta.salidaCargue,
     llegada: propuesta.llegada, entrada: propuesta.entrada, salida: propuesta.salida };
   const revision = validarTiempos(remesa, { cargueMonitoreado: propuesta.cargueMonitoreado, descargueMonitoreado: propuesta.descargueMonitoreado,

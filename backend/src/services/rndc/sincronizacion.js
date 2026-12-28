@@ -76,20 +76,22 @@ export async function pedirConReintentos(...args) {
   }
 }
 
-// El cumplido de ese número: con radicado y distinto del que ya se anuló desde la plataforma. Si hay varios, el último.
-function elegir(docs, campo, numero, actual) {
-  const anulado = actual?.estado === 'anulado' ? txt(actual.radicado) : '';
-  return (docs || []).filter(d => igual(d[campo], numero) && txt(d.ingresoid) && txt(d.ingresoid) !== anulado)
+// El cumplido de ese número: con radicado y posterior al que ya se reversó (la consulta por fechas puede traer uno anulado).
+// Si hay varios, el último. «reversado» se conserva aunque después se intente cumplir de nuevo y el RNDC lo rechace.
+function elegir(docs, campo, numero, actual, reversado = null) {
+  const radicado = txt(reversado?.radicado) || (actual?.estado === 'anulado' ? txt(actual.radicado) : '');
+  const posterior = (d) => (Number(radicado) ? Number(d.ingresoid) > Number(radicado) : !reversado?.fecha || momentoRndc(d.fechaing) > new Date(reversado.fecha));
+  return (docs || []).filter(d => igual(d[campo], numero) && txt(d.ingresoid) && posterior(d))
     .sort((a, b) => Number(b.ingresoid) - Number(a.ingresoid))[0] || null;
 }
 const cumplidoDe = (v, docsRemesa, docsManifiesto) => ({
-  remesa: v.remesa?.numero ? elegir(docsRemesa, 'consecutivoremesa', v.remesa.numero, v.cumplidoRemesa) : null,
-  manifiesto: elegir(docsManifiesto, 'nummanifiestocarga', v.manifiesto.numero, v.cumplidoManifiesto),
+  remesa: v.remesa?.numero ? elegir(docsRemesa, 'consecutivoremesa', v.remesa.numero, v.cumplidoRemesa, v.cumplidoAnulado?.remesa) : null,
+  manifiesto: elegir(docsManifiesto, 'nummanifiestocarga', v.manifiesto.numero, v.cumplidoManifiesto, v.cumplidoAnulado?.manifiesto),
 });
 
 // ── Guardar lo encontrado ───────────────────────────────────────────────────
 const ABIERTO = { estado: 'manifestado', 'manifiesto.estado': 'aceptado', 'cumplidoManifiesto.estado': { $ne: 'aceptado' } };
-const CAMPOS = 'numero fecha placa estado remesa manifiesto cumplidoRemesa cumplidoManifiesto consultaCumplido anuladoBase manifiestoReemplazado';
+const CAMPOS = 'numero fecha placa estado remesa manifiesto cumplidoRemesa cumplidoManifiesto consultaCumplido cumplidoAnulado anuladoBase manifiestoReemplazado';
 
 function documento(numero, d, previo, tipo) {
   // Si un envío nuestro se cortó antes de recibir la respuesta, el cumplido que aparece es el de la plataforma

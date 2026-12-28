@@ -438,6 +438,11 @@ const viajeSchema = new Schema({
     fecha, resultado: { type: String, enum: ['', 'cumplido', 'parcial', 'pendiente', 'anulado'], default: '' },
     alerta: str(),                      // diferencia que debe revisar una persona (no cambia nada por sí sola)
   },
+  // Último cumplido anulado de cada documento: la tarea automática no vuelve a anotar ese ni uno anterior (sincronizacion.js)
+  cumplidoAnulado: { remesa: { radicado: str(), fecha }, manifiesto: { radicado: str(), fecha } },
+  // Correcciones de la remesa aceptadas por el RNDC (proceso 38): «variables» manda sobre lo enviado al expedirla
+  correccionesRemesa: { type: [{ _id: false, fecha: Date, remesa: String, cambio: String, motivo: String, antes: String, despues: String, radicado: String,
+    variables: Schema.Types.Mixed, usuario: { type: Schema.Types.ObjectId, ref: 'Usuario' } }], default: undefined },
   // Valores en dinero leídos del RNDC para cruzarlos con el pago al conductor (services/rndc/valoresRndc.js)
   valoresRndc: { type: new Schema({
     manifiesto: { type: new Schema({ numero: str(), radicado: str(), leidoEn: fecha, flete: Number, anticipo: Number, retefuente: Number, ica: Number, fopat: Number }, { _id: false }), default: undefined },

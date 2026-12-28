@@ -236,6 +236,20 @@ export const DICCIONARIO = {
     NUMMANIFIESTOCARGANUEVO: [15, 'texto', 'N'],
     OBSERVACIONES: [200, 'texto', 'S'],
   },
+  // Corregir remesa. No está en el manual v3.0 con esta forma: sale de la guía de monitoreo de flota (19/11/2025, num. 7.2)
+  38: {
+    NUMNITEMPRESATRANSPORTE: [10, 'texto', 'S'],
+    CONSECUTIVOREMESA: [15, 'texto', 'S'],
+    CODIGOCAMBIO: [1, 'numero', 'S'],
+    MOTIVOCAMBIO: [1, 'numero', 'C'],
+    FECHACITAPACTADACARGUENUEVO: [10, 'fecha', 'C'],
+    HORACITAPACTADACARGUENUEVO: [5, 'texto', 'C'],
+    FECHACITAPACTADADESCARGUENUEVO: [10, 'fecha', 'C'],
+    HORACITAPACTADADESCARGUENUEVO: [5, 'texto', 'C'],
+    CODTIPOIDDESTINATARIONUEVO: [1, 'texto', 'C'],
+    NUMIDDESTINATARIONUEVO: [15, 'texto', 'C'],
+    CODSEDEDESTINATARIONUEVO: [6, 'texto', 'C'],
+  },
   45: {
     NUMNITEMPRESATRANSPORTE: [10, 'texto', 'S'],
     INGRESOIDREMESA: [10, 'numero', 'S'],

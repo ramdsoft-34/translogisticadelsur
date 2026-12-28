@@ -24,6 +24,8 @@ import { estadoLimitador } from '../services/rndc/limitador.js';
 import { validarViaje } from '../services/rndc/rna.js';
 import { verificarViaje, verificarConsecutivos, verificacionVigente } from '../services/rndc/verificacion.js';
 import * as claveRndc from '../services/rndc/claveGuardada.js';
+import * as anulacion from '../services/rndc/anulacion.js';
+import { corregirRemesa, datosCorreccion } from '../services/rndc/correccionRemesa.js';
 import * as sinc from '../services/rndc/sincronizacion.js';
 import { leerValores } from '../services/rndc/valoresRndc.js';
 import { alertasCumplido } from '../services/alertasRndc.js';
@@ -654,7 +656,7 @@ r.post('/anular-lote', operar, async (req, res) => {
     const v = await Viaje.findOne(deEmpresa(req, { _id: id })).select('numero').lean();
     if (!v) { resultados.push({ viaje: id, ok: false, mensaje: 'Viaje no encontrado' }); continue; }
     try {
-      const r1 = await op.anular(req.empresaId, id, d.clave, req.usuario._id, d);
+      const r1 = await anulacion.anular(req.empresaId, id, d.clave, req.usuario._id, d);
       resultados.push({ viaje: id, numero: v.numero, ok: r1.ok, radicado: r1.radicado, mensaje: r1.mensaje || '' });
       await auditar(req, 'rndc_anular', { entidad: 'Viaje', entidadId: id, detalle: { lote: true, documento: d.documento, motivo: d.motivo, ok: r1.ok } });
       if (!r1.ok && claveRechazada(r1.mensaje)) break;
@@ -666,9 +668,29 @@ r.post('/anular-lote', operar, async (req, res) => {
 r.post('/viajes/:id/anular', operar, async (req, res) => {
   const d = anulacionSchema.parse(req.body);
   validarMotivos(d);
-  const resultado = await op.anular(req.empresaId, req.params.id, d.clave, req.usuario._id, d);
+  const resultado = await anulacion.anular(req.empresaId, req.params.id, d.clave, req.usuario._id, d);
   await auditar(req, 'rndc_anular', { entidad: 'Viaje', entidadId: req.params.id, detalle: { documento: d.documento, motivo: d.motivo, ok: resultado.ok } });
   res.json(resultado);
+});
+
+// ── Anulación guiada: primero se lee el estado real y después se envía, en el orden del RNDC, solo lo que haga falta ──
+r.post('/viajes/:id/anulacion/estado', operar, async (req, res) => {
+  const d = z.object({ clave }).parse(req.body);
+  res.json(await anulacion.estadoAnulacion(req.empresaId, req.params.id, d.clave, req.usuario._id));
+});
+const motivoDe = (catalogo) => z.string().trim().refine(x => !x || catalogo[x], 'motivo de anulación no válido').optional().default('');
+r.post('/viajes/:id/anulacion', operar, async (req, res) => {
+  const d = z.object({ clave, camino: z.enum(Object.keys(anulacion.CAMINOS)), motivoCumplido: motivoDe(cat.MOTIVO_ANULACION_CUMPLIDO), motivoManifiesto: motivoDe(cat.MOTIVO_ANULACION_MANIFIESTO),
+    motivoRemesa: motivoDe(cat.MOTIVO_ANULACION_REMESA), observaciones: z.string().trim().min(3, 'explique el motivo').max(200) }).parse(req.body);
+  res.json(await anulacion.anularGuiado(req.empresaId, req.params.id, d.clave, req.usuario._id, d, req));
+});
+
+// ── Corregir la remesa sin anularla (proceso 38) ──
+r.get('/viajes/:id/correccion-remesa', operar, async (req, res) => { res.json(await datosCorreccion(req.empresaId, req.params.id)); });
+r.post('/viajes/:id/correccion-remesa', operar, async (req, res) => {
+  const d = z.object({ clave, cambio: z.enum(Object.keys(cat.CAMBIO_REMESA)), motivo: z.string().optional().default(''), fecha: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, 'fecha inválida').optional().default(''),
+    hora: z.string().regex(/^(\d{1,2}:\d{2})?$/, 'hora inválida').optional().default(''), sede: z.string().optional().default('') }).parse(req.body);
+  res.json(await corregirRemesa(req.empresaId, req.params.id, d.clave, req.usuario._id, d, req));
 });
 
 // Correos a los destinatarios del cliente: solo cuando el RNDC aceptó el manifiesto

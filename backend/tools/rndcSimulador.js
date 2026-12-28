@@ -17,7 +17,7 @@ const entre = (t, tag) => { const m = String(t).match(new RegExp(`<${tag}>([\\s\
 
 export function crearSimulador() {
   let radicado = 1000;
-  const estado = { remesas: new Map(), manifiestos: new Map(), maestros: new Map(), cumplidos: new Set(), datosCumplido: new Map(), anulados: new Set(), datosAnulacion: new Map(), exigeFopat: new Set(), rna: new Map(), facturas: new Set(), log: [] };
+  const estado = { remesas: new Map(), manifiestos: new Map(), maestros: new Map(), cumplidos: new Set(), datosCumplido: new Map(), anulados: new Set(), datosAnulacion: new Map(), exigeFopat: new Set(), rna: new Map(), facturas: new Set(), fallas: new Map(), log: [] };
   const ok = (extra = '') => `<?xml version="1.0" encoding="ISO-8859-1" ?><root><ingresoid>${++radicado}</ingresoid>${extra}</root>`;
   const error = (m) => `<?xml version="1.0" encoding="ISO-8859-1" ?><root><ErrorMSG>SIMULADOR: ${esc(m)}</ErrorMSG></root>`;
 
@@ -50,7 +50,14 @@ export function crearSimulador() {
     return v;
   }
 
+  // Para pruebas: estado.fallas.set(proceso, { rechazo: 'mensaje' }) no registra; { dudoso: 'mensaje' } registra pero responde con error
   function registrar(proceso, xml) {
+    const f = estado.fallas.get(proceso);
+    if (f?.rechazo) return error(f.rechazo);
+    const r = radicar(proceso, xml);
+    return f?.dudoso && r.includes('<ingresoid>') ? error(f.dudoso) : r;
+  }
+  function radicar(proceso, xml) {
     const v = variables(xml);
     // Como el RNDC real: la licencia solo se pide si el tercero la reporta (conductores)
     const faltan = Object.entries(DICCIONARIO[proceso] || {}).filter(([n, [, , req]]) => req === 'S' && !v[n])
@@ -112,7 +119,7 @@ export function crearSimulador() {
       case 32: {
         const k = `${nit}|${v.NUMMANIFIESTOCARGA}`;
         if (!estado.manifiestos.has(k)) return error('El manifiesto no existe');
-        if (estado.cumplidos.has(`CM|${k}`)) return error('El manifiesto está cumplido');
+        if (estado.cumplidos.has(`CM|${k}`) || estado.manifiestos.get(k).remesas.some(x => estado.cumplidos.has(`CR|${nit}|${x}`))) return error('Error ANM030: El Manifiesto de Carga registrado no puede ser anulado debido a que ya fue cumplido o porque alguna de las Remesas Terrestres de Carga asociadas ya fue cumplida.');
         estado.manifiestos.delete(k); anular(`M|${k}`, { ...v, ingresoid: radicado + 1 });
         return ok();
       }
@@ -127,8 +134,38 @@ export function crearSimulador() {
         estado.facturas.add(`${nit}|${cufe}`);
         return ok();
       }
-      case 28: estado.cumplidos.delete(`CR|${nit}|${v.CONSECUTIVOREMESA}`); return ok();
-      case 29: estado.cumplidos.delete(`CM|${nit}|${v.NUMMANIFIESTOCARGA}`); return ok();
+      // Reglas de la Resolución 20263040016075 de 2026 (6.1.2 y 6.1.3): ni facturada ni con el manifiesto cumplido
+      case 28: {
+        const k = `CR|${nit}|${v.CONSECUTIVOREMESA}`;
+        if (!estado.cumplidos.has(k)) return error('Error ACR070: El Consecutivo de Remesa no ha sido Cumplido');
+        if (/\d/.test(estado.datosCumplido.get(k)?.FACTURAELECTRONICA || '')) return error('La remesa está facturada');
+        for (const [km, m] of estado.manifiestos) if (m.remesas.includes(v.CONSECUTIVOREMESA) && estado.cumplidos.has(`CM|${km}`)) return error('El manifiesto de la remesa está cumplido');
+        estado.cumplidos.delete(k); return ok();
+      }
+      case 29: {
+        const k = `CM|${nit}|${v.NUMMANIFIESTOCARGA}`;
+        if (!estado.cumplidos.has(k)) return error('Error ACM070: El Manifiesto de Carga no ha sido Cumplido');
+        estado.cumplidos.delete(k); return ok();
+      }
+      // Corregir remesa: códigos 1 (cita de cargue), 2 (cita de descargue) y 3 (sede de descargue) de la guía de monitoreo de flota
+      case 38: {
+        const k = `${nit}|${v.CONSECUTIVOREMESA}`; const x = estado.remesas.get(k);
+        if (!x) return error('La remesa no existe');
+        if (estado.cumplidos.has(`CR|${k}`)) return error('La remesa ya está cumplida');
+        if (![...estado.manifiestos.values()].some(m => m.remesas.includes(v.CONSECUTIVOREMESA))) return error('La remesa debe pertenecer a un manifiesto de carga');
+        if (['1', '2'].includes(v.CODIGOCAMBIO)) {
+          const lado = v.CODIGOCAMBIO === '1' ? 'CARGUE' : 'DESCARGUE'; const f = v[`FECHACITAPACTADA${lado}NUEVO`]; const h = v[`HORACITAPACTADA${lado}NUEVO`];
+          if (!f || !h || !['1', '2'].includes(v.MOTIVOCAMBIO)) return error('Faltan la cita nueva o el motivo del cambio');
+          const falta = new Date(`${f.split('/').reverse().join('-')}T${h}:00-05:00`) - Date.now();
+          if (falta <= 3600000) return error('La nueva cita debe ser futura y mayor a 1 hora');
+          if (lado === 'DESCARGUE' && falta > 86400000) return error('La nueva cita de descargue debe ser máximo a 24 horas');
+          x[`FECHACITAPACTADA${lado}`] = f; x[lado === 'CARGUE' ? 'HORACITAPACTADACARGUE' : 'HORACITAPACTADADESCARGUEREMESA'] = h;
+        } else if (v.CODIGOCAMBIO === '3') {
+          if (!v.CODTIPOIDDESTINATARIONUEVO || !v.NUMIDDESTINATARIONUEVO || !v.CODSEDEDESTINATARIONUEVO) return error('Faltan los datos de la sede nueva');
+          Object.assign(x, { CODTIPOIDDESTINATARIO: v.CODTIPOIDDESTINATARIONUEVO, NUMIDDESTINATARIO: v.NUMIDDESTINATARIONUEVO, CODSEDEDESTINATARIO: v.CODSEDEDESTINATARIONUEVO });
+        } else return error('Código de cambio no válido');
+        return ok();
+      }
       default: return error(`Proceso ${proceso} no implementado en el simulador`);
     }
   }
@@ -138,7 +175,7 @@ export function crearSimulador() {
     for (const m of entre(xml, 'documento').matchAll(/<([A-Z0-9_]+)>'?([\s\S]*?)'?<\/\1>/g)) filtros[m[1]] = m[2];
     const campos = desescapar(entre(xml, 'variables')).split(',').map(s => s.trim()).filter(Boolean);
     const maestros = (pref) => [...estado.maestros.entries()].filter(([k]) => k.startsWith(pref)).map(([, x]) => ({ ...x, MUNICIPIORNDC: x.CODMUNICIPIORNDC }));
-    const fuente = proceso === 3 ? [...estado.remesas.values()] : proceso === 4 ? [...estado.manifiestos.values()]
+    const fuente = proceso === 3 ? [...estado.remesas.values()].map(x => ({ ...x, ESTADO: estado.cumplidos.has(`CR|${x.NUMNITEMPRESATRANSPORTE}|${x.CONSECUTIVOREMESA}`) ? 'CE' : 'AC' })) : proceso === 4 ? [...estado.manifiestos.values()]
       : proceso === 11 ? maestros('T|') : proceso === 12 ? maestros('V|')
       : proceso === 5 ? vigentes('CR|') : proceso === 6 ? vigentes('CM|') : proceso === 9 ? anulaciones('R|') : proceso === 32 ? anulaciones('M|') : [];
     const rango = entre(xml, 'documentorango'); const ini = entre(rango, 'iniFECHAING').replace(/'/g, ''); const fin = entre(rango, 'finFECHAING').replace(/'/g, '');

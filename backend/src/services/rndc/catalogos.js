@@ -48,6 +48,7 @@ export const PROCESOS = {
   28: 'Anular cumplido de remesa',
   29: 'Anular cumplido de manifiesto',
   32: 'Anular manifiesto',
+  38: 'Corregir remesa',
   43: 'Remesas del manifiesto',
   45: 'Cumplido inicial de remesa',
   54: 'Anular cumplido inicial de remesa',
@@ -79,8 +80,14 @@ export const MOTIVO_ANULACION_MANIFIESTO = {
   D: 'Error de digitación', S: 'Cancelación del servicio', R: 'Cambio en las remesas', T: 'Cambio de tarifa o valores',
   G: 'Cambio de destino por el generador', C: 'Cambio de conductor', V: 'Cambio de vehículo',
 };
-// Motivos que el RNDC acepta como "reemplazo de manifiesto" (no cuentan en el tope del 6 % mensual).
+// Motivos que el RNDC acepta como "reemplazo de manifiesto" (no cuentan en el tope mensual de anulaciones).
 export const MOTIVOS_REEMPLAZO = ['R', 'T', 'G', 'C', 'V'];
 export const MOTIVO_ANULACION_CUMPLIDO = { D: 'Error de digitación', O: 'Otros' };
+// Tope de manifiestos anulados según los expedidos en el mes del manifiesto (Resolución 20263040016075 de 2026, tabla 2)
+export const topeAnulaciones = (expedidos) => (expedidos > 2000 ? 10 : expedidos >= 500 ? 20 : 30);
+
+// Corregir remesa (38). Guía de monitoreo de flota, num. 7.2. El cambio de generador queda por fuera: la guía lo trae con dos códigos (4 y 5).
+export const CAMBIO_REMESA = { citaCargue: '1', citaDescargue: '2', sedeDescargue: '3' };
+export const MOTIVO_CAMBIO_CITA = { 1: 'Incumplimiento del generador de carga', 2: 'Incumplimiento del titular del manifiesto' };
 
 export const RESPONSABLE_PAGO = { E: 'Empresa de transporte', R: 'Remitente', D: 'Destinatario' };

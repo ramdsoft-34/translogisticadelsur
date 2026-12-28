@@ -53,8 +53,9 @@ Este documento resume lo que se verificó en la documentación oficial del Minis
 | Placa en el RNA (consulta tipo 6) | 48 | Manifiestos → «Expedir»: validación previa. Solo lectura. |
 | Anular remesa | 9 | Por enviar → «Anular remesa». El RNDC solo lo permite dentro de la primera hora y si la remesa no tiene manifiesto vigente. |
 | Anular manifiesto | 32 | Manifestados → «Anular». Los motivos R, T, G, C y V quedan marcados como reemplazo. |
-| Anular cumplido de remesa | 28 | Cumplidos → «Anular cumplido». |
-| Anular cumplido de manifiesto | 29 | Cumplidos → «Anular cumplido». |
+| Anular cumplido de remesa | 28 | Manifestados y Cumplidos → asistente de anulación. |
+| Anular cumplido de manifiesto | 29 | Manifestados y Cumplidos → asistente de anulación. |
+| Corregir remesa | 38 | Manifestados → «Corregir remesa». Cita de cargue, cita de descargue y sede de descargue del mismo municipio. |
 | Consultas tipo 2 y 3 | 11, 12, 3, 4, 5, 6 | Consultas RNDC. Permite filtros y rango de fechas. |
 
 **Validación previa al envío.** Las variables se validan contra el **diccionario de datos oficial** (`backend/src/services/rndc/diccionario.js`, generado del capítulo 12): obligatorios, tamaño máximo, formato numérico y fechas `dd/mm/aaaa`. Si falta algo, la plataforma no envía nada y muestra la lista de faltantes.
@@ -114,6 +115,34 @@ En **Manifiestos**, botón «Cupo RNDC» que abre un panel (permisos `rndc.opera
 - Cuenta solo los manifiestos que están en la plataforma.
 - **No es el error MAN025.** Ese mide las remesas **ya cumplidas** sin el flete de la factura electrónica registrado en el RNDC (proceso 86),
   también con tope del 20 %. El semáforo no lo anticipa.
+
+## Corregir la remesa (proceso 38)
+
+`services/rndc/correccionRemesa.js`. Fuente: guía de monitoreo de flota del Ministerio (19/11/2025, num. 7.2). Permiso `rndc.operar`.
+
+| Código | Cambio | Condiciones |
+|---|---|---|
+| 1 | Cita de cargue | A más de 1 hora de ahora. Pide quién incumplió: generador (los tiempos cuentan desde la cita original) o titular (desde la nueva). |
+| 2 | Cita de descargue | Igual, y máximo a 24 horas. |
+| 3 | Sede de descargue | Sede registrada en el mismo municipio. |
+
+- La remesa debe estar en un manifiesto vigente, sin cumplido y sin factura. Antes de enviar se consulta la remesa en el RNDC; sin respuesta no se envía.
+- El viaje cambia solo si el RNDC acepta. Los cambios quedan en `viaje.correccionesRemesa` y mandan sobre lo enviado al expedir (PDF, propuesta del cumplido).
+- Cantidad, peso, unidad, naturaleza, producto, sede de cargue u otro municipio no se pueden corregir: la ventana lo explica y abre el asistente de anulación.
+- El cambio de generador queda por fuera: la guía lo trae con el código 4 en la lista y el 5 en el ejemplo. Se hace en el portal.
+
+## Anulación guiada (29 → 28 → 32 → 9)
+
+`services/rndc/anulacion.js`. Orden de la Resolución 20263040016075 de 2026, num. 6.1. Tres alcances: reversar solo el cumplido, anular hasta el manifiesto y anular todo.
+
+- Primero consulta los cuatro documentos en el RNDC y muestra los pasos. Solo se envían los que siguen vigentes. Sin respuesta no se anula nada.
+- Con factura electrónica registrada se bloquea: primero se anula la factura (proceso 96, en el portal).
+- Cada paso aceptado se guarda de una vez. Si uno falla, se detiene; «Continuar» consulta otra vez y sigue con lo que falta.
+- Si la respuesta es dudosa (conexión cortada o error interno), se confirma con una consulta: un documento anulado deja de aparecer al consultarlo por su número.
+- La anulación suelta y por lote respetan el mismo orden y el bloqueo por factura.
+- **Reverso protegido:** `viaje.cumplidoAnulado` guarda el radicado reversado. La verificación y la tarea automática ignoran ese cumplido y los anteriores; uno nuevo sí se detecta.
+- **Tope mensual** (tabla 2 de la resolución): 30 % hasta 499 manifiestos del mes, 20 % de 500 a 2.000 y 10 % con más de 2.000. Los reemplazos no cuentan. Es un aviso, no un bloqueo.
+- Los plazos del manual v3.0 (90 días para el cumplido del manifiesto y 60 para el de la remesa) también son solo aviso.
 
 ## Cumplidos y anulaciones hechos en el portal
 
@@ -177,6 +206,7 @@ Los rechazos del RNDC quedan en Manifiestos → Historial (`TransaccionRndc`), c
 | Cumplido de manifiesto | 6 | Ídem. |
 | Anular cumplido de remesa | 28 | Primera anulación real de un cumplido. |
 | Anular cumplido de manifiesto | 29 | Ídem. |
+| Corregir remesa | 38 | Primera corrección real. Los nombres de las variables salen de la guía de monitoreo de flota: el RNDC no deja comprobarlos con consultas. |
 | Ambiente de PRUEBAS del Ministerio | — | No se ha usado: la operación pasó directo a producción. Hay que confirmar con el Ministerio qué clave aplica (ver «Requisitos de acceso»). |
 
 El simulador (`tools/rndcSimulador.js`) **no es el RNDC**: que algo pase en el simulador o en las pruebas automáticas

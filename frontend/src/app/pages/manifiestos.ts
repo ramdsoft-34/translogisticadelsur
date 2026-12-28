@@ -23,6 +23,8 @@ import { leerArchivos } from '../shared/adjuntos';
 import { RevisionRndcVista, RevisionRndc, CorreccionRndc } from '../shared/revision-rndc';
 import { ErrorWhatsapp } from '../shared/error-whatsapp';
 import { PdfLienzo, pdfEnLienzo } from '../shared/pdf-lienzo';
+import { AsistenteAnulacion, TEXTO_TOPE } from '../shared/asistente-anulacion';
+import { CorregirRemesa } from '../shared/corregir-remesa';
 import { CruceFinanciero, DiferenciaRndc, textoDiferencias } from '../shared/cruce-financiero';
 
 type Pestana = 'pendientes' | 'anulados' | 'manifestados' | 'cumplidos' | 'soporte' | 'correos' | 'historial';
@@ -50,7 +52,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
 
 @Component({
   selector: 'app-manifiestos',
-  imports: [FormsModule, Modal, Icono, Moneda, Paginador, ExpedirRndc, SelectorMunicipio, BuscarTercero, Confirmar, RevisionRndcVista, ErrorWhatsapp, PdfLienzo, CruceFinanciero, ...FORMATOS],
+  imports: [FormsModule, Modal, Icono, Moneda, Paginador, ExpedirRndc, SelectorMunicipio, BuscarTercero, Confirmar, RevisionRndcVista, ErrorWhatsapp, PdfLienzo, CruceFinanciero, AsistenteAnulacion, CorregirRemesa, ...FORMATOS],
   template: `
     <div class="pagina-cab">
       <div><h1>{{ titulo() }}</h1><p class="sutil">{{ descripcion() }}</p></div>
@@ -380,6 +382,9 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                               <app-icono nombre="buscar" [tam]="15" />{{ verificandoRndc().has(v._id) ? 'Consultando…' : 'Verificar en RNDC' }}</button>
                           }
                           @if (puedeVerCruce) { <button class="pequeno" (click)="cruceViaje.set(v._id)" title="Compara los valores del manifiesto con el pago al conductor"><app-icono nombre="dinero" [tam]="15" />Cruce de valores</button> }
+                          @if (puedeVerificarRndc && v.remesa.estado === 'aceptado' && v.cumplidoRemesa.estado !== 'aceptado') {
+                            <button class="pequeno" (click)="corregirViaje.set(v)" title="Cambia la cita de cargue, la de descargue o la sede de descargue sin anular"><app-icono nombre="editar" [tam]="15" />Corregir remesa</button>
+                          }
                           <div class="fila-acciones">
                             <button class="pequeno primario" (click)="abrirCumplido(v)">Cumplir</button>
                             <button class="pequeno peligro" (click)="abrirAnular(v)">Anular</button>
@@ -440,7 +445,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
                               <app-icono nombre="buscar" [tam]="15" />{{ verificandoRndc().has(v._id) ? 'Consultando…' : 'Verificar en RNDC' }}</button>
                           }
                           @if (puedeVerCruce) { <button class="pequeno" (click)="cruceViaje.set(v._id)" title="Compara los valores del manifiesto, del cumplido y del pago al conductor"><app-icono nombre="dinero" [tam]="15" />Cruce de valores</button> }
-                          <button class="pequeno peligro" (click)="abrirAnular(v)">Anular cumplido</button>
+                          <button class="pequeno peligro" (click)="abrirAnular(v)" title="Reversa solo el cumplido, o anula también el manifiesto y la remesa">Reversar o anular</button>
                         </div>
                       }
                     }
@@ -480,6 +485,9 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
 
     <!-- Cumplido y anulación del soporte interno -->
     <app-cruce-financiero [viaje]="cruceViaje()" (cerrar)="cruceViaje.set(null)" (leido)="listaViajes.refrescar()" />
+
+    <app-corregir-remesa [viaje]="corregirViaje()" (cerrar)="corregirViaje.set(null)" (cambiado)="actualizar()" (anular)="corregirViaje.set(null); asistenteViaje.set($event)" />
+    <app-asistente-anulacion [viaje]="asistenteViaje()" [catalogos]="catalogos()" (cerrar)="asistenteViaje.set(null)" (cambio)="actualizar()" />
 
     <app-modal titulo="Remesas sin factura en el RNDC" [abierto]="!!sinFactura()" (cerrar)="sinFactura.set(null)" [ancho]="true">
       @if (sinFactura(); as filas) {
@@ -745,7 +753,7 @@ const ESTADO_CORREO: Record<string, [string, string]> = {
             <small>Se marcará como reemplazo: al volver a enviar, el nuevo manifiesto conserva el número con un punto al final ({{ anularViaje()?.manifiesto?.numero }}.) e indica cuál reemplaza (manual RNDC 8.9.2).</small>
           }</div>
         <div class="campo"><label for="a-obs">Observaciones</label><textarea id="a-obs" name="obs" maxlength="200" [(ngModel)]="a.observaciones" required></textarea></div>
-        <div class="mensaje alerta">La anulación queda registrada en el RNDC y no se puede deshacer. El RNDC limita las anulaciones de manifiestos al 6 % mensual (sin contar reemplazos).</div>
+        <div class="mensaje alerta">La anulación queda registrada en el RNDC y no se puede deshacer. @if (a.documento !== 'remesa') { {{ textoTope }} }</div>
       </form>
       <ng-container pie>
         <button type="button" (click)="cerrarAnular()">Cancelar</button>
@@ -1641,10 +1649,7 @@ export class Manifiestos {
     const v = this.anularViaje();
     if (!v) return [];
     if (this.anularLote().length) return [['manifiesto', 'Solo los manifiestos'], ['ambos', 'Manifiestos y remesas']];
-    if (v.estado === 'cumplido') return [['cumplidoManifiesto', 'Cumplido del manifiesto'], ...(v.cumplidoRemesa?.estado === 'aceptado' ? [['cumplidoRemesa', 'Cumplido de la remesa'] as [string, string]] : [])];
-    if (v.estado === 'remesa') return [['remesa', `Remesa ${v.remesa.numero}`]];
-    return [['manifiesto', `Solo el manifiesto ${v.manifiesto.numero}`],
-      ...(v.remesa?.estado === 'aceptado' ? [['ambos', `Manifiesto ${v.manifiesto.numero} y remesa ${v.remesa.numero}`] as [string, string]] : [])];
+    return [['remesa', `Remesa ${v.remesa.numero}`]];
   }
 
   motivos(doc: string): [string, string][] {
@@ -1653,7 +1658,12 @@ export class Manifiestos {
     return Object.entries(doc === 'manifiesto' || doc === 'ambos' ? c.motivoAnulacionManifiesto : doc === 'remesa' ? c.motivoAnulacionRemesa : c.motivoAnulacionCumplido);
   }
 
+  // Manifestados y cumplidos: asistente en el orden del RNDC. Una remesa suelta y los lotes siguen en la ventana de siempre
+  readonly asistenteViaje = signal<Viaje | null>(null);
+  readonly corregirViaje = signal<Viaje | null>(null);
+  readonly textoTope = TEXTO_TOPE;
   abrirAnular(v: Viaje) {
+    if (!this.anularLote().length && ['manifestado', 'cumplido'].includes(v.estado)) { this.asistenteViaje.set(v); return; }
     this.anularViaje.set(v);
     this.anulacion.set({ documento: this.documentosAnulables()[0]?.[0] || 'manifiesto', motivo: '', motivoRemesa: '', observaciones: '' });
   }
