@@ -49,6 +49,7 @@ const pdfSolo = (t) => /\bpdf\b|\ben el chat\b|\benviame\b|\bmandame\b/.test(t);
 
 const n = (x) => (x === 1 ? '1 viaje' : `${x} viajes`);
 const NO_HAY = 'No encontré viajes con esos datos. Revisa el nombre, el número o la fecha y lo busco de nuevo.';
+const NINGUNO = { por_enviar: 'No hay viajes por enviar al RNDC', soporte_por_aprobar: 'No hay soportes internos por aprobar' };
 function decir(r, uno, varios) {
   if (r.sinPermiso) return `Tu usuario no tiene permiso para ${r.sinPermiso}. Pídeselo al administrador de tu empresa.`;
   if (r.falla) return '';
@@ -92,7 +93,7 @@ export async function resolver({ c, pregunta, personas = [], anteriores = [], ul
   const docs = e.estado !== 'por_enviar' && (e.pdf || (!!e.documento && !!e.args.documento));   // lo que falta por enviar todavía no tiene PDF
   if (e.estado && e.nombraViajes && !(e.estado === 'soporte_interno' && e.identifica)) args.estado = e.estado;
   const r = await correr(docs && !args.estado ? 'obtener_documentos_viaje' : 'buscar_operaciones', { ...args, ...(docs ? { tipo: e.documento || 'todos' } : {}) }, c);
-  if (r.total === 0) return listo(r, NO_HAY);
+  if (r.total === 0) return listo(r, !e.identifica && NINGUNO[args.estado] ? `${NINGUNO[args.estado]}${e.fecha ? ' en esa fecha' : ''}.` : NO_HAY);
   const con = (r.tarjeta?.filas || []).some((f) => f.pdfs.length);
   return listo(r, decir(r, (x) => (docs ? (con ? 'Aquí lo tienes:' : `Encontré el viaje ${x.tarjeta.filas[0].numero}, pero ese documento todavía no está expedido.`) : 'Lo encontré:'), (x) => `Encontré ${n(x.total)}${x.total > x.tarjeta.filas.length ? `. Estos son los ${x.tarjeta.filas.length} más recientes` : ''}:`));
 }

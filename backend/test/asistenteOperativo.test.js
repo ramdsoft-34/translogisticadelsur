@@ -109,6 +109,7 @@ test('Las tres frases del usuario funcionan aunque Gemini no esté disponible o 
 test('Cada empresa ve solo lo suyo, aunque pregunte por lo de otra', async () => {
   env.asistente.activo = false;
   assert.deepEqual((await preguntar(s.ajeno, 'viaje 2806')).body.tarjetas[0].filas.map((f) => [f.manifiesto.numero, f.cliente]), [['M777777', 'CORBETA AJENA']]);
+  assert.equal((await preguntar(s.ajeno, 'qué manifiestos faltan por enviar')).body.respuesta, 'No hay viajes por enviar al RNDC.');
   assert.equal((await preguntar(s.ajeno, 'dame el manifiesto M10063997')).body.tarjetas, undefined);
   assert.equal((await preguntar(s.ajeno, 'dónde está el camión SRX282')).body.tarjetas, undefined);
   env.asistente.activo = true; guion = [llamar('buscar_operaciones', { conductor: 'rober araujo', empresa: String(A._id) }), decir('x')];
