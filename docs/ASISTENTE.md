@@ -53,7 +53,7 @@ Están en `backend/src/services/asistenteHerramientas.js`. El modelo solo pide; 
 
 La acción es de un solo uso, vence a los 10 minutos y solo la confirma la persona a la que se le propuso. Si el viaje cambió desde que se preparó, no se envía. Al RNDC se envía con la contraseña guardada de la empresa; sin ella, se envía desde Manifiestos. Los soportes internos no van al RNDC: se aprueban y salen por WhatsApp y correo. En la auditoría queda `asistente_confirmar`, y el envío mismo lleva `origen: Asistente`.
 
-La app del celular no manda `tarjetas: true`: recibe las respuestas en texto y no se le ofrecen las herramientas de envío.
+La app SurTrack muestra las mismas tarjetas y confirmaciones desde la 3.10.0. Las versiones anteriores no mandan `tarjetas: true`: reciben las respuestas en texto y no se les ofrecen las herramientas de envío.
 
 ## Seguridad
 

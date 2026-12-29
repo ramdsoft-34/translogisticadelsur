@@ -53,7 +53,7 @@ const mensaje = z.object({
 });
 r.post('/mensaje', limite, async (req, res) => {
   if (req.body?.respuesta === undefined) {
-    // `tarjetas`: la página sabe mostrar resultados y confirmaciones. La app del celular no lo envía y recibe solo texto
+    // `tarjetas`: la página sabe mostrar resultados y confirmaciones. La app SurTrack lo envía desde la 3.10.0; las versiones anteriores reciben solo texto
     const { pregunta, tarjetas } = mensaje.pick({ pregunta: true }).extend({ tarjetas: z.boolean().default(false) }).parse(req.body);
     const lista = await conversacion(req, MEMORIA, new Date(Date.now() - SESION_MS)); const ver = await tarjetasDe(req, lista);
     const memoria = lista.map((a) => ({ pregunta: a.detalle?.pregunta || '', respuesta: a.detalle?.respuesta || '', tarjetas: ver.get(a) }));
