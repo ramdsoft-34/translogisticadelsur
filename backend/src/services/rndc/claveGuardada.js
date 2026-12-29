@@ -109,3 +109,15 @@ export const invalidar = (empresaId) => SecretoRndc.updateOne({ empresa: empresa
 
 // ¿La empresa tiene contraseña registrada (aunque el RNDC la haya rechazado)?
 export const registrada = async (empresaId) => !!(await SecretoRndc.exists({ empresa: empresaId }));
+
+// Rechazo de la contraseña por el RNDC: solo se miran los mensajes de error y de respuesta (no el resto: p. ej. el XML enviado
+// lleva <password>*****</password>)
+export const RECHAZO_CLAVE = /usuario o (la )?contrase|contrase[ñn]a (no |inv|incorrect)|password (no |inv|incorrect)|autentic|usuario (no |inv)/i;
+export function mensajesDeError(cuerpo, salida = [], hondo = 0) {
+  if (!cuerpo || typeof cuerpo !== 'object' || hondo > 6 || salida.length > 200) return salida;
+  for (const [k, v] of Object.entries(cuerpo)) {
+    if (typeof v === 'string' && /^(error|mensaje|motivo)$/i.test(k)) salida.push(v);
+    else if (v && typeof v === 'object' && !/^(solicitud|respuesta|xml)$/i.test(k)) mensajesDeError(v, salida, hondo + 1);
+  }
+  return salida;
+}

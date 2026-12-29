@@ -22,8 +22,10 @@ import { programarEnvios, enviarPendientes } from '../services/correo.js';
 import { prepararEnvio as prepararWhatsapp } from '../services/whatsappBusiness.js';
 import { estadoLimitador } from '../services/rndc/limitador.js';
 import { guardarConfirmacion, validarViaje } from '../services/rndc/rna.js';
-import { verificarViaje, verificarConsecutivos, verificacionVigente } from '../services/rndc/verificacion.js';
+import { verificarViaje, verificarConsecutivos } from '../services/rndc/verificacion.js';
 import * as claveRndc from '../services/rndc/claveGuardada.js';
+import { RECHAZO_CLAVE, mensajesDeError } from '../services/rndc/claveGuardada.js';
+import { expedirLote } from '../services/rndc/expedicion.js';
 import * as anulacion from '../services/rndc/anulacion.js';
 import { corregirRemesa, datosCorreccion } from '../services/rndc/correccionRemesa.js';
 import * as sinc from '../services/rndc/sincronizacion.js';
@@ -46,16 +48,6 @@ r.use(autenticar, soloEmpresa);
 // ── Contraseña del RNDC guardada ──
 // La interfaz envía el marcador CLAVE_GUARDADA en lugar de la contraseña: aquí se cambia por la guardada
 // (descifrada solo en memoria). Si el RNDC la rechaza, queda marcada como inválida y se deja de usar.
-const RECHAZO_CLAVE = /usuario o (la )?contrase|contrase[ñn]a (no |inv|incorrect)|password (no |inv|incorrect)|autentic|usuario (no |inv)/i;
-// Solo los mensajes de error y de respuesta del RNDC (no el resto: p. ej. el XML enviado lleva <password>*****</password>)
-function mensajesDeError(cuerpo, salida = [], hondo = 0) {
-  if (!cuerpo || typeof cuerpo !== 'object' || hondo > 6 || salida.length > 200) return salida;
-  for (const [k, v] of Object.entries(cuerpo)) {
-    if (typeof v === 'string' && /^(error|mensaje|motivo)$/i.test(k)) salida.push(v);
-    else if (v && typeof v === 'object' && !/^(solicitud|respuesta|xml)$/i.test(k)) mensajesDeError(v, salida, hondo + 1);
-  }
-  return salida;
-}
 r.use(async (req, res, next) => {
   if (req.path === '/clave-guardada') return next();
   // Con la contraseña registrada en la empresa, solo el administrador puede escribir otra a mano
@@ -570,33 +562,7 @@ r.post('/viajes/:id/despachar', operar, async (req, res) => {
 // Despacho de varios viajes seguidos (como el envío por lote de la plantilla).
 r.post('/despachar-lote', operar, async (req, res) => {
   const { clave: c, viajes } = z.object({ clave, viajes: z.array(z.string()).min(1).max(50) }).parse(req.body);
-  const resultados = [];
-  for (const id of viajes) {
-    try {
-      // Antes de enviar se verifica contra el RNDC lo que no se haya verificado en los últimos días
-      const v0 = await Viaje.findOne(deEmpresa(req, { _id: id })).select('verificadoRndc').lean();
-      if (v0 && !verificacionVigente(v0)) {
-        const ver = await verificarViaje(req.empresaId, id, c, req.usuario._id);
-        if (ver.bloqueantes.length) { resultados.push({ viaje: id, error: 'Verificación con el RNDC', detalles: ver.bloqueantes }); continue; }
-      }
-      const r1 = await op.despachar(req.empresaId, id, c, req.usuario._id);
-      resultados.push({ viaje: id, ...r1 });
-    } catch (e) {
-      resultados.push({ viaje: id, error: e.message, detalles: e.detalles });
-      if (e.status === 403) break;     // ambiente bloqueado: no tiene sentido seguir
-    }
-  }
-  await auditar(req, 'rndc_despachar_lote', { detalle: { viajes: viajes.length, sinRespuestaRna: resultados.filter(x => x.sinRna).map(x => x.viaje),
-    confirmados: resultados.filter(x => x.papelesConfirmados || x.omisionesConfirmadas).map(x => x.viaje) } });
-  // Correos del lote: quedan por aprobar en «Manifestados» (un solo correo por cliente al aprobarlos)
-  const aceptados = resultados.filter(x => x.manifiesto?.estado === 'aceptado').map(x => x.viaje);
-  (async () => {
-    for (const id of aceptados) {
-      await programarEnvios(req.empresaId, id, { origen: 'automatico', usuario: req.usuario._id }).catch(() => {});
-      await prepararWhatsapp(req.empresaId, id, { usuario: req.usuario._id }).catch(() => {});
-    }
-  })().catch(e => console.error('Correos del lote:', e.message));
-  res.json(resultados);
+  res.json(await expedirLote(req, viajes, c));
 });
 
 const fechaHora = z.object({ fecha: z.string().optional().transform(v => (v ? parseFecha(v) : null)), hora: z.string().regex(/^(\d{1,2}:\d{2})?$/).optional().default('') }).optional();

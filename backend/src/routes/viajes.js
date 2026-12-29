@@ -9,6 +9,7 @@ import { autenticar, permitir, soloEmpresa, deEmpresa, ErrorHttp } from '../midd
 import { P, tienePermiso } from '../config/permisos.js';
 import { auditar, cambios } from '../services/auditoria.js';
 import { filtroPlazo } from '../services/alertasRndc.js';
+import { ANULADO_RNDC, LISTOS_PARA_MANIFIESTO } from '../services/viajesEstado.js';
 import { mensajesPorCliente, PLANTILLA_BASE, MARCADORES } from '../services/whatsapp.js';
 import { asegurarMesAbierto } from '../services/gestion/cierre.js';
 import { exigirDocumentosVigentes, registrarAutorizacion } from '../services/gestion/documentos.js';
@@ -115,10 +116,6 @@ async function validarReferencias(req, d) {
   if (malos.length) throw new ErrorHttp(400, `Datos que no pertenecen a su empresa: ${malos.join(', ')}`);
 }
 
-// «Por enviar» en Manifiestos: solo lo ya reportado por WhatsApp. También lo creado desde Manifiestos
-// y lo que ya tiene la remesa aceptada, que no se puede dejar sin terminar.
-const LISTOS_PARA_MANIFIESTO = [{ 'reporteWhatsapp.fecha': { $ne: null } }, { origen: 'manifiesto' }, { 'remesa.estado': 'aceptado' }];
-
 function filtroLista(req) {
   const f = deEmpresa(req);
   const desde = parseFecha(req.query.desde); const hasta = parseFecha(req.query.hasta);
@@ -136,12 +133,9 @@ function filtroLista(req) {
   // Estado del soporte interno: vigente (sin cumplir), cumplido o anulado
   if (['vigente', 'cumplido', 'anulado'].includes(req.query.soporteEstado)) f['soporteInterno.estado'] = req.query.soporteEstado === 'vigente' ? { $in: ['', null] } : req.query.soporteEstado;
   // Con remesa o manifiesto anulados en el RNDC: fuera de «Por enviar» (anulados=0) o solo ellos (anulados=1)
-  const anulado = [{ 'remesa.estado': 'anulado' }, { 'manifiesto.estado': 'anulado' },
-    { 'anuladoBase.remesa': { $nin: ['', null] }, 'remesa.estado': { $ne: 'aceptado' } },
-    { 'anuladoBase.manifiesto': { $nin: ['', null] }, 'manifiesto.estado': { $ne: 'aceptado' } }];
   if (req.query.reportados === '1') (f.$and ||= []).push({ $or: LISTOS_PARA_MANIFIESTO });
-  if (req.query.anulados === '0') f.$nor = anulado;
-  if (req.query.anulados === '1') (f.$and ||= []).push({ $or: anulado });
+  if (req.query.anulados === '0') f.$nor = ANULADO_RNDC;
+  if (req.query.anulados === '1') (f.$and ||= []).push({ $or: ANULADO_RNDC });
   // Semáforo del RNDC: manifiestos sin cumplir vencidos (más de 5 días hábiles) o por vencer (días 4 y 5)
   const plazo = filtroPlazo(req.query.plazoRndc);
   if (plazo) (f.$and ||= []).push(plazo);

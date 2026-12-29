@@ -275,3 +275,46 @@ describe('Asistente con Gemini', () => {
     expect(mal).toEqual([]);
   });
 });
+
+describe('Asistente operativo: tarjetas y confirmaciones', () => {
+  const fila = { id: 'v1', numero: 2806, fecha: '28/12/2026', estado: 'Cumplido', tono: 'ok', nota: '', soporte: false, mc: '', manifiesto: { numero: 'M10063997', radicado: '129', estado: 'aceptado' }, remesa: null, placa: 'SVC614', conductor: 'ROBER ARAUJO', cliente: 'CORBETA', destino: 'LA CRUZ',
+    flete: 900000, anticipo: 100000, whatsapp: ['Leído', 'ok'], whatsappCliente: null, correo: null, gps: false, pdfs: [{ tipo: 'manifiesto', texto: 'Manifiesto', url: '/reportes/manifiesto/v1', nombre: 'Manifiesto_M10063997' }] };
+  const accion = { tipo: 'accion', id: 'a1', accion: 'expedir', titulo: 'Enviar al RNDC el viaje 2810', texto: '', estado: 'pendiente', vence: new Date(Date.now() + 600000).toISOString(), listos: 1, resultado: null,
+    filas: [{ id: 'v2', numero: 2810, placa: 'SRX282', conductor: 'ANA', cliente: 'CORBETA', destino: 'TUMACO', flete: 1500000, anticipo: 0, impide: '', avisos: [{ titulo: 'SOAT vence pronto', detalle: 'Revise.' }] }] };
+  const conTarjetas = (tarjetas: any[]) => {
+    (globalThis as any).matchMedia ??= () => ({ matches: false });
+    const m = montar('admin'); const antes = m.api.post; const llamadas: string[] = [];
+    m.api.post = async (u: string, b: any) => { llamadas.push(u); if (u.endsWith('/mensaje') && b.respuesta === undefined) { expect(b.tarjetas).toBe(true); return { ia: true, guardado: true, respuesta: 'Aquí lo tienes:', tarjetas }; }
+      if (u.endsWith('/confirmar')) return { ...accion, estado: 'ejecutando' }; if (u.endsWith('/cancelar')) return { ...accion, estado: 'cancelada' }; return antes(u, b); };
+    const f = TestBed.createComponent(AsistenteChatComponent); m.srv.abierto.set(true); return { ...m, f, llamadas, el: f.nativeElement as HTMLElement };
+  };
+  const boton = (el: HTMLElement, t: string) => [...el.querySelectorAll('button')].find(b => b.textContent!.includes(t))!;
+
+  it('muestra el viaje real y descarga el PDF desde el chat', async () => {
+    const { srv, f, el, api } = conTarjetas([{ tipo: 'documentos', titulo: '', total: 1, filas: [fila] }]); const bajadas: any[] = []; api.descargar = async (...a: any[]) => { bajadas.push(a); };
+    await srv.preguntar('quiero el manifiesto de rober araujo del 28 de diciembre'); f.detectChanges();
+    for (const x of ['2806', 'SVC614', 'ROBER ARAUJO', 'M10063997', 'LA CRUZ', 'Cumplido', 'Leído']) expect(el.querySelector('app-asistente-tarjeta')!.textContent).toContain(x);
+    boton(el, 'Manifiesto').click(); await f.whenStable(); expect(bajadas).toEqual([['/reportes/manifiesto/v1', undefined, 'Manifiesto_M10063997.pdf']]);
+  });
+
+  it('no envía nada hasta pulsar «Confirmar y enviar ahora», y muestra el resultado', async () => {
+    const { srv, f, el, llamadas, api } = conTarjetas([accion]); await srv.preguntar('expide el viaje 2810'); f.detectChanges();
+    expect(el.textContent).toContain('SOAT vence pronto'); expect(boton(el, 'Cancelar')).toBeTruthy(); expect(llamadas).toEqual(['/asistente/mensaje']);
+    api.get = async () => ({ ...accion, estado: 'lista', resultado: { texto: 'El RNDC aceptó la remesa y el manifiesto.', filas: [{ id: 'v2', numero: 2810, ok: true, texto: 'Manifiesto M1 aceptado', radicado: '99' }] } });
+    boton(el, 'Confirmar y enviar ahora').click(); boton(el, 'Confirmar y enviar ahora').click(); await new Promise(r => setTimeout(r)); f.detectChanges();
+    expect(llamadas.filter(u => u.endsWith('/confirmar')).length).toBe(1); expect(el.textContent).toContain('Enviando al RNDC'); expect(boton(el, 'Confirmar y enviar')).toBeUndefined();
+    await new Promise(r => setTimeout(r, 2100)); f.detectChanges(); expect(el.textContent).toContain('El RNDC aceptó'); expect(el.textContent).toContain('Radicado 99');
+  });
+
+  it('cancelada, vencida o imposible: no hay botón para enviar', async () => {
+    const { srv, f, el } = conTarjetas([accion]); await srv.preguntar('expide el viaje 2810'); f.detectChanges(); boton(el, 'Cancelar').click(); await new Promise(r => setTimeout(r)); f.detectChanges();
+    expect(el.textContent).toContain('No se envió nada'); expect(boton(el, 'Confirmar y enviar')).toBeUndefined();
+    for (const x of [{ ...accion, vence: new Date(Date.now() - 1).toISOString() }, { ...accion, id: '', estado: 'imposible', filas: [{ ...accion.filas[0], impide: 'Ya tiene manifiesto' }] }]) {
+      TestBed.resetTestingModule(); const c = conTarjetas([x]); await c.srv.preguntar('expide el viaje 2810'); c.f.detectChanges(); expect(boton(c.el, 'Confirmar y enviar')).toBeUndefined();
+    }
+  });
+
+  it('las consultas de viajes concretos van al servidor y no a las cifras locales', () => {
+    for (const q of ['muéstrame los manifiestos sin enviar de ayer', 'manifiestos pendientes de enviar', 'qué soportes internos hay pendientes de aprobar', 'el manifiesto pendiente de la placa SRX282', 'manifiestos pendientes del 28 de diciembre']) expect(vivoDe(quitarSaludo(q).resto), q).toBeNull();
+  });
+});

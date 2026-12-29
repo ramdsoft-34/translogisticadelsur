@@ -47,7 +47,9 @@ import { Api } from '../core/api.service';
 
       <h2 id="asistente">Asistente de ayuda</h2>
       <p>El asistente responde dudas sobre el uso de la plataforma. Algunas respuestas las escribe una inteligencia artificial (Gemini, de Google) y pueden tener errores.
-        Antes de enviar una pregunta a ese servicio, la plataforma reemplaza por marcas los correos, las placas y los números que reconoce; aun así, no se deben escribir contraseñas ni datos personales.
+        Antes de enviar una pregunta a ese servicio, la plataforma reemplaza por marcas los correos, las placas y los números que reconoce; aun así, no se deben escribir contraseñas ni datos personales que no hagan falta.
+        El asistente también puede consultar viajes, documentos, vehículos y conductores de la empresa, siempre con los permisos de quien pregunta. Esa consulta la hace la plataforma: a la inteligencia artificial solo le llega un resumen,
+        en el que los nombres de personas y clientes, los documentos, los teléfonos y las placas van reemplazados por marcas. Ningún documento se envía desde el asistente sin que la persona lo confirme en pantalla.
         La conversación queda guardada en el registro de la empresa. En la aplicación Sur Track se puede reportar una respuesta equivocada o inapropiada.</p>
 
       <h2 id="app-sur-track">Aplicación móvil Sur Track</h2>

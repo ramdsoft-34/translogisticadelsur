@@ -53,9 +53,12 @@ export function charlaDe(resto: string, saludo: string): Charla | null {
 const PIDE_PASOS = /\b(como|donde|para) (?!(va|van|vamos|voy|vas|esta|estan|estamos|anda|andan|andamos|sigue|siguen)\b)|^(cumplir|anular|expedir|enviar|corregir|registrar|facturar|hacer|crear|exportar|descargar)\b/;
 const GENERAL = /^(y |oye |dime |muestrame )*(como (vamos|estamos|andamos|voy|va todo|va eso|va (la |mi |el |nuestra )?(operacion|dia|cosa|empresa|trabajo|rndc)|van las cosas|esta (la |mi )?(operacion|empresa|rndc))|(el |un |dame (el |un )?)?(resumen|estado|informe)( (general|rapido|actual))?( (de|del) (hoy|dia|rndc|la operacion|mi operacion))?|(que |hay |tengo )*(alertas|pendientes?)( (hay|tengo))?( (del rndc|de hoy))?|que (tengo|hay|tenemos) (pendiente|por hacer|para hoy))( (hoy|ahora|en el rndc|con el rndc|en este momento))*$/;
 
+// Una fecha, un número o «por enviar»: lo busca el servidor entre los viajes reales
+const ES_CONSULTA = /\b(por|sin|de|falta|faltan) (enviar|expedir|aprobar)\b|\b(ayer|anteayer|antier|placa|conductor|soportes?)\b|\d{4,}|\b\d{1,2} de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b|\b(del?|para|este|esta) (hoy|semana|mes)\b/;
 export function vivoDe(resto: string): Vivo | null {
   if (!resto || PIDE_PASOS.test(resto)) return null;
   if (GENERAL.test(resto)) return 'general';
+  if (ES_CONSULTA.test(resto)) return null;   // pide unos viajes concretos, no la cuenta general
   if (/\bcupos?\b/.test(resto) && !/credito|vehiculo|tarjeta/.test(resto) || /\b(regla|limite|barra) del (20|veinte)\b|semaforo|porcentaje (del )?rndc/.test(resto)) return 'cupo';
   if (/\bman ?0?25\b/.test(resto) || (/\b(remesas?|manifiestos?|viajes?|cumplid[oa]s?)\b/.test(resto) && /\b(sin |faltan? (la |por )?|pendientes? (de|por) )(factura|facturas|facturar)\b/.test(resto))) return 'sinFactura';
   if (/\bmanifiestos?\b/.test(resto) && /\b(vencid\w*|atrasad\w*|pendientes?|por vencer(se)?|sin cumplir|por cumplir|se me vencen?|se vencen?)\b/.test(resto)
@@ -136,9 +139,9 @@ export const FRASES = {
     () => 'Gracias por decírmelo. Dime en qué pantalla estás o qué quieres lograr, o elige una de estas:',
   ],
   capacidades: [
-    (n: string) => `¡Claro${conNombre(n)}! Soy tu asistente de Translogística del Sur y conozco paso a paso los procesos de la plataforma. Con esto te puedo ayudar hoy; toca un área o escríbeme lo que necesitas:`,
-    (n: string) => `Con gusto te cuento${conNombre(n)}. Soy el asistente de Translogística del Sur: me dices qué necesitas y te explico dónde está y cómo se hace. Estas son las áreas en las que te puedo guiar:`,
-    () => 'Soy tu asistente de Translogística del Sur. Me sé el paso a paso de la plataforma y te acompaño en lo que manejas tú. ¿Por dónde quieres empezar?',
+    (n: string) => `¡Claro${conNombre(n)}! Soy tu asistente de Translogística del Sur y conozco paso a paso los procesos de la plataforma. También busco viajes, placas y conductores, te doy los PDF y te preparo envíos para que los confirmes. Con esto te puedo ayudar hoy; toca un área o escríbeme lo que necesitas:`,
+    (n: string) => `Con gusto te cuento${conNombre(n)}. Soy el asistente de Translogística del Sur: me dices qué necesitas y te explico cómo se hace, o te busco el viaje, el manifiesto o la placa. Estas son las áreas en las que te puedo guiar:`,
+    () => 'Soy tu asistente de Translogística del Sur. Me sé el paso a paso de la plataforma, consulto tus viajes y documentos, y te acompaño en lo que manejas tú. ¿Por dónde quieres empezar?',
   ],
   identidad: [
     (n: string) => `Soy el asistente de Translogística del Sur${conNombre(n)}: un programa de la plataforma, no una persona, pero me sé el paso a paso de lo que haces aquí. Mira en qué te puedo ayudar:`,

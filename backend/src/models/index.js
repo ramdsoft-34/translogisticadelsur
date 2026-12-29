@@ -1080,6 +1080,24 @@ xmlFacturaRndcSchema.plugin(tenantPlugin);
 xmlFacturaRndcSchema.index({ empresa: 1, factura: 1 }, { unique: true });
 export const XmlFacturaRndc = modelo('XmlFacturaRndc', xmlFacturaRndcSchema);
 
+// ── Acciones propuestas por el asistente ──
+// Quedan pendientes hasta que la persona pulsa «Confirmar» en la tarjeta: de un solo uso, de ese usuario y con vencimiento corto.
+// Nunca se borran: son el registro de qué se propuso, quién lo confirmó y qué pasó.
+const accionAsistenteSchema = new Schema({
+  usuario: { type: Schema.Types.ObjectId, ref: 'Usuario', required: true },
+  tipo: { type: String, enum: ['expedir', 'reenviar', 'aprobar'], required: true },
+  viajes: [{ type: Schema.Types.ObjectId, ref: 'Viaje' }],
+  huellas: { type: [String], default: [] },          // datos de cada viaje al proponerla: si cambian, se pide de nuevo
+  canal: str(), para: str(),
+  tarjeta: { type: Schema.Types.Mixed, default: {} },
+  estado: { type: String, enum: ['pendiente', 'ejecutando', 'lista', 'error', 'cancelada'], default: 'pendiente' },
+  resultado: { type: Schema.Types.Mixed, default: null },
+  vence: { type: Date, required: true }, confirmadaEn: fecha, terminadaEn: fecha,
+}, { timestamps: true });
+accionAsistenteSchema.plugin(tenantPlugin);
+accionAsistenteSchema.index({ empresa: 1, usuario: 1, createdAt: -1 });
+export const AccionAsistente = modelo('AccionAsistente', accionAsistenteSchema);
+
 // Siguiente valor de un contador de la empresa (atómico). `minimo` permite
 // continuar una numeración existente (ej. último manifiesto expedido).
 export async function siguiente(empresa, clave, minimo = 0) {

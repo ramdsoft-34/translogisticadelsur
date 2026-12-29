@@ -6,10 +6,13 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { Auditoria } from '../models/index.js';
-import { autenticar, ErrorHttp } from '../middleware/auth.js';
+import { AccionAsistente, Auditoria } from '../models/index.js';
+import { autenticar, permitir, soloEmpresa, ErrorHttp } from '../middleware/auth.js';
 import { auditar, CHAT } from '../services/auditoria.js';
 import * as ia from '../services/asistenteIa.js';
+import * as acciones from '../services/asistenteAcciones.js';
+import { puedeVerTarjeta } from '../services/asistenteHerramientas.js';
+import { P } from '../config/permisos.js';
 
 const r = Router();
 r.use(autenticar);
@@ -28,10 +31,17 @@ async function conversacion(req, limite, desde) {
     .sort({ seq: -1 }).limit(limite).select('detalle createdAt').lean();
   return lista.reverse();
 }
+// Tarjetas guardadas: solo las que el rol todavía puede ver, y las de confirmación con su estado de este momento (no el de cuando se propusieron)
+async function tarjetasDe(req, lista) {
+  const ids = lista.flatMap((a) => a.detalle?.tarjetas || []).filter((t) => t.tipo === 'accion' && t.id).map((t) => t.id);
+  const vivas = new Map(ids.length ? (await AccionAsistente.find({ empresa: req.empresaId, usuario: req.usuario._id, _id: { $in: ids } }).lean()).map((x) => [String(x._id), acciones.deAccion(x)]) : []);
+  return new Map(lista.map((a) => [a, (a.detalle?.tarjetas || []).filter((t) => puedeVerTarjeta(req.usuario.rol, t)).map((t) => vivas.get(t.id) || t)]));
+}
 r.get('/historial', async (req, res) => {
-  res.json((await conversacion(req, MAXIMO)).map((a) => ({ id: a._id, fecha: a.createdAt, pregunta: a.detalle?.pregunta || '', respuesta: a.detalle?.respuesta || '',
+  const lista = await conversacion(req, MAXIMO); const ver = await tarjetasDe(req, lista);
+  res.json(lista.map((a) => ({ id: a._id, fecha: a.createdAt, pregunta: a.detalle?.pregunta || '', respuesta: a.detalle?.respuesta || '',
     entradaId: a.detalle?.entradaId || '', ruta: a.detalle?.ruta || '',
-    ...(a.detalle?.boton ? { boton: a.detalle.boton } : {}), ...(a.detalle?.sugerencias?.length ? { sugerencias: a.detalle.sugerencias } : {}) })));
+    ...(a.detalle?.boton ? { boton: a.detalle.boton } : {}), ...(a.detalle?.sugerencias?.length ? { sugerencias: a.detalle.sugerencias } : {}), ...(ver.get(a)?.length ? { tarjetas: ver.get(a) } : {}) })));
 });
 
 const mensaje = z.object({
@@ -43,20 +53,29 @@ const mensaje = z.object({
 });
 r.post('/mensaje', limite, async (req, res) => {
   if (req.body?.respuesta === undefined) {
-    const { pregunta } = mensaje.pick({ pregunta: true }).parse(req.body);
-    if (!ia.disponible()) return res.json({ ia: false });
-    const memoria = (await conversacion(req, MEMORIA, new Date(Date.now() - SESION_MS))).map((a) => ({ pregunta: a.detalle?.pregunta || '', respuesta: a.detalle?.respuesta || '' }));
-    const x = await ia.responder({ empresa: req.empresaId, rol: req.usuario.rol, pregunta, memoria });
+    // `tarjetas`: la página sabe mostrar resultados y confirmaciones. La app del celular no lo envía y recibe solo texto
+    const { pregunta, tarjetas } = mensaje.pick({ pregunta: true }).extend({ tarjetas: z.boolean().default(false) }).parse(req.body);
+    const lista = await conversacion(req, MEMORIA, new Date(Date.now() - SESION_MS)); const ver = await tarjetasDe(req, lista);
+    const memoria = lista.map((a) => ({ pregunta: a.detalle?.pregunta || '', respuesta: a.detalle?.respuesta || '', tarjetas: ver.get(a) }));
+    const x = await ia.responder({ empresa: req.empresaId, rol: req.usuario.rol, usuario: req.usuario._id, pregunta, memoria, tarjetas });
     if (!x) return res.json({ ia: false });
+    const { motor, hallo, tarjetas: salen = [], ...cuerpo } = x;
     const boton = x.rutaSugerida ? { ruta: x.rutaSugerida, texto: x.textoBoton } : undefined;
-    const g = await auditar(req, CHAT.MENSAJE, { entidad: 'Asistente', detalle: { pregunta, respuesta: x.respuesta, entradaId: '', ruta: x.rutaSugerida?.split('?')[0] || '', motor: 'gemini', boton, sugerencias: x.sugerencias } });
-    return res.json({ ia: true, guardado: !!g, ...x });
+    const g = await auditar(req, CHAT.MENSAJE, { entidad: 'Asistente', detalle: { pregunta, respuesta: x.respuesta, entradaId: '', ruta: x.rutaSugerida?.split('?')[0] || '', motor, boton, sugerencias: x.sugerencias, ...(salen.length ? { tarjetas: salen } : {}) } });
+    return res.json({ ia: true, guardado: !!g, ...cuerpo, ...(salen.length ? { tarjetas: salen } : {}) });
   }
   const detalle = mensaje.parse(req.body);
   const a = await auditar(req, CHAT.MENSAJE, { entidad: 'Asistente', detalle });
   if (!a) throw new ErrorHttp(503, 'No se pudo guardar el mensaje');
   res.status(201).json({ id: a._id, fecha: a.createdAt, ...detalle });
 });
+
+// ── Envíos propuestos por el asistente ──
+// Solo la persona a la que se le propuso, en su empresa y con permiso para enviar. Confirmar responde de una vez y la página consulta el avance.
+const enviar = [soloEmpresa, permitir(P.RNDC_OPERAR), limite];
+r.get('/accion/:id', soloEmpresa, permitir(P.RNDC_OPERAR), async (req, res) => { res.json(await acciones.consultar(req, req.params.id)); });
+r.post('/accion/:id/confirmar', ...enviar, async (req, res) => { res.json(await acciones.confirmar(req, req.params.id)); });
+r.post('/accion/:id/cancelar', ...enviar, async (req, res) => { res.json(await acciones.cancelar(req, req.params.id)); });
 
 r.post('/limpiar', limite, async (req, res) => {
   if (!await auditar(req, CHAT.LIMPIAR, { entidad: 'Asistente' })) throw new ErrorHttp(503, 'No se pudo limpiar la conversación');

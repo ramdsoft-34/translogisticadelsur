@@ -27,7 +27,7 @@ const entrar = async (email) => {
   return { get: (u) => request(app).get(`/api${u}`).set('Authorization', `Bearer ${token}`), post: (u, b = {}) => request(app).post(`/api${u}`).set('Authorization', `Bearer ${token}`).send(b) };
 };
 const preguntar = (u, pregunta) => u.post('/asistente/mensaje', { pregunta });
-const contexto = () => JSON.parse(pedidos.at(-1).cuerpo.input);
+const contexto = () => JSON.parse(pedidos.at(-1).cuerpo.input[0].content[0].text);
 
 before(async () => {
   await conectar(process.env.MONGODB_URI); await mongoose.connection.dropDatabase();

@@ -6,6 +6,7 @@ import { CONOCIMIENTO, EntradaAsistente } from './data/asistente-conocimiento';
 import { TemaAsistente } from './data/asistente-temas';
 import { AccionAsistente, AlertasRndc, Charla, FRASES, PERMISOS_VIVO, Vivo, areas, charlaDe, quitarSaludo, respuestaViva, saludoPara, temaPorId, temasDe, vivoDe } from './asistente-conversacion';
 import { P } from './modelos';
+import { TarjetaAccion, TarjetaAsistente } from './asistente-tarjetas';
 
 export interface AreaAsistente { titulo: string; tema: string; icono: string; ejemplos: string }
 
@@ -21,12 +22,13 @@ export interface MensajeAsistente {
   esperando?: boolean;
   boton?: { ruta: string; texto: string };   // página que sugiere Gemini (el servidor la valida)
   sugerencias?: string[];
+  tarjetas?: TarjetaAsistente[];             // resultados reales, PDF y confirmaciones
   sinGuardar?: boolean;
 }
 // `guardar`: texto para el historial si es distinto; `marca`: identifica un tema para volver a ofrecer sus opciones
 type Respuesta = Partial<Omit<MensajeAsistente, 'clave' | 'pregunta'>> & { respuesta: string; guardar?: string; marca?: string };
 
-interface RespuestaIa { ia: boolean; guardado?: boolean; respuesta: string; rutaSugerida?: string; textoBoton?: string; sugerencias?: string[] }
+interface RespuestaIa { ia: boolean; guardado?: boolean; respuesta: string; rutaSugerida?: string; textoBoton?: string; sugerencias?: string[]; tarjetas?: TarjetaAsistente[] }
 
 // ── Motor local: corre en el navegador. Responde lo inmediato (saludos, menú, números) y todo lo demás cuando Gemini no está disponible ──
 const VACIAS = new Set(('a al algo ante aqui asi como con cual cuales cuando de del desde donde el ella ellos en entre era es esa ese eso esta estan estas este esto '
@@ -113,7 +115,7 @@ export class AsistenteService {
     try {
       const lista = await this.api.get<any[]>('/asistente/historial');
       const previos = lista.map((m): MensajeAsistente => {
-        const e = porId.get(m.entradaId) || null; const base = { clave: m.id, pregunta: m.pregunta, respuesta: m.respuesta, entrada: null, relacionadas: [], boton: m.boton, sugerencias: m.sugerencias };
+        const e = porId.get(m.entradaId) || null; const base = { clave: m.id, pregunta: m.pregunta, respuesta: m.respuesta, entrada: null, relacionadas: [], boton: m.boton, sugerencias: m.sugerencias, tarjetas: m.tarjetas };
         const primera = m.respuesta.split('\n')[0];
         if (e) return this.puede(e) ? { ...base, entrada: e, intro: primera.endsWith(':') ? primera : undefined } : base;
         // Las opciones de un tema o de «¿qué puedes hacer?» se arman de nuevo con los permisos de hoy
@@ -140,10 +142,10 @@ export class AsistenteService {
     if (vivo) return this.consultar(pregunta, vivo, antes);   // cifras exactas, sin pasar por el modelo
 
     const clave = this.agregar(pregunta, { respuesta: 'Escribiendo…', esperando: true });
-    const r = await this.api.post<RespuestaIa>('/asistente/mensaje', { pregunta }).catch(() => null);
+    const r = await this.api.post<RespuestaIa>('/asistente/mensaje', { pregunta, tarjetas: true }).catch(() => null);
     if (!this.mensajes().some(m => m.clave === clave)) return;   // limpió la conversación mientras tanto
     if (r?.ia) {
-      return this.mensajes.update(l => l.map(m => (m.clave === clave ? { ...m, esperando: false, respuesta: r.respuesta, sugerencias: r.sugerencias, sinGuardar: r.guardado === false,
+      return this.mensajes.update(l => l.map(m => (m.clave === clave ? { ...m, esperando: false, respuesta: r.respuesta, sugerencias: r.sugerencias, tarjetas: r.tarjetas, sinGuardar: r.guardado === false,
         boton: r.rutaSugerida ? { ruta: r.rutaSugerida, texto: r.textoBoton || 'Ir a la página' } : undefined } : m)));
     }
     this.destino = clave;
@@ -245,6 +247,26 @@ export class AsistenteService {
     this.mensajes.update(l => l.map(m => (m.clave === clave ? { ...m, ...r, esperando: false } : m)));
     this.guardar(clave, pregunta, r);
   }
+
+  // ── Envíos que se confirman en la tarjeta ──
+  // El envío sigue en el servidor aunque se cierre el chat: aquí solo se consulta cómo va
+  readonly acciones = signal<Record<string, TarjetaAccion>>({});
+  private siguiendo = new Set<string>();
+  private anotar(a: TarjetaAccion) { this.acciones.update(x => ({ ...x, [a.id]: a })); }
+  async confirmarAccion(a: TarjetaAccion) { const r = await this.api.post<TarjetaAccion>(`/asistente/accion/${a.id}/confirmar`); this.anotar(r); this.seguirAccion(r); }
+  async cancelarAccion(a: TarjetaAccion) { this.anotar(await this.api.post<TarjetaAccion>(`/asistente/accion/${a.id}/cancelar`)); }
+  seguirAccion(a: TarjetaAccion, cada = 2000) {
+    if (a.estado !== 'ejecutando' || this.siguiendo.has(a.id)) return;
+    this.siguiendo.add(a.id);
+    const mirar = async () => {
+      const r = await this.api.get<TarjetaAccion>(`/asistente/accion/${a.id}`).catch(() => null);   // sin red: se vuelve a intentar
+      if (r) this.anotar(r);
+      if (r && r.estado !== 'ejecutando') this.siguiendo.delete(a.id); else if (this.auth.usuario()) setTimeout(mirar, cada); else this.siguiendo.delete(a.id);
+    };
+    setTimeout(mirar, cada);
+  }
+  /** Consultas para empezar, según lo que puede ver. */
+  readonly consultas = computed(() => { this.auth.usuario(); return [...(this.auth.tiene(P.RNDC_OPERAR) ? ['¿Qué manifiestos faltan por enviar?', '¿Qué soportes internos hay por aprobar?'] : []), ...(this.auth.tiene(P.VIAJES_VER) ? ['Muéstrame los viajes de hoy'] : [])]; });
 
   descargarSinFactura() { return this.api.descargar('/rndc/facturas-remesa', { formato: 'xlsx', solo: 'todas' }, 'remesas_sin_factura.xlsx'); }
 

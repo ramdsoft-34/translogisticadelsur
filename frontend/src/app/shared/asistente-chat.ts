@@ -8,6 +8,8 @@ import { Auth } from '../core/auth.service';
 import { Avisos } from '../core/avisos.service';
 import { Confirmar } from './confirmar';
 import { Icono } from './icono';
+import { AsistenteTarjeta } from './asistente-tarjeta';
+import { VisorPdf } from './visor-pdf';
 
 const rutaDe = (url: string) => url.split(/[?#]/)[0];
 
@@ -15,7 +17,7 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
 // Contesta Gemini desde el servidor o, si no está disponible, el motor local (core/asistente.service.ts).
 @Component({
   selector: 'app-asistente-chat',
-  imports: [Icono, Confirmar],
+  imports: [Icono, Confirmar, AsistenteTarjeta, VisorPdf],
   template: `
     @if (srv.abierto()) {
       <section class="panel" role="dialog" aria-label="Asistente de la plataforma">
@@ -31,7 +33,7 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
         <div class="charla" #charla role="log" aria-live="polite" aria-label="Conversación" tabindex="0">
           <div class="bienvenida">
             <strong>{{ saludo() }}</strong>
-            <p>Cuéntame qué necesitas hacer, con tus palabras, y lo resolvemos.</p>
+            <p>Pídeme un manifiesto, busca una placa o un conductor, o pregúntame cómo se hace algo.</p>
           </div>
           @if (srv.cargando()) { <p class="aviso">Cargando tu conversación…</p> }
           @if (srv.errorHistorial()) { <p class="aviso">No se pudo cargar la conversación anterior. <button type="button" class="enlace" (click)="srv.abrir()">Reintentar</button></p> }
@@ -54,6 +56,7 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
                     @for (a of m.areas; track a.tema) { <button type="button" class="opcion area" (click)="srv.elegirArea(a)"><app-icono [nombre]="a.icono" [tam]="18" /><span>{{ a.titulo }}<small>{{ a.ejemplos }}</small></span></button> }
                   </div>
                 }
+                @for (t of m.tarjetas; track $index) { <app-asistente-tarjeta [t]="t" (ir)="irRuta($event)" (verPdf)="visor.ver($event.url, $event.nombre)" /> }
                 @if (m.boton; as b) { <button type="button" class="primario ir" (click)="irRuta(b.ruta)">{{ b.texto }}<app-icono nombre="chevron" [tam]="15" /></button> }
                 @if (ultimo && m.sugerencias?.length) {
                   <div class="mas">@for (s of m.sugerencias; track s) { <button type="button" class="opcion" (click)="srv.preguntar(s)">{{ s }}</button> }</div>
@@ -74,6 +77,7 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
           }
 
           @if (!srv.mensajes().length && !srv.cargando()) {
+            <div class="consultas">@for (c of srv.consultas(); track c) { <button type="button" class="opcion" (click)="srv.preguntar(c)"><app-icono nombre="buscar" [tam]="16" />{{ c }}</button> }</div>
             <div class="sugeridas">
               @for (e of sugeridas(); track e.id) { <button type="button" class="opcion" (click)="srv.elegir(e)">{{ e.sugerida }}</button> }
             </div>
@@ -82,13 +86,14 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
 
         <form (submit)="enviar($event)">
           <input #entrada type="text" [value]="texto()" (input)="texto.set($any($event.target).value)" maxlength="300" autocomplete="off" enterkeyhint="send"
-            placeholder="Escríbeme, por ejemplo: ¿cómo vamos hoy?" aria-label="Escribe tu pregunta" />
+            placeholder="Ej.: dame el manifiesto del viaje 2806" aria-label="Escribe tu pregunta" />
           <button type="submit" class="primario" [disabled]="!texto().trim()" aria-label="Preguntar"><app-icono nombre="enviar" [tam]="17" /></button>
         </form>
-        <p class="pie">La conversación queda guardada en tu cuenta. No escribas contraseñas ni datos personales.</p>
+        <p class="pie">La conversación queda guardada en tu cuenta. No escribas contraseñas.</p>
       </section>
     }
-    <button #boton type="button" class="flotante" [class.oculto]="srv.abierto()" (click)="srv.abrir()" aria-label="Abrir el asistente" title="¿Cómo se hace? Pregúntale al asistente">
+    <app-visor-pdf #visor />
+    <button #boton type="button" class="flotante" [class.oculto]="srv.abierto()" (click)="srv.abrir()" aria-label="Abrir el asistente" title="Pregúntale al asistente">
       <app-icono nombre="asistente" [tam]="24" /><span>Ayuda</span></button>`,
   styles: [`
     .flotante { position: fixed; right: 22px; bottom: 20px; z-index: var(--z-cabecera); height: 48px; min-height: 48px; padding: 0 18px 0 14px; gap: 9px; border-radius: 999px; border: 2px solid var(--primario);
@@ -97,7 +102,7 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
     .flotante:hover:not(:disabled) { background: var(--tinta-3); border-color: var(--primario); transform: translateY(-2px); }
     .flotante.oculto { visibility: hidden; }
 
-    .panel { position: fixed; right: 22px; bottom: 20px; z-index: calc(var(--z-cabecera) + 10); width: 400px; height: min(640px, calc(100dvh - 40px)); display: flex; flex-direction: column;
+    .panel { position: fixed; right: 22px; bottom: 20px; z-index: calc(var(--z-cabecera) + 10); width: 440px; height: min(700px, calc(100dvh - 40px)); display: flex; flex-direction: column;
       background: var(--gris-0); border: 1px solid var(--gris-2); border-radius: 18px; box-shadow: var(--sombra-menu); overflow: hidden; transform-origin: bottom right; animation: salir .2s cubic-bezier(.2, .8, .2, 1); }
     @keyframes salir { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
 
@@ -138,7 +143,8 @@ const rutaDe = (url: string) => url.split(/[?#]/)[0];
     .area { gap: 11px; align-items: center; } .area app-icono { flex: none; color: var(--primario-texto); }
     .area span { min-width: 0; display: flex; flex-direction: column; gap: 1px; } .area small { font-size: 12.5px; font-weight: 500; line-height: 1.35; color: var(--gris-5); }
     .accion { width: 100%; min-height: 42px; white-space: normal; line-height: 1.3; } .accion app-icono { flex: none; } .accion .va { transform: rotate(-90deg); }
-    .sugeridas { display: flex; flex-direction: column; gap: 7px; }
+    .sugeridas, .consultas { display: flex; flex-direction: column; gap: 7px; }
+    .consultas .opcion { gap: 9px; border-left: 4px solid var(--primario); } .consultas app-icono { flex: none; color: var(--primario-texto); }
     .sin-guardar { display: block; margin-top: 9px; font-size: 12px; color: var(--ambar-texto); }
 
     form { display: flex; gap: 8px; padding: 11px 12px 6px; border-top: 1px solid var(--gris-2); }
