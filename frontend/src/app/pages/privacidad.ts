@@ -24,6 +24,8 @@ import { Api } from '../core/api.service';
         <li>Conductores, titulares, propietarios y tenedores: identificación, nombres, teléfono, dirección, licencia de conducción y, si se registra, cuenta bancaria para pagos.</li>
         <li>Vehículos: placa, características, SOAT y revisión técnico-mecánica.</li>
         <li>Operación: viajes, fletes, anticipos, remesas, manifiestos y cumplidos.</li>
+        <li>Contabilidad y nómina, si la empresa las usa: proveedores, empleados, salarios, aportes y pagos.</li>
+        <li>Asistente de ayuda: las preguntas que escribe el personal de oficina y las respuestas que recibe.</li>
         <li>Mensajes de WhatsApp enviados al conductor: número de celular, manifiesto adjunto y estado de entrega (enviado, entregado, leído o fallido).</li>
       </ul>
 
@@ -42,6 +44,11 @@ import { Api } from '../core/api.service';
         Para el envío se comparten con Meta el número de celular, el nombre del conductor y los datos del manifiesto, que Meta trata según sus propias condiciones.
         Los avisos de entrega que devuelve Meta se guardan únicamente para mostrar a la empresa si el mensaje llegó.
         El conductor puede pedir en cualquier momento a su empresa que deje de enviarle mensajes, y la empresa retira la autorización en la plataforma.</p>
+
+      <h2 id="asistente">Asistente de ayuda</h2>
+      <p>El asistente responde dudas sobre el uso de la plataforma. Algunas respuestas las escribe una inteligencia artificial (Gemini, de Google) y pueden tener errores.
+        Antes de enviar una pregunta a ese servicio, la plataforma reemplaza por marcas los correos, las placas y los números que reconoce; aun así, no se deben escribir contraseñas ni datos personales.
+        La conversación queda guardada en el registro de la empresa. En la aplicación Sur Track se puede reportar una respuesta equivocada o inapropiada.</p>
 
       <h2 id="app-sur-track">Aplicación móvil Sur Track</h2>
       <p>Sur Track es la aplicación para celular que usan los conductores y el personal de oficina de las empresas de transporte. La cuenta la crea la empresa; en la aplicación no se registran cuentas nuevas.</p>
@@ -72,7 +79,7 @@ import { Api } from '../core/api.service';
       <h2>5. Seguridad de la información</h2>
       <ul>
         <li>Cada empresa solo accede a sus propios datos; los permisos dependen del rol de cada usuario.</li>
-        <li>Las contraseñas se guardan cifradas de forma irreversible; la contraseña del RNDC nunca se almacena.</li>
+        <li>Las contraseñas se guardan cifradas de forma irreversible; la contraseña del RNDC, si la empresa decide guardarla, queda cifrada en el servidor y ninguna persona puede verla.</li>
         <li>En la plataforma web las sesiones se cierran por inactividad; en la aplicación móvil siguen abiertas hasta que la persona cierra la sesión.</li>
         <li>Tras varios intentos fallidos la cuenta se bloquea temporalmente.</li>
         <li>Las acciones quedan en un registro de auditoría protegido contra alteraciones.</li>
